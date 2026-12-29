@@ -4,7 +4,7 @@
 
 The Brain proposes a tool call. The kernel validates arguments, applies the budget and checks approval. The runtime records a claim and rechecks authority. Only then can a Body perform an operation.
 
-FridAI ships an in-memory `MockBody` and accepts a host-supplied async adapter through the SDK. The CLI uses the virtual workspace. This version does not provide a remote worker, network listener, shell, host filesystem access or OS sandbox.
+FridAI ships an in-memory `MockBody` and accepts a host-supplied async adapter through the SDK. The CLI uses a virtual workspace by default. Phase 3 adds a [remote Docker worker](remote-body.md) with a session-scoped adapter, optional approved shell commands and in-memory receipts.
 
 ## Connect an adapter
 

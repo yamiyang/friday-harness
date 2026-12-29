@@ -2,7 +2,7 @@
 
 [Handbook](README.md) / Command line
 
-The CLI runs the headless SDK in the same Node.js process. A model endpoint can receive real requests. Tools operate on a virtual workspace. Friday never gives the model access to the directory where you launched the CLI.
+The CLI runs the headless SDK in the same Node.js process. A model endpoint can receive real requests. Tools operate on a virtual workspace by default. See [remote execution](remote-body.md) for real Docker workspaces. Friday never gives the model access to the directory where you launched the CLI.
 
 ## Install from GitHub Actions
 
@@ -28,7 +28,7 @@ To build an installable archive from this checkout on macOS or Linux, run the fo
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm pack:cli
-npm install -g ./dist/fridai-0.1.0-alpha.2.tgz
+npm install -g ./dist/fridai-0.1.0-alpha.3.tgz
 fridai --help
 friday --help
 ```
@@ -90,8 +90,10 @@ In chat, ask Friday to change VERSION to 2.0.0. Inspect the virtual path and con
 | `fridai doctor` | Send one tool-free model request with a 64-token output reservation. This checks authentication and model access. It does not validate tool support. |
 | `fridai run "prompt"` | Run a single task. Use `--` before a prompt starting with a dash. |
 | `fridai chat` | Start a multi-turn terminal session. Require a TTY for input, output and diagnostics. |
+| `fridai worker` | Start a loopback Docker worker. No model profile is loaded. |
 | `fridai --help` | Print offline help without opening a profile. |
 
+- `--remote` selects a configured Docker worker for `run` or `chat`. In chat, use `/reconcile` to inspect an uncertain write. A new prompt cannot replay it.
 - `--model ID` overrides the selected model for this invocation. It never edits your profile.
 - `--verbose` adds tool requests, step count, charged output tokens and elapsed time on stderr. Chat shows this automatically. Elapsed time includes time spent reviewing a write.
 - `--json` on `run` and `doctor` emits one JSON record on stdout, suppresses streaming display and denies writes. It cannot be combined with `--verbose`.
@@ -117,4 +119,4 @@ Every write requires its own approval. Only `y` or `yes` at a live prompt allows
 
 The CLI calls `createFridaySession(options)` from `@friday/agent`. Each `await session.send(prompt, review)` starts a new budget and journal. The optional async `review(action)` callback receives a copy of the proposed action. Only a literal `true` approves it. Concurrent turns fail with `BUSY`.
 
-The session sends completed user and assistant pairs as separate roles, trimming the oldest whole pairs when necessary. Failed turns and raw prior tool traces stay out of subsequent messages. Each session has its own mock files. Conversation history and files are discarded when the process exits. Persistent replay and remote server connections remain future work.
+The session sends completed user and assistant pairs as separate roles, trimming the oldest whole pairs when necessary. Failed turns and raw prior tool traces stay out of subsequent messages. Mock files and conversation history are discarded when the CLI exits. Docker files last until their worker container exits. Persistent replay remains future work.

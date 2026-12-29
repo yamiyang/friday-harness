@@ -16,6 +16,10 @@ fridai run "Read VERSION using fs_read" --verbose
 friday chat
 ```
 
-The model receives real requests that may incur charges. Tools use Mock Body. Each new session starts with a virtual VERSION file containing `1.0.1`. Writes require explicit terminal approval. Type `/exit` to leave chat.
+The model receives real requests that may incur charges. Tools use Mock Body by default. Each new session starts with a virtual VERSION file containing `1.0.1`. Writes require explicit terminal approval. Type `/exit` to leave chat.
 
 Use `fridai --help` for options or `friday run "Say hello" --json` for automation. The two commands share the same profile.
+
+## Remote execution
+
+Use the [Docker worker guide](https://github.com/yamiyang/friday/blob/main/docs/remote-body.md) to configure a private worker on Linux. Start it with `friday worker`. Use `friday chat --remote` to connect from the Brain. A remote session has a disposable workspace and no host project mount. The CLI requires approval for each write and shell command. Shell execution also requires explicit worker opt-in.

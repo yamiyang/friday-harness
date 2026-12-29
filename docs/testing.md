@@ -80,3 +80,9 @@ Repeat with three faults. Revoke permission before approval and require zero wri
 | F6 | Worker replacement, replay equivalence, stale lease rejection, uncertain write recovery |
 
 Report these checkpoints as complete only after the corresponding tests have run. A simulated cluster does not demonstrate cross-machine durability, production capacity, or physical isolation.
+
+## 6. Docker acceptance
+
+After `pnpm build`, prepare the pinned image and export its local ID as `FRIDAY_BODY_IMAGE` following the [worker guide](remote-body.md). On a dedicated Linux Docker host, run `node tests/docker.mjs`. Keep ports 17781 and 17782 free. Do not supply model credentials. CI runs the same check against the extracted tarball in a network namespace with only loopback enabled. The Docker daemon pulls the pinned image before the test.
+
+Assert separate worker identities, rejected foreign credentials and scope, private files, no host environment or Docker socket, non-root execution, dropped capabilities, read-only root and no external interface. Redeliver an append request, require one effect, cancel a running command and check container removal. The model is always mocked. This covers a local network hop and two real containers. It does not exercise an SSH connection, a remote fleet, durable recovery or resistance to kernel exploits.

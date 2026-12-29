@@ -39,6 +39,7 @@ Keep command IDs, logical operation keys, and attempt IDs distinct. A retry gets
 - Never record credentials in prompts, fixtures, logs, exception messages, snapshots, or repository files. Do not copy the host environment into a sandbox.
 - Phase 1 uses scripted model responses only. Prohibit vendor SDKs, model endpoint configuration, live fallback requests, shell execution, and network-dependent tests.
 - Phase 2 permits model HTTP only in `@friday/provider-compatible`. Keep provider options explicit, use a synthetic transport in tests and keep the live example outside automated verification. Use the Mock Body or an injected offline fixture in tests. Keep authorization in the host and kernel.
+- Phase 3 permits remote Body HTTP in `@friday/body`. Only its host adapter may listen on loopback and invoke the Docker CLI. Keep the unit suite independent of Docker and the network. The separate Docker acceptance test uses synthetic model responses.
 - Keep profile and terminal access in the CLI host adapter. Inject console I/O, time and transport for command tests. A command may request review but cannot grant itself write access.
 
 ## 5. Change review

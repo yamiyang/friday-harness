@@ -4,11 +4,11 @@
 
 **A headless TypeScript runtime for coding agents that can pause, recover, and explain what happened.**
 
-[CLI guide](docs/cli.md) · [Body protocol](docs/body.md) · [Architecture](docs/architecture.md) · [Connect a model](docs/compatible.md) · [Engineering handbook](docs/README.md) · [Contributing](#contributing)
+[CLI guide](docs/cli.md) · [Docker worker](docs/remote-body.md) · [Body protocol](docs/body.md) · [Architecture](docs/architecture.md) · [Connect a model](docs/compatible.md) · [Engineering handbook](docs/README.md) · [Contributing](#contributing)
 
 </div>
 
-**Phase 2 · Interactive CLI, OpenAI-compatible models and pluggable Bodies** &nbsp; | &nbsp; [CI](https://github.com/yamiyang/friday/actions/workflows/core.yml) · [Run the demo](examples/demo.mjs) · [Test evidence](docs/verification.md)
+**Phase 3 · Remote execution in disposable Docker workspaces** &nbsp; | &nbsp; [CI](https://github.com/yamiyang/friday/actions/workflows/core.yml) · [Run the demo](examples/demo.mjs) · [Test evidence](docs/verification.md)
 
 ## Quick start
 
@@ -44,11 +44,15 @@ pnpm exec fridai chat
 
 In chat, ask Friday to update VERSION, inspect the write request, and ask it to read the file again. Virtual files last for the session. Your working tree stays untouched. See the [CLI guide](docs/cli.md) for JSON output, model overrides, terminal approvals and the session API.
 
-The CLI uses a Mock Body. The SDK can [connect a custom Body](docs/body.md#connect-an-adapter) to the same runtime. Each operation carries a run scope and execution ID. A lost write response can be checked against a receipt before work resumes.
+### Run tools on another machine
+
+The default is a Mock Body. To work in a real, temporary Linux workspace, follow the [Docker worker guide](docs/remote-body.md) to provision a separate token, scope and local image. Start `friday worker` on the execution host. Connect over an SSH tunnel with `friday chat --remote`. The worker receives tool requests and keeps the model key on the Brain. Shell access requires worker opt-in. The CLI asks for approval before each write or command.
+
+The SDK can [connect a custom Body](docs/body.md#connect-an-adapter) to the same runtime. Each operation carries a run scope and execution ID. A lost write response can be checked against a receipt before work resumes.
 
 ### Connect your own model
 
-Friday can call an OpenAI-compatible Chat Completions endpoint. You supply the gateway, key and model ID. The default tool set is empty. When enabled, tools work on virtual files and explicit mock data only.
+Friday can call an OpenAI-compatible Chat Completions endpoint. You supply the gateway, key and model ID. The default tool set is empty. This example uses virtual files and explicit mock data.
 
 After building, run this ES module from the workspace root with the three environment variables set. This sends the prompt to your gateway and may incur charges.
 
@@ -162,7 +166,7 @@ Phase 1 provides an **offline Node.js SDK**. The goal is to make a complete run 
 | Scripted model responses and a virtual clock | [OpenAI-compatible adapter in Phase 2](docs/compatible.md) |
 | Skill loading and simulated MCP discovery and calls | Remote MCP connections and authentication |
 | In-memory event log, snapshots, and two simulated workers | Durable storage and multi-machine scheduling |
-| Scoped virtual files and environment variables | OS-enforced sandboxes and real shell commands |
+| Scoped virtual files and environment variables | [Docker workspaces and approved commands in Phase 3](docs/remote-body.md) |
 
 The [acceptance plan](docs/testing.md) defines the failure cases for each milestone. The unit suite must reach **100% lines, branches, functions, and statements per executable file**, including TestKit. Separate suites check replay, tenant isolation, and worker recovery.
 

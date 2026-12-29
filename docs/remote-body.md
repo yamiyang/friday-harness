@@ -1,0 +1,95 @@
+# Run a remote Docker Body
+
+[Handbook](README.md) / Phase 3
+
+One worker owns one disposable Linux container and one session. The Brain runs the model loop and asks the reviewer for approval. The worker needs a separate Body token and Docker access. Keep the model key on the Brain. The default CLI still uses the virtual workspace.
+
+## Try it on one Linux host
+
+Use the same FridAI build on both ends, Node.js 22.18 or newer, and a local Linux Docker Engine. The worker invokes the Docker CLI from a fixed system path with the default local socket. The worker account must already be authorized for that daemon. Run on a dedicated host you trust. Never expose the daemon or mount its socket in the container.
+
+The following Bash session prepares the same pinned Alpine image used by CI. It has BusyBox and no project files. For a different toolchain, supply a trusted local Linux image with no declared volumes, secrets or health checks. It must support UID 65534, /bin/sleep, /bin/sh, dirname, mkdir and cat. Review image contents and metadata before use.
+
+```bash
+image=alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+docker pull "$image"
+export FRIDAY_BODY_IMAGE="$(docker image inspect --format '{{.Id}}' "$image")"
+export FRIDAY_BODY_SCOPE='{"tenant":"personal","workspace":"demo","principal":"developer","session":"example-1"}'
+export FRIDAY_BODY_TOKEN="$(node -p "require('node:crypto').randomBytes(32).toString('hex')")"
+export FRIDAY_BODY_URL=http://127.0.0.1:8787
+(unset FRIDAY_API_KEY && exec friday worker) &
+worker_pid=$!
+```
+
+Wait for the listening message. Run this example from a clean shell with no other credentials. Keep tokens out of command arguments and shell traces. For sensitive environments, inject the worker variables with a service manager or secret manager. See [CLI setup](cli.md) for the Brain profile. The next command uses your configured model and may incur charges.
+
+```bash
+friday chat --remote
+```
+
+Ask it to write a line to `src/hello.txt`, approve the exact write, then ask it to read the file. Use `/exit` to leave the chat. A second client with the same scope and token can still see that worker's files. Stop the worker when finished.
+
+```bash
+kill -TERM "$worker_pid"
+wait "$worker_pid"
+unset FRIDAY_BODY_TOKEN
+```
+
+To allow commands as well as file operations, set `FRIDAY_BODY_EXEC=1` in the worker environment before starting it. Every CLI command proposal and write requires interactive approval. A command can change any accessible container state and leave processes running for the rest of that session. Use a fresh worker when the trust boundary changes. The model may see all returned output.
+
+## Connect two machines
+
+1. On the Linux execution machine, provision a fresh random token and a unique scope. Start `friday worker` with those variables and the image ID. It listens on IPv4 loopback. Set `FRIDAY_BODY_PORT` to change the default port of 8787.
+2. On the Brain, provision the same scope and Body token through a secret manager. Give each worker its own token of 32 to 128 letters, digits, underscores or hyphens. Use at least 32 random bytes encoded as hex. Never reuse the provider key.
+3. Forward a local port over SSH to the worker. Verify the host identity. Keep the tunnel running.
+
+```bash
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:18787:127.0.0.1:8787 user@worker-host
+```
+
+In another terminal on the Brain, point the client at the forwarded port.
+
+```bash
+export FRIDAY_BODY_URL=http://127.0.0.1:18787
+friday run --remote "Read src/hello.txt" --json
+```
+
+The client also accepts an HTTPS origin behind a trusted TLS terminator. It rejects other cleartext hosts, credentials embedded in URLs, extra paths and redirects. Keep the service private. The token authorizes direct calls to the worker's entire enabled tool set for this session. Only a trusted Brain may hold it. Human review happens in the Brain, so a token holder can call enabled tools directly.
+
+## SDK
+
+After building the workspace, create one adapter per worker session. Pass the same binding to the SDK with a fresh run ID. The example only constructs a session and connects to the worker. Calling `send` contacts the provider.
+
+```ts
+import { connectRemote, settings } from '@friday/body'
+import { createFridaySession } from '@friday/agent'
+
+const auth = settings(process.env)
+const body = await connectRemote({ ...auth, url: process.env.FRIDAY_BODY_URL! })
+const session = createFridaySession({
+  body,
+  scope: { ...auth.scope, run: crypto.randomUUID() },
+  baseURL: process.env.FRIDAY_BASE_URL!,
+  model: process.env.FRIDAY_MODEL!,
+  apiKey: process.env.FRIDAY_API_KEY!,
+  grants: ['fs.read', 'fs.write'],
+  prompt: { projectRules: 'Use paths relative to /workspace.' },
+})
+```
+
+The optional command tool requires a host definition with name `sandbox.exec`, fields `['command']`, `write: true` and `approval: true`, plus a host grant and worker opt-in. A missing review callback denies approval.
+
+## Limits and recovery
+
+| Resource | Contract |
+| --- | --- |
+| Lifetime | The CLI shuts down after 3,550 seconds or on SIGINT or SIGTERM. Docker runs a 3,600 second sleep with automatic removal. SDK hosts must call `close()` on their server. |
+| Files | A fresh 64 MiB tmpfs at /workspace and a 16 MiB tmpfs at /tmp. Use relative paths without parent segments. File helpers reject symlinks on the path. No host project or bind mount is supplied. |
+| Container | Read-only root, UID and GID 65534, all capabilities dropped, no new privileges, no external network, one CPU, 256 MiB memory, 64 processes. Docker shares the host kernel. |
+| I/O | UTF-8 text. Each value and each output stream is limited to 24 KiB. Paths are limited to 1,024 UTF-16 code units. RPC messages are capped at 192 KiB. |
+| Timing | Five seconds per HTTP request, 40 seconds for client polling, 30 seconds per Docker CLI call. A Docker execution error, timeout, output overflow or active cancellation triggers container removal. Start a fresh worker after this. A network disconnect alone does not cancel work. |
+| Receipts | One active operation. Up to 256 in-memory execution records including cancellation tombstones. No eviction or automatic replay of uncertain writes. Start a fresh session before exhausting capacity. |
+
+Chat blocks further prompts on an uncertain write. Use `/reconcile` to query the original worker. The SDK exposes `session.reconcileBody(review)`. A matching completed receipt resumes the model loop. A missing receipt leaves the run blocked. Single-shot clients should surface the uncertainty and investigate before issuing new work. A worker restart loses its workspace and receipts. The old adapter rejects the replacement instance.
+
+See [ADR 005](decisions/005-remote.md) for the protocol and trust model and [Docker tmpfs](https://docs.docker.com/engine/storage/tmpfs/) for storage limitations, including possible host swap.

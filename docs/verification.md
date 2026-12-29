@@ -7,7 +7,7 @@
 | Command | Purpose |
 | --- | --- |
 | `node scripts/controls.mjs` | Confirm rejection of empty tests, a missed branch, an unimported module, and an omitted coverage record. Verify a complete positive control |
-| `pnpm test` | Build nine workspace packages, type-check tests, run the per-file unit gate, then run independent checks |
+| `pnpm test` | Build ten workspace packages, type-check tests, run the per-file unit gate, then run independent checks |
 | `pnpm unit` | Run only unit tests and compare the V8 counters to an independent source inventory |
 | `pnpm checks` | Run acceptance, isolation, replay, architecture, and seeded property checks without collecting coverage |
 | `pnpm mutate` | Run a clean baseline and one isolated Vitest process per kernel mutation |
@@ -75,9 +75,22 @@ A separate pseudo-terminal exercise used a temporary home and a local synthetic 
 
 The independent JSON boundary test verifies duplicate delivery and recovery after a lost response. It uses an in-process fixture and provides no evidence of network or operating-system isolation.
 
+## Phase 3 test-first checkpoints
+
+| Failing behavior | Verified behavior | Unit tests |
+| --- | --- | ---: |
+| No image validation, execution or cleanup | Enforce immutable image IDs, constrained Docker arguments, safe file parameters and teardown | 272 |
+| No scoped dispatch or duplicate receipts | Authorize a session, pin its worker and fence cancellations | 292 |
+| The client could not discover capabilities or validate remote responses | Check the endpoint, poll one execution and validate receipt correlation | 314 |
+| No loopback service could start or reject malformed traffic | Bound input, restrict the listener and remove containers on failed startup | 331 |
+| Worker and remote chat commands returned usage errors | Separate model and worker credentials, preserve review and stop on signals | 341 |
+| A new attempt could repeat a write and a lost result ended chat | Deny later write attempts, reject malformed metadata and recover via `/reconcile` | 344 |
+
+The [remote acceptance test](../tests/checks/remote.test.ts) simulates a duplicated delivery and lost reply. The [Linux Docker check](../tests/docker.mjs) starts two packaged workers, uses a mocked model, and checks isolation, receipt replay, cancellation and removal. Neither contributes to the unit counters.
+
 ## CI distribution
 
-The main push job uploads `fridai-cli` only after the offline package check and the kernel mutation gate succeed. The separate manual workflow reads a passing main push for the selected commit and checks the artifact digest before attaching the original tarball and a SHA-256 file to a GitHub pre-release. Its write permission is isolated from compilation and tests. Pull requests do not publish packages.
+The main push job uploads `fridai-cli` only after the offline package check, real Docker acceptance test and kernel mutation gate succeed. The separate manual workflow reads a passing main push for the selected commit and checks the artifact digest before attaching the original tarball and a SHA-256 file to a GitHub pre-release. Its write permission is isolated from compilation and tests. Pull requests do not publish packages.
 
 ## Interpretation
 
