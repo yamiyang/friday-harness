@@ -21,7 +21,8 @@ try {
   const manifest = {
     name: 'fridai',
     version,
-    description: 'FridAI coding agent CLI for OpenAI-compatible models with a virtual workspace',
+    description:
+      'FridAI coding agent CLI for OpenAI-compatible models with virtual and remote Docker workspaces',
     type: 'module',
     engines,
     bin,

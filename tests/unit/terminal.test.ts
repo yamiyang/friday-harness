@@ -89,3 +89,39 @@ test.each(['stdin', 'stdout', 'stderr'] as const)(
     expect(prompt.question).not.toHaveBeenCalled()
   },
 )
+
+const lifecycle = vi.hoisted(() => ({ start: vi.fn(), close: vi.fn() }))
+vi.mock('@friday/body', () => ({ serveDocker: lifecycle.start }))
+test.each(['SIGTERM', 'SIGINT', 'ttl'])(
+  'standalone worker closes on %s without a model profile',
+  async (reason) => {
+    vi.useFakeTimers()
+    try {
+      host.argv = ['node', 'friday', 'worker']
+      lifecycle.start.mockResolvedValue({ port: 8787, close: lifecycle.close })
+      const once = vi.fn()
+      const off = vi.fn()
+      Object.assign(host, { once, off })
+      const running = main()
+      await vi.advanceTimersByTimeAsync(1)
+      expect(lifecycle.start).toHaveBeenCalledOnce()
+      expect(disk.readFileSync).not.toHaveBeenCalled()
+      expect(host.stdout.write).toHaveBeenCalledWith(expect.stringContaining('127.0.0.1:8787'))
+      if (reason === 'ttl') await vi.advanceTimersByTimeAsync(3600000)
+      else once.mock.calls.find((c) => c[0] === reason)![1]()
+      await running
+      expect(off).toHaveBeenCalledTimes(2)
+      expect(lifecycle.close).toHaveBeenCalledOnce()
+      expect(host.exitCode).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  },
+)
+test('worker startup failure is redacted', async () => {
+  host.argv = ['node', 'friday', 'worker']
+  lifecycle.start.mockRejectedValue(Error('sensitive'))
+  await main()
+  expect(host.stderr.write).toHaveBeenCalledWith('WORKER_ERROR\n')
+  expect(host.exitCode).toBe(2)
+})

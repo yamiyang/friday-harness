@@ -1,3 +1,4 @@
+import { connectRemote, settings, serveDocker, type RemoteOptions } from '@friday/body'
 import { parseArgs } from 'node:util'
 import { createFridaySession, type FridayOptions } from '@friday/agent'
 import type { Action } from '@friday/protocol'
@@ -11,16 +12,21 @@ export interface ConsoleIO {
   write(text: string): void
   error(text: string): void
   ask(prompt: string): Promise<string | undefined>
+  waitForStop?(): Promise<void>
+  bodyTransport?: RemoteOptions['transport']
   transport?: FridayOptions['transport']
 }
 
-const help = `FridAI  ·  Mock Body
+const help = `FridAI  ·  Mock Body by default
 
   fridai init                         Create a local profile without a key
   fridai doctor [--json]              Send one live model probe
   fridai run "prompt" [--json]        Run a single task
   fridai chat                         Start an interactive session
 
+  fridai worker                       Serve one Docker workspace on loopback
+
+Add --remote to run or chat to use a configured Docker worker.
 The friday alias supports every command, including friday run and friday chat.
 Use --model ID to override the model or --verbose for diagnostics.
 Model calls can incur charges. Only an interactive reviewer can approve writes.
@@ -42,6 +48,7 @@ function parse(argv: string[]) {
     options: {
       help: { type: 'boolean', short: 'h' },
       model: { type: 'string' },
+      remote: { type: 'boolean' },
       verbose: { type: 'boolean' },
       json: { type: 'boolean' },
     },
@@ -49,9 +56,10 @@ function parse(argv: string[]) {
   const [command = 'help', prompt] = positionals
   if (values.help || command === 'help') return
   if (
-    !['init', 'run', 'doctor', 'chat'].includes(command) ||
+    !['init', 'run', 'doctor', 'chat', 'worker'].includes(command) ||
     (command === 'run' ? positionals.length !== 2 || !prompt!.trim() : positionals.length !== 1) ||
-    (command === 'init' && Object.keys(values).length) ||
+    ((command === 'init' || command === 'worker') && Object.keys(values).length) ||
+    (command === 'doctor' && values.remote) ||
     (values.json && (values.verbose || command === 'chat'))
   )
     throw Error()
@@ -107,7 +115,18 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
       io.write(help)
       return 0
     }
-    const { command, json, verbose } = args
+    const { command, json, verbose, remote } = args
+    if (command === 'worker') {
+      diagnostic = 'WORKER_ERROR'
+      const host = await serveDocker(io.env)
+      try {
+        io.write('Docker worker listening on 127.0.0.1:' + host.port + '\n')
+        await io.waitForStop!()
+      } finally {
+        await host.close()
+      }
+      return 0
+    }
     machine = Boolean(json)
     const chat = command === 'chat',
       probe = command === 'doctor'
@@ -145,6 +164,27 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
     const apiKey = io.env[provider.apiKeyEnv]
     if (!apiKey)
       return fail('MISSING_API_KEY', 'Set ' + provider.apiKeyEnv + ' before calling the model.')
+    if (apiKey === io.env.FRIDAY_BODY_TOKEN) throw Error()
+    let adapter: Partial<FridayOptions> = {}
+    if (remote) {
+      diagnostic = 'BODY_UNAVAILABLE'
+      const auth = settings(io.env)
+      const body = await connectRemote({
+        ...auth,
+        url: io.env.FRIDAY_BODY_URL!,
+        transport: io.bodyTransport,
+      })
+      adapter = {
+        body,
+        scope: { ...auth.scope, run: crypto.randomUUID() },
+        tools: [{ name: 'sandbox.exec', fields: ['command'], write: true, approval: true }],
+        grants: ['fs.read', 'fs.write', 'sandbox.exec'],
+        prompt: {
+          projectRules:
+            'Remote Docker workspace at /workspace. Use relative file paths. Commands run in the container with no external network. Writes and commands need explicit approval.',
+        },
+      }
+    }
     const session = createFridaySession({
       ...provider,
       apiKey,
@@ -154,6 +194,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
       grants: probe ? [] : ['fs.write', 'fs.read'],
       files: { VERSION: '1.0.1' },
       limits: probe ? { steps: 1, reserve: 64 } : {},
+      ...adapter,
       onEvent(event) {
         if (!json && !probe && event.type === 'text.delta') io.write(clean(event.text))
         if ((chat || verbose) && event.type === 'completed' && event.reply.kind === 'tool') {
@@ -171,7 +212,11 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
     async function review(action: Action) {
       if (!io.interactive || json) return false
       const reply = await io.ask(
-        'Approve virtual ' + action.name + ' ' + visible(action.args) + '? [y/N] ',
+        (remote ? 'Approve remote ' : 'Approve virtual ') +
+          action.name +
+          ' ' +
+          visible(action.args) +
+          '? [y/N] ',
       )
       if (reply === undefined) {
         closed = true
@@ -179,7 +224,14 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
       }
       return /^(y|yes)$/i.test(reply.trim())
     }
-    if (chat) io.write('FridAI  ·  ' + clean(model) + '  ·  Mock Body  ·  /exit to quit\n')
+    if (chat)
+      io.write(
+        'FridAI  ·  ' +
+          clean(model) +
+          '  ·  ' +
+          (remote ? 'Remote Docker' : 'Mock Body') +
+          '  ·  /exit to quit\n',
+      )
     do {
       let input = probe ? 'Reply with OK.' : args.prompt!
       if (chat) {

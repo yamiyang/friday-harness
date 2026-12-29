@@ -55,7 +55,7 @@ function catalog(input: ChatInput) {
       type: 'function',
       function: {
         name,
-        description: 'Friday virtual tool: ' + t.name,
+        description: 'Friday tool: ' + t.name,
         parameters: { type: 'object', properties, required: t.fields, additionalProperties: false },
       },
     }

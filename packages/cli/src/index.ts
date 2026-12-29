@@ -14,6 +14,19 @@ export async function main() {
     env: process.env,
     now: performance.now.bind(performance),
     interactive: Boolean(stdin.isTTY && stdout.isTTY && stderr.isTTY),
+    waitForStop() {
+      return new Promise<void>((resolve) => {
+        function stop() {
+          clearTimeout(timer)
+          process.off('SIGTERM', stop)
+          process.off('SIGINT', stop)
+          resolve()
+        }
+        const timer = setTimeout(stop, 3550000)
+        process.once('SIGTERM', stop)
+        process.once('SIGINT', stop)
+      })
+    },
     readConfig() {
       try {
         return readFileSync(file, 'utf8')

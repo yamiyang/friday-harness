@@ -389,3 +389,82 @@ test.each([
   expect(await t.run()).toBe(2)
   expect(t.wire).not.toHaveBeenCalled()
 })
+
+function remote(t: ReturnType<typeof setup>) {
+  const id = 'docker@1:' + crypto.randomUUID()
+  t.io.env.FRIDAY_BODY_SCOPE = JSON.stringify({
+    tenant: 'acme',
+    workspace: 'w',
+    session: 's',
+    principal: 'p',
+  })
+  t.io.env.FRIDAY_BODY_URL = 'http://127.0.0.1:8787'
+  t.io.env.FRIDAY_BODY_TOKEN = 'z'.repeat(40)
+  const calls: Record<string, unknown>[] = []
+  t.io.bodyTransport = async (url, init) => {
+    expect(url).toBe('http://127.0.0.1:8787/v1/body')
+    const msg = JSON.parse(String(init!.body))
+    calls.push(msg)
+    return Response.json(
+      msg.method === 'connect'
+        ? { id, tools: ['fs.read', 'fs.write', 'sandbox.exec'] }
+        : { executionId: msg.data.executionId, status: 'completed', result: 'exit=0' },
+    )
+  }
+  return calls
+}
+test('remote shell requires exact approval and receives no model credentials or private prompt', async () => {
+  const t = setup(
+    ['chat', '--remote'],
+    settings,
+    tool('sandbox_exec', { command: 'pwd' }),
+    text('ok'),
+  )
+  const calls = remote(t)
+  t.io.interactive = true
+  vi.mocked(t.io.ask)
+    .mockResolvedValueOnce('private prompt')
+    .mockResolvedValueOnce('y')
+    .mockResolvedValueOnce('/exit')
+  expect(await t.run()).toBe(0)
+  expect(t.output()).toContain('Remote Docker')
+  expect(t.output()).not.toContain('Mock Body')
+  expect(t.body().messages[0].content).toContain('/workspace')
+  expect(JSON.stringify(t.body())).not.toContain('virtual tool')
+  expect(t.body(1).messages.at(-1).content).toBe('exit=0')
+  expect(vi.mocked(t.io.ask).mock.calls[1]![0]).toContain(
+    'Approve remote sandbox.exec {"command":"pwd"}',
+  )
+  expect(calls.filter((c) => c.method === 'execute')).toHaveLength(1)
+  expect(JSON.stringify(calls)).not.toMatch(/custom-token|private prompt/)
+  expect(JSON.stringify(t.wire.mock.calls)).not.toContain(t.io.env.FRIDAY_BODY_TOKEN)
+})
+test('remote noninteractive writes are denied, reads execute', async () => {
+  const denied = setup(['run', '--remote', 'write', '--json'], settings, tool())
+  const calls = remote(denied)
+  expect(await denied.run()).toBe(1)
+  expect(calls.every((c) => c.method === 'connect')).toBe(true)
+  const read = setup(['run', '--remote', 'read'], settings, tool('fs_read', { path: 'a' }))
+  remote(read)
+  expect(await read.run()).toBe(0)
+  expect(read.body(1).messages.at(-1).content).toBe('exit=0')
+})
+test('credentials are separated and remote configuration failures never fall back', async () => {
+  const t = setup(['run', '--remote', 'hi'], settings)
+  expect(await t.run()).toBe(2)
+  expect(t.errors()).toContain('BODY_UNAVAILABLE')
+  const calls = remote(t)
+  t.io.env.CUSTOM_KEY = t.io.env.FRIDAY_BODY_TOKEN
+  expect(await t.run()).toBe(2)
+  expect(calls).toEqual([])
+  expect(t.wire).not.toHaveBeenCalled()
+})
+test.each([
+  ['doctor', '--remote'],
+  ['worker', '--json'],
+  ['init', '--remote'],
+])('reject incoherent command %#', async (...argv) => {
+  const t = setup(argv)
+  expect(await t.run()).toBe(2)
+  expect(t.wire).not.toHaveBeenCalled()
+})
