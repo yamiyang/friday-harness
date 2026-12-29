@@ -2,7 +2,6 @@ const { chromium, webkit } = require('playwright'),
   assert = require('node:assert/strict')
 ;(async () => {
   const commands = {
-    mock: 'friday chat --body mock',
     docker: 'friday chat --docker',
     ssh: 'friday chat --ssh dev-server',
   }
@@ -52,7 +51,15 @@ const { chromium, webkit } = require('playwright'),
         assert.equal(await page.locator('#menu').getAttribute('aria-expanded'), 'false')
       }
       await page.locator('a[href="#demo"]').first().click()
-      for (const key of ['mock', 'docker', 'ssh']) {
+      for (const area of ['#demo', '#quickstart']) {
+        const choices = page.locator(area + ' [data-mode]')
+        assert.deepEqual(await choices.allTextContents(), ['Local Docker', 'SSH'])
+        assert.equal(await choices.first().getAttribute('aria-pressed'), 'true')
+      }
+      assert.equal(await page.locator('#arg').textContent(), '--docker')
+      assert.equal(await page.locator('#target').textContent(), 'Local Docker')
+      assert.equal(await page.locator('[data-example]:visible').textContent(), commands.docker)
+      for (const key of ['ssh', 'docker']) {
         await page.locator('#demo [data-mode=' + key + ']').click()
         assert.equal(
           (await page.locator('.cmd').textContent()).trim().replace(/\s+/g, ' '),
@@ -65,7 +72,7 @@ const { chromium, webkit } = require('playwright'),
         assert.match(await page.locator('#outcome').innerText(), /written/i)
       }
       await page.locator('.intro a[href="#quickstart"]').first().click()
-      for (const key of ['ssh', 'docker', 'mock']) {
+      for (const key of ['ssh', 'docker']) {
         await page.locator('#quickstart [data-mode=' + key + ']').click()
         await page.locator('#quickstart [data-copy]').last().click()
         assert.equal(await page.evaluate(() => window.result), commands[key])

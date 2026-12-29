@@ -17,12 +17,12 @@
     />
     <meta name="twitter:card" content="summary_large_image" />
     <meta property="og:url" content="https://yamiyang.github.io/friday/" />
-    <meta
-      property="og:image:alt"
-      content="A mountain lake at sunset. One agent. Any machine."
-    />
+    <meta property="og:image:alt" content="A mountain lake at sunset. One agent. Any machine." />
     <meta property="og:type" content="website" />
-    <meta property="og:image" content="https://yamiyang.github.io/friday/assets/social-valley.png" />
+    <meta
+      property="og:image"
+      content="https://yamiyang.github.io/friday/assets/social-valley.png"
+    />
     <link rel="icon" href="assets/mark.svg" type="image/svg+xml" />
     <link rel="preload" href="assets/geist.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="style.css" />
@@ -121,17 +121,17 @@
         <div class="screen">
           <div class="cmd">
             <span class="orange">$</span> <strong>friday</strong> chat
-            <span id="arg">--ssh dev-server</span>
+            <span id="arg">--docker</span>
           </div>
           <div class="log">
             <img src="assets/mark.svg" alt="" width="22" height="22" /> FridAI <b>·</b>
-            <span id="target">SSH dev-server</span>
+            <span id="target">Local Docker</span>
           </div>
           <div class="prompt">
             <span class="orange">❯</span> Create hello.txt with the text “Hello, world!”
           </div>
           <div class="auth">
-            Approve <span id="where">SSH dev-server</span> <em>fs.write</em> → hello.txt?
+            Approve <span id="where">Local Docker</span> <em>fs.write</em> → hello.txt?
           </div>
           <div class="answer">
             <div id="review">
@@ -144,9 +144,8 @@
         </div>
         <div class="tray">
           <div class="switches" role="group" aria-label="Demo workspace">
-            <button data-mode="mock" aria-pressed="false">Mock</button
-            ><button data-mode="docker" aria-pressed="false">Local Docker</button
-            ><button data-mode="ssh" aria-pressed="true">SSH</button>
+            <button data-mode="docker" aria-pressed="true">Local Docker</button
+            ><button data-mode="ssh" aria-pressed="false">SSH</button>
           </div>
           <span>Simulated session · No commands run</span>
         </div>
@@ -169,8 +168,8 @@
             </svg>
             <h3>One CLI, multiple hosts</h3>
             <p>
-              Switch from a mock workspace to Docker or an SSH host. Save a destination by name and
-              reuse it across sessions.
+              Run tools in Docker on your machine or on a remote host over SSH. Save a destination
+              by name and reuse it across sessions.
             </p>
             <a href="https://github.com/yamiyang/friday/blob/main/docs/commands.md"
               >Explore commands <svg><use href="#up-right" /></svg
@@ -251,7 +250,7 @@
               <p>
                 Initialize your profile. Set the OpenAI-compatible base URL and model in
                 <code>~/.friday/config.json</code>, then export <code>FRIDAY_API_KEY</code> in your
-                shell.
+                shell. Chat sends requests to your provider and may incur charges.
               </p>
               <div class="snippet">
                 <code>friday init</code
@@ -263,29 +262,29 @@
             <article>
               <h3>Pick a workspace</h3>
               <div class="switches" role="group" aria-label="Choose a workspace">
-                <button data-mode="mock" aria-pressed="true">Mock</button
-                ><button data-mode="docker" aria-pressed="false">Local Docker</button
+                <button data-mode="docker" aria-pressed="true">Local Docker</button
                 ><button data-mode="ssh" aria-pressed="false">SSH</button>
               </div>
-              <p data-note="mock">
-                Use virtual files for tool calls. Chat still uses your model and may incur charges.
-              </p>
-              <p data-note="docker" hidden>
-                Start a fresh container on a local Linux Docker Engine. Your host project stays
-                outside the container.
+              <p data-note="docker">
+                Start your local Docker Engine in Linux container mode. Friday opens an empty
+                container without mounting your project.
               </p>
               <p data-note="ssh" hidden>
-                Replace dev-server with a trusted SSH alias. The Linux host needs Node.js 22.18+,
-                Docker and a known host key.
+                Replace <code>dev-server</code> with a trusted SSH alias. Set up noninteractive
+                access and verify the host key first. The Linux host needs Node.js 22.18+ and
+                Docker.
               </p>
               <div class="snippet">
-                <code data-example="mock">friday chat --body mock</code
-                ><code data-example="docker" hidden>friday chat --docker</code
+                <code data-example="docker">friday chat --docker</code
                 ><code data-example="ssh" hidden>friday chat --ssh dev-server</code
                 ><button data-copy aria-label="Copy chat command">
                   <svg><use href="#copy" /></svg>
                 </button>
               </div>
+              <p>
+                Try asking “Create hello.txt with the text Hello, world!” Review the write, then ask
+                Friday to read the file back in the same chat.
+              </p>
             </article>
           </div>
         </div>

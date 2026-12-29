@@ -38,7 +38,7 @@ friday body list
 friday body show build --json
 friday body use build
 friday body show
-friday body use mock
+friday body use docker
 friday body remove build
 ```
 
@@ -64,10 +64,10 @@ After [configuring the model](cli.md), the following commands can incur provider
 friday chat --docker
 friday chat --ssh dev-server
 friday body add lab --ssh dev-server
-friday run --body lab "Read src/notes.txt" --json
+friday chat --body lab
 friday body use lab
 friday chat
-friday body use mock
+friday body use docker
 ```
 
 The workspace starts empty. Ask the agent to create a file, inspect the approval and then read it in the same chat. For managed Docker and SSH only, `FRIDAY_BODY_EXEC=1 friday chat --body lab` enables the shell tool. Commands and writes each need explicit approval. For the standalone HTTP worker, only the worker host can enable the shell. Read paths and tool results may reach your model provider.

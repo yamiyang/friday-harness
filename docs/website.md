@@ -25,7 +25,7 @@ npm install --prefix "$tools" --no-audit --no-fund --ignore-scripts playwright@1
 NODE_PATH="$tools/node_modules" node tests/site.browser.cjs
 ```
 
-For WebKit, install `webkit` with the same Playwright executable and pass `webkit` to the test script. Set `SITE_URL` to verify a deployed copy. The suite checks six viewport sizes, menu navigation, all three simulated workspaces, approval, denial, replay and copying with clipboard access both granted and denied.
+For WebKit, install `webkit` with the same Playwright executable and pass `webkit` to the test script. Set `SITE_URL` to verify a deployed copy. The suite checks six viewport sizes, menu navigation, the Local Docker and SSH examples, approval, denial, replay and copying with clipboard access both granted and denied.
 
 ## Publish
 

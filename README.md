@@ -38,11 +38,10 @@ Set your API root and model in `~/.friday/config.json`. Export the key as `FRIDA
 
 ```sh
 pnpm exec friday doctor
-pnpm exec fridai run "Read VERSION using fs_read" --verbose
-pnpm exec fridai chat
+pnpm exec friday chat --docker
 ```
 
-In chat, ask Friday to update VERSION, inspect the write request, and ask it to read the file again. Virtual files last for the session. Your working tree stays untouched. See the [CLI guide](docs/cli.md) for JSON output, model overrides, terminal approvals and the session API.
+Start Docker before opening the chat. Ask Friday to create hello.txt, inspect the write request, and ask it to read the file back in the same session. The container is temporary. Your working tree stays untouched. See the [CLI guide](docs/cli.md) for JSON output, model overrides, terminal approvals and the session API.
 
 ### Choose where tools run
 
@@ -60,7 +59,7 @@ friday body add build --ssh dev-server
 friday body use build
 friday body list
 friday chat
-friday body use mock
+friday body use docker
 ```
 
 The model stays on the Brain side of the protocol. Each managed invocation starts with an empty workspace and removes it on normal exit. FridAI does not mount your host project. File writes require interactive approval. Shell commands also require explicit opt-in. See the [command conventions](docs/commands.md) for selection, image pinning and SSH prerequisites. To reuse an existing worker, follow the [HTTP worker guide](docs/remote-body.md).

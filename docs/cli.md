@@ -2,7 +2,7 @@
 
 [Handbook](README.md) / Command line
 
-The CLI runs the headless SDK in the same Node.js process. A model endpoint can receive real requests. Tools operate on a virtual workspace by default. Use the [command reference](commands.md) for local Docker, SSH, saved targets and standalone HTTP workers. Friday never gives the model access to the directory where you launched the CLI.
+The CLI runs the headless SDK in the same Node.js process. A model endpoint can receive real requests. Use `--docker` for a local container or `--ssh dev-server` for a container on a trusted Linux host. Use the [command reference](commands.md) for local Docker, SSH, saved targets and standalone HTTP workers. Friday never gives the model access to the directory where you launched the CLI.
 
 ## Install from GitHub Actions
 
@@ -35,7 +35,7 @@ friday --help
 
 If you already have the archive, install it with `npm install -g` and the path to the file. Check for conflicting commands before installing globally. The archive includes the bundled runtime and needs no private workspace packages. The pack command verifies both names with an offline install in a temporary prefix. It does not publish anything.
 
-New profiles use `body.type` set to `mock`. Existing profiles using `hands.type` continue to work unchanged. Do not specify both. The selected Body lives separately in `~/.friday/bodies.json`. Model profiles never load executable adapters. The [SDK guide](body.md) covers programmatic Body selection and system instructions.
+Keep the generated `body` field unchanged. Existing profiles using `hands` continue to work unchanged. Do not specify both. The selected Body lives separately in `~/.friday/bodies.json`. Model profiles never load executable adapters. The [SDK guide](body.md) covers programmatic Body selection and system instructions.
 
 ## First session
 
@@ -54,33 +54,23 @@ export PATH="$PWD/node_modules/.bin:$PATH"
 fridai init
 ```
 
-Edit `~/.friday/config.json` and replace both placeholders. The API root should include the version prefix when your provider requires one. Friday appends `/chat/completions`.
+Edit only `provider.baseURL` and `provider.model` in `~/.friday/config.json`. Include the API version prefix when your provider requires one. Friday appends `/chat/completions`. Choose a model that supports function calling.
 
-```json
-{
-  "provider": {
-    "type": "openai-compatible",
-    "baseURL": "https://gateway.example/v1",
-    "model": "your-model-id",
-    "apiKeyEnv": "FRIDAY_API_KEY",
-    "stream": true
-  },
-  "body": { "type": "mock" }
-}
-```
+Start a Linux Docker Engine locally. For a remote container, follow the [SSH setup guide](commands.md#start-docker-over-ssh) and replace `friday chat --docker` below with `friday chat --ssh dev-server`, using your own SSH alias.
 
-Load the named variable through your secret manager or use a hidden Bash prompt. The next commands can incur provider charges. Use a model that supports function calling for the virtual file example.
+Load the named variable through your secret manager or use a hidden Bash prompt. The next commands can incur provider charges.
 
 ```bash
 read -rs -p 'Gateway API key> ' FRIDAY_API_KEY
 export FRIDAY_API_KEY
-fridai doctor
-fridai run "Use fs_read to read VERSION" --verbose
-fridai chat
+friday doctor
+friday chat --docker
 unset FRIDAY_API_KEY
 ```
 
-In chat, ask Friday to change VERSION to 2.0.0. Inspect the virtual path and content before answering. Ask for the version again. Type `/exit` or press Ctrl+D to finish. A fresh process starts with VERSION set to `1.0.1` again. The offline `pnpm demo` works without a gateway.
+In chat, ask Friday to create `hello.txt` with the text `Hello, world!`. Inspect the path and contents before approving the write. Ask Friday to read the file back in the same chat. Type `/exit` or press Ctrl+D to finish. The temporary container is removed on normal exit.
+
+To make local Docker the default for future sessions, run `friday body use docker`. The [command reference](commands.md#select-a-workspace) explains how defaults work in the current release.
 
 ## Command reference
 
@@ -103,7 +93,7 @@ In chat, ask Friday to change VERSION to 2.0.0. Inspect the virtual path and con
 - `--json` on `run` and `doctor` emits one JSON record on stdout, suppresses streaming display and denies writes. It cannot be combined with `--verbose`.
 - Exit status 0 indicates a successful command or normal chat exit. Status 1 indicates a failed single task or probe. Status 2 indicates invalid arguments, configuration, terminal or local errors.
 
-For example, `fridai run "Say hello" --json` could return the following record.
+For example, `friday run --docker "Say hello" --json` could return the following record.
 
 ```json
 {"model":"example-model","status":"completed","output":"Hello","steps":1,"used":3}
@@ -115,12 +105,12 @@ The `used` field is the charged output budget. Missing provider usage consumes t
 
 If no profile exists, set `FRIDAY_BASE_URL`, `FRIDAY_MODEL` and `FRIDAY_API_KEY` for an environment-only run. An existing profile selects the endpoint and the key variable together. Invalid profiles fail locally. The CLI accepts optional `provider.timeoutMs` and `provider.tokenParameter`. Use `max_tokens` for legacy gateways or `stream: false` for JSON-only endpoints. See the [wire protocol](compatible.md) for details.
 
-Keep profiles under your control. Never put a key in a prompt, command argument, URL or JSON file. The CLI rejects a literal `apiKey` property. Only the named environment variable supplies the authorization header. The gateway sees user messages, prior answers and current tool observations. Host variables and host files are unavailable to Mock Body.
+Keep profiles under your control. Never put a key in a prompt, command argument, URL or JSON file. The CLI rejects a literal `apiKey` property. Only the named environment variable supplies the authorization header. The gateway sees user messages, prior answers and current tool observations. Managed Docker and SSH workspaces start without your host project or shell variables.
 
-Every write requires its own approval. Only `y` or `yes` at a live prompt allows it. Empty input, other replies, redirected streams and JSON mode deny the request. Ctrl+D at a review denies it and closes the chat. Earlier approved writes remain in the virtual workspace if a later step fails.
+Every write requires its own approval. Only `y` or `yes` at a live prompt allows it. Empty input, other replies, redirected streams and JSON mode deny the request. Ctrl+D at a review denies it and closes the chat. Earlier approved writes remain in the active workspace if a later step fails.
 
 ## Session API
 
 The CLI calls `createFridaySession(options)` from `@friday/agent`. Each `await session.send(prompt, review)` starts a new budget and journal. The optional async `review(action)` callback receives a copy of the proposed action. Only a literal `true` approves it. Concurrent turns fail with `BUSY`.
 
-The session sends completed user and assistant pairs as separate roles, trimming the oldest whole pairs when necessary. Failed turns and raw prior tool traces stay out of subsequent messages. Mock files and conversation history are discarded when the CLI exits. Docker files last until their worker container exits. Persistent replay remains future work.
+The session sends completed user and assistant pairs as separate roles, trimming the oldest whole pairs when necessary. Failed turns and raw prior tool traces stay out of subsequent messages. Conversation history is discarded when the CLI exits. Docker files last until their worker container exits. Persistent replay remains future work.

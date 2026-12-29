@@ -23,13 +23,9 @@ test('the install guide uses a single verified pre-release and supported CLI com
   )
   assert.ok(match)
   assert.ok(html.includes('releases/tag/' + match[1]))
-  for (const cmd of [
-    'friday init',
-    'friday chat --body mock',
-    'friday chat --ssh dev-server',
-    'friday chat --docker',
-  ])
+  for (const cmd of ['friday init', 'friday chat --ssh dev-server', 'friday chat --docker'])
     assert.ok(html.includes(cmd), cmd)
+  assert.doesNotMatch(html, /\bmock\b/i)
   assert.match(html, /FRIDAY_API_KEY/)
   assert.doesNotMatch(html, /npm (?:install|i) -g frida[iy]\b/)
 })
