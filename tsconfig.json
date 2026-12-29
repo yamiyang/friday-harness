@@ -21,6 +21,9 @@
     },
     {
       "path": "packages/provider-compatible"
+    },
+    {
+      "path": "packages/agent"
     }
   ]
 }

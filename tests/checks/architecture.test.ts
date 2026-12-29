@@ -3,6 +3,7 @@ import { globSync, readFileSync } from 'node:fs'
 import ts from 'typescript'
 const policy: Record<string, string[]> = {
   'provider-compatible': ['protocol'],
+  agent: ['protocol', 'harness', 'runtime', 'memory', 'provider-compatible'],
   protocol: ['node:crypto'],
   kernel: ['protocol'],
   harness: ['protocol', 'kernel'],

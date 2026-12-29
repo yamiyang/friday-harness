@@ -38,36 +38,9 @@ export function scriptedModel(frames: Frame[], clock = new VirtualClock()) {
 }
 import { MemoryStore, Registry } from '@friday/memory'
 import { journal, coordinator } from '@friday/runtime'
-import type { Action, Tool, Limits } from '@friday/protocol'
-const builtins: Tool[] = [
-  { name: 'fs.write', fields: ['path', 'content'], approval: true, write: true },
-  { name: 'fs.read', fields: ['path'], approval: false, write: false },
-  { name: 'env.read', fields: ['key'], approval: false, write: false },
-  { name: 'test.run', fields: [], approval: false, write: false },
-]
-export class MockHands {
-  readonly calls: Action[] = []
-  private files: Map<string, string>
-  private env: Map<string, string>
-  revision = 0
-  constructor(files: Record<string, string>, env: Record<string, string>) {
-    this.files = new Map(Object.entries(files))
-    this.env = new Map(Object.entries(env))
-  }
-  execute(action: Action) {
-    this.calls.push(structuredClone(action))
-    const { name, args } = action
-    if (name === 'test.run') return 'passed'
-    if (name === 'env.read') return this.env.get(args.key!) ?? 'NOT_FOUND'
-    if (name !== 'fs.read' && name !== 'fs.write') return 'UNKNOWN_TOOL'
-    const path = args.path!
-    if (path.includes('\\') || path.split('/').some((x) => ['', '..', '.'].includes(x)))
-      return 'INVALID_PATH'
-    if (name === 'fs.read') return this.files.get(path) ?? 'NOT_FOUND'
-    this.files.set(path, args.content!)
-    return 'written:' + ++this.revision
-  }
-}
+import type { Action, Limits } from '@friday/protocol'
+import { MockHands, mockTools as builtins } from '@friday/memory'
+export { MockHands }
 import { boot, compileContext, resolveManifest, type Plugin } from '@friday/harness'
 export type Options = {
   plugins?: Plugin[]
