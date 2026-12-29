@@ -1,39 +1,67 @@
-import {expect,test} from 'vitest'
-import {scopeKey,type Scope,type Manifest} from '@friday/protocol'
-import {initial,decide,evolve} from '@friday/kernel'
+import { expect, test } from 'vitest'
+import { scopeKey, type Scope, type Manifest } from '@friday/protocol'
+import { initial, decide, evolve } from '@friday/kernel'
 
-const who:Scope={tenant:'t',workspace:'w',principal:'p',session:'s',run:'r'}
-test('scope validates each segment and never joins on delimiters',()=>{
- expect(scopeKey(who)).toBe('["t","w","p","s","r"]')
- expect(()=>scopeKey({...who,tenant:''})).toThrow('INVALID_SCOPE')
+const who: Scope = { tenant: 't', workspace: 'w', principal: 'p', session: 's', run: 'r' }
+test('scope validates each segment and never joins on delimiters', () => {
+  expect(scopeKey(who)).toBe('["t","w","p","s","r"]')
+  expect(() => scopeKey({ ...who, tenant: '' })).toThrow('INVALID_SCOPE')
 })
-const manifest:Manifest={digest:'d',versions:{},tools:[],skills:[]}
-const begin={type:'start',user:'hi',manifest,limits:{steps:2,tokens:10,reserve:4,retries:1,context:1000}} as const
-const queued=()=>initial()
-const start=()=>evolve(queued(),decide(queued(),begin))
-test('pure start reserves budget and schedules a logical call',()=>{
- const s=Object.freeze(queued())
- const next=evolve(s,decide(s,begin))
- expect(s.status).toBe('queued')
- expect(next).toMatchObject({status:'running',step:1,reserved:4,pending:{id:'model-1',attempt:1,kind:'model',started:false}})
- expect(()=>decide(next,begin)).toThrow('INVALID_STATE')
- expect(()=>decide(s,{...begin,user:' '})).toThrow('INVALID_INPUT')
- expect(()=>decide(s,{...begin,limits:{...begin.limits,retries:-1}})).toThrow('INVALID_LIMIT')
+const manifest: Manifest = { digest: 'd', versions: {}, tools: [], skills: [] }
+const begin = {
+  type: 'start',
+  user: 'hi',
+  manifest,
+  limits: { steps: 2, tokens: 10, reserve: 4, retries: 1, context: 1000 },
+} as const
+const queued = () => initial()
+const start = () => evolve(queued(), decide(queued(), begin))
+test('pure start reserves budget and schedules a logical call', () => {
+  const s = Object.freeze(queued())
+  const next = evolve(s, decide(s, begin))
+  expect(s.status).toBe('queued')
+  expect(next).toMatchObject({
+    status: 'running',
+    step: 1,
+    reserved: 4,
+    pending: { id: 'model-1', attempt: 1, kind: 'model', started: false },
+  })
+  expect(() => decide(next, begin)).toThrow('INVALID_STATE')
+  expect(() => decide(s, { ...begin, user: ' ' })).toThrow('INVALID_INPUT')
+  expect(() => decide(s, { ...begin, limits: { ...begin.limits, retries: -1 } })).toThrow(
+    'INVALID_LIMIT',
+  )
 })
-test('match the attempt, charge once, ignore late responses',()=>{
- let s=start()
- const reply={type:'result',id:'model-1',attempt:1,reply:{kind:'text',text:'ok'},usage:3} as const
- expect(()=>decide(s,reply)).toThrow('STALE')
- s=evolve(s,decide(s,{type:'claim'}))
- expect(()=>decide(s,{type:'claim'})).toThrow('INVALID_STATE')
- expect(()=>decide(s,{...reply,id:'bad'})).toThrow('STALE')
- expect(()=>decide(s,{...reply,attempt:2})).toThrow('STALE')
- const done=evolve(s,decide(s,reply))
- expect(done).toMatchObject({status:'completed',output:'ok',used:3,reserved:0,pending:null})
- expect(()=>decide(done,reply)).toThrow('TERMINAL')
- for(const usage of [11,5,-1,1.2])expect(decide(s,{...reply,usage}).name).toBe('invalid_usage')
+test('match the attempt, charge once, ignore late responses', () => {
+  let s = start()
+  const reply = {
+    type: 'result',
+    id: 'model-1',
+    attempt: 1,
+    reply: { kind: 'text', text: 'ok' },
+    usage: 3,
+  } as const
+  expect(() => decide(s, reply)).toThrow('STALE')
+  s = evolve(s, decide(s, { type: 'claim' }))
+  expect(() => decide(s, { type: 'claim' })).toThrow('INVALID_STATE')
+  expect(() => decide(s, { ...reply, id: 'bad' })).toThrow('STALE')
+  expect(() => decide(s, { ...reply, attempt: 2 })).toThrow('STALE')
+  const done = evolve(s, decide(s, reply))
+  expect(done).toMatchObject({
+    status: 'completed',
+    output: 'ok',
+    used: 3,
+    reserved: 0,
+    pending: null,
+  })
+  expect(() => decide(done, reply)).toThrow('TERMINAL')
+  for (const usage of [11, 5, -1, 1.2])
+    expect(decide(s, { ...reply, usage }).name).toBe('invalid_usage')
 })
-test('invalid command order and bounds',()=>{
- expect(()=>decide(initial(),{type:'claim'})).toThrow('INVALID_STATE')
- for (const limits of [{steps:0},{tokens:3},{reserve:0}])expect(decide(initial(),{...begin,limits:{...begin.limits,...limits}}).name).toBe('budget_exhausted')
+test('invalid command order and bounds', () => {
+  expect(() => decide(initial(), { type: 'claim' })).toThrow('INVALID_STATE')
+  for (const limits of [{ steps: 0 }, { tokens: 3 }, { reserve: 0 }])
+    expect(decide(initial(), { ...begin, limits: { ...begin.limits, ...limits } }).name).toBe(
+      'budget_exhausted',
+    )
 })

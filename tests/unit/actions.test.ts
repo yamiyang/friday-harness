@@ -1,66 +1,111 @@
-import {test,expect} from 'vitest'
-import type {Command,Action,State,Fact} from '@friday/protocol'
-import {initial,decide,evolve} from '@friday/kernel'
-const write={name:'fs.write',args:{path:'x',content:'ok'}}
-const read={name:'fs.read',args:{path:'x'}}
-const claim={type:'claim'} as const
-const pause={type:'pause'} as const
-const cancel={type:'cancel'} as const
-const advance=(s:State,c:Command)=>evolve(s,decide(s,c))
-const limits={steps:2,tokens:8,reserve:4,context:100,retries:1}
-const begin=()=>advance(initial(),{type:'start',user:'go',manifest:{skills:[],versions:{},digest:'1',tools:[{name:read.name,fields:['path'],approval:false,write:false},{name:write.name,fields:['path','content'],approval:true,write:true}]},limits})
-const propose=(action:Action,state=advance(begin(),claim))=>advance(state,{type:'result',id:'model-1',attempt:1,reply:{kind:'tool',action},usage:2})
-const approve={type:'approve',id:'tool-1',action:write} as const
-const observed={type:'observed',id:'tool-1',attempt:1,result:'done'} as const
-test('bind approval and charge the model before starting a tool',()=>{
- const wait=propose(write)
- expect(wait).toMatchObject({approval:write,used:2,reserved:0,pending:null})
- expect(()=>decide(wait,{...approve,action:read})).toThrow('INVALID_STATE')
- expect(()=>decide(wait,{...approve,id:'other'})).toThrow('INVALID_STATE')
- expect(advance(wait,{...approve,type:'deny'}).output).toBe('denied')
- const ready=advance(wait,approve)
- expect(ready.pending).toMatchObject({kind:'tool',write:true,action:write})
- expect(()=>decide(ready,approve)).toThrow('INVALID_STATE')
- const claimed=advance(ready,claim)
- const next=advance(claimed,observed)
- expect(next).toMatchObject({step:2,used:2,reserved:4,history:[{action:write,result:'done'}]})
- expect(()=>decide(next,observed)).toThrow('STALE')
- expect(advance(claimed,{...observed,type:'error',reason:'lost'}).status).toBe('needs_reconciliation')
+import { test, expect } from 'vitest'
+import type { Command, Action, State, Fact } from '@friday/protocol'
+import { initial, decide, evolve } from '@friday/kernel'
+const write = { name: 'fs.write', args: { path: 'x', content: 'ok' } }
+const read = { name: 'fs.read', args: { path: 'x' } }
+const claim = { type: 'claim' } as const
+const pause = { type: 'pause' } as const
+const cancel = { type: 'cancel' } as const
+const advance = (s: State, c: Command) => evolve(s, decide(s, c))
+const limits = { steps: 2, tokens: 8, reserve: 4, context: 100, retries: 1 }
+const begin = () =>
+  advance(initial(), {
+    type: 'start',
+    user: 'go',
+    manifest: {
+      skills: [],
+      versions: {},
+      digest: '1',
+      tools: [
+        { name: read.name, fields: ['path'], approval: false, write: false },
+        { name: write.name, fields: ['path', 'content'], approval: true, write: true },
+      ],
+    },
+    limits,
+  })
+const propose = (action: Action, state = advance(begin(), claim)) =>
+  advance(state, {
+    type: 'result',
+    id: 'model-1',
+    attempt: 1,
+    reply: { kind: 'tool', action },
+    usage: 2,
+  })
+const approve = { type: 'approve', id: 'tool-1', action: write } as const
+const observed = { type: 'observed', id: 'tool-1', attempt: 1, result: 'done' } as const
+test('bind approval and charge the model before starting a tool', () => {
+  const wait = propose(write)
+  expect(wait).toMatchObject({ approval: write, used: 2, reserved: 0, pending: null })
+  expect(() => decide(wait, { ...approve, action: read })).toThrow('INVALID_STATE')
+  expect(() => decide(wait, { ...approve, id: 'other' })).toThrow('INVALID_STATE')
+  expect(advance(wait, { ...approve, type: 'deny' }).output).toBe('denied')
+  const ready = advance(wait, approve)
+  expect(ready.pending).toMatchObject({ kind: 'tool', write: true, action: write })
+  expect(() => decide(ready, approve)).toThrow('INVALID_STATE')
+  const claimed = advance(ready, claim)
+  const next = advance(claimed, observed)
+  expect(next).toMatchObject({
+    step: 2,
+    used: 2,
+    reserved: 4,
+    history: [{ action: write, result: 'done' }],
+  })
+  expect(() => decide(next, observed)).toThrow('STALE')
+  expect(advance(claimed, { ...observed, type: 'error', reason: 'lost' }).status).toBe(
+    'needs_reconciliation',
+  )
 })
-test('tool request needs registered name and exact string arguments',()=>{
- expect(propose(read).pending).toMatchObject({write:false})
- for(const action of [{...read,name:'nope'},{...read,args:{}}, {...read,args:{path:1}}, {...read,args:null},{...read,args:{extra:'v'}},null]){
- expect(propose(action as Action).output).toBe('invalid_tool')
- }
- expect(advance(begin(),{type:'blocked',reason:'revoked'}).output).toBe('revoked')
+test('tool request needs registered name and exact string arguments', () => {
+  expect(propose(read).pending).toMatchObject({ write: false })
+  for (const action of [
+    { ...read, name: 'nope' },
+    { ...read, args: {} },
+    { ...read, args: { path: 1 } },
+    { ...read, args: null },
+    { ...read, args: { extra: 'v' } },
+    null,
+  ]) {
+    expect(propose(action as Action).output).toBe('invalid_tool')
+  }
+  expect(advance(begin(), { type: 'blocked', reason: 'revoked' }).output).toBe('revoked')
 })
-test('pause, resume and cancel at a boundary',()=>{
- const paused=advance(begin(),pause)
- expect(paused.status).toBe('paused')
- expect(()=>decide(paused,claim)).toThrow('INVALID_STATE')
- expect(advance(paused,{type:'resume'})).toEqual(begin())
- expect(()=>decide(begin(),{type:'resume'})).toThrow('INVALID_STATE')
- expect(()=>decide(paused,pause)).toThrow('INVALID_STATE')
- expect(advance(paused,cancel)).toMatchObject({status:'cancelled',pending:null})
- expect(()=>decide(advance(paused,cancel),claim)).toThrow('TERMINAL')
- const active=advance(begin(),claim)
- expect(propose(read,advance(active,pause)).status).toBe('paused')
- expect(advance(active,cancel).status).toBe('cancelled')
- expect(advance(advance(propose(read),claim),cancel).status).toBe('cancelled')
- expect(advance(advance(advance(propose(write),approve),claim),cancel).status).toBe('needs_reconciliation')
+test('pause, resume and cancel at a boundary', () => {
+  const paused = advance(begin(), pause)
+  expect(paused.status).toBe('paused')
+  expect(() => decide(paused, claim)).toThrow('INVALID_STATE')
+  expect(advance(paused, { type: 'resume' })).toEqual(begin())
+  expect(() => decide(begin(), { type: 'resume' })).toThrow('INVALID_STATE')
+  expect(() => decide(paused, pause)).toThrow('INVALID_STATE')
+  expect(advance(paused, cancel)).toMatchObject({ status: 'cancelled', pending: null })
+  expect(() => decide(advance(paused, cancel), claim)).toThrow('TERMINAL')
+  const active = advance(begin(), claim)
+  expect(propose(read, advance(active, pause)).status).toBe('paused')
+  expect(advance(active, cancel).status).toBe('cancelled')
+  expect(advance(advance(propose(read), claim), cancel).status).toBe('cancelled')
+  expect(advance(advance(advance(propose(write), approve), claim), cancel).status).toBe(
+    'needs_reconciliation',
+  )
 })
-test('wrong port cannot settle an active effect',()=>{
- const p=advance(begin(),claim)
- expect(()=>decide(p,{...observed,id:'model-1'})).toThrow('INVALID_STATE')
- const t=advance(propose(read),claim)
- expect(()=>decide(t,{type:'result',id:'tool-1',attempt:1,reply:{kind:'text',text:''},usage:0})).toThrow('INVALID_STATE')
- const fact:Fact=decide(t,observed)
- expect(fact.name).toBe('tool_observed')
+test('wrong port cannot settle an active effect', () => {
+  const p = advance(begin(), claim)
+  expect(() => decide(p, { ...observed, id: 'model-1' })).toThrow('INVALID_STATE')
+  const t = advance(propose(read), claim)
+  expect(() =>
+    decide(t, {
+      type: 'result',
+      id: 'tool-1',
+      attempt: 1,
+      reply: { kind: 'text', text: '' },
+      usage: 0,
+    }),
+  ).toThrow('INVALID_STATE')
+  const fact: Fact = decide(t, observed)
+  expect(fact.name).toBe('tool_observed')
 })
-test('preserve a tool outcome when pausing or exhausting budget',()=>{
- const active=advance(propose(read),claim)
- expect(advance(advance(active,pause),observed).status).toBe('paused')
- const done=advance({...active,limits:{...limits,steps:1}},observed)
- expect(done.history).toHaveLength(1)
- expect(done.output).toBe('budget_exhausted')
+test('preserve a tool outcome when pausing or exhausting budget', () => {
+  const active = advance(propose(read), claim)
+  expect(advance(advance(active, pause), observed).status).toBe('paused')
+  const done = advance({ ...active, limits: { ...limits, steps: 1 } }, observed)
+  expect(done.history).toHaveLength(1)
+  expect(done.output).toBe('budget_exhausted')
 })
