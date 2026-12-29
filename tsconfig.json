@@ -1,0 +1,23 @@
+{
+  "files": [],
+  "references": [
+    {
+      "path": "packages/protocol"
+    },
+    {
+      "path": "packages/kernel"
+    },
+    {
+      "path": "packages/harness"
+    },
+    {
+      "path": "packages/runtime"
+    },
+    {
+      "path": "packages/memory"
+    },
+    {
+      "path": "packages/testkit"
+    }
+  ]
+}
