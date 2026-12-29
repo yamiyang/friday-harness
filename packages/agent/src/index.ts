@@ -1,4 +1,4 @@
-import { compileContext, resolveManifest } from '@friday/harness'
+import { compileContext, resolveManifest, systemPrompt, type PromptOptions } from '@friday/harness'
 import { MemoryStore, MockBody, mockTools } from '@friday/memory'
 import {
   digest,
@@ -19,6 +19,7 @@ import { asyncCoordinator, journal, discoverBody } from '@friday/runtime'
 export type { Body, BodyEvent, BodyRequest, BodyStatus } from '@friday/protocol'
 export { MockBody }
 export interface FridayOptions extends CompatibleOptions {
+  prompt?: PromptOptions
   body?: Body
   tools?: Tool[]
   onBodyEvent?: (event: Extract<BodyEvent, { type: 'progress' }>) => void
@@ -59,7 +60,9 @@ function configure(options: FridayOptions) {
   }
   const catalog = [...mockTools, ...extra]
   const grants = new Set(options.grants)
+  const prompt = structuredClone(options.prompt)
   const versions = {
+    ...(prompt ? { prompt: 'system@1:' + digest(prompt) } : {}),
     agent: 'friday@2',
     provider: 'openai-compatible@1',
     model: options.model,
@@ -87,11 +90,18 @@ function configure(options: FridayOptions) {
       allowed: (name) => grants.has(name),
       strategy: (reply) => reply,
       context(state, skills) {
-        const context = compileContext(state, skills)
+        const system = prompt
+          ? systemPrompt(prompt, body instanceof MockBody, state.manifest.tools)
+          : ''
+        const context = compileContext(
+          { ...state, limits: { ...state.limits, context: limits.context - system.length } },
+          skills,
+        )
+        context.tokens += system.length
         const previous = [...turns]
         while (previous.length && JSON.stringify(previous).length + context.tokens > limits.context)
           previous.shift()
-        return { ...context, previous }
+        return { ...context, previous, system }
       },
       body,
       onBodyEvent,

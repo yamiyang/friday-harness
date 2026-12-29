@@ -64,6 +64,7 @@ function catalog(input: ChatInput) {
 }
 function messages(input: ChatInput) {
   const result: object[] = []
+  if (input.system) result.push({ role: 'system', content: input.system })
   for (const turn of input.previous ?? [])
     result.push(
       { role: 'user', content: turn.user },

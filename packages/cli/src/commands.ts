@@ -150,6 +150,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
       apiKey,
       model,
       transport: io.transport,
+      prompt: probe ? undefined : {},
       grants: probe ? [] : ['fs.write', 'fs.read'],
       files: { VERSION: '1.0.1' },
       limits: probe ? { steps: 1, reserve: 64 } : {},

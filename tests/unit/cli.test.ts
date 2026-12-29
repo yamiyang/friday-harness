@@ -159,6 +159,7 @@ test('doctor performs just one tool-free model probe with configured credentials
   expect(t.wire.mock.calls[0]![0]).toBe(provider.baseURL + '/chat/completions')
   expect(t.wire.mock.calls[0]![1]!.headers).toMatchObject({ Authorization: 'Bearer custom-token' })
   expect(t.body()).not.toHaveProperty('tools')
+  expect(t.body().messages).toEqual([{ role: 'user', content: 'Reply with OK.' }])
   expect(t.body().max_completion_tokens).toBeLessThanOrEqual(64)
 })
 test('doctor reports authentication failure in machine-readable form', async () => {
@@ -186,7 +187,10 @@ test('run emits just text and applies the model override without mutating config
   expect(t.body()).toMatchObject({
     model: 'new',
     stream: false,
-    messages: [{ role: 'user', content: 'hello' }],
+    messages: [
+      { role: 'system', content: expect.stringContaining('Mock Body') },
+      { role: 'user', content: 'hello' },
+    ],
   })
   expect(t.body().tools.map((x: { function: { name: string } }) => x.function.name)).toEqual([
     'fs_write',
@@ -260,7 +264,7 @@ test('chat keeps context, accepts explicit writes, and handles blank and exit co
   const lines = [' ', 'hi', 'write', 'y', '/exit']
   t.io.ask = async () => lines.shift()
   expect(await t.run()).toBe(0)
-  expect(t.body(1).messages[1]).toEqual({ role: 'assistant', content: 'first' })
+  expect(t.body(1).messages[2]).toEqual({ role: 'assistant', content: 'first' })
   expect(t.body(2).messages.at(-1).content).toBe('written:1')
   expect(t.output()).toContain('FridAI')
   expect(t.output()).toContain('done')

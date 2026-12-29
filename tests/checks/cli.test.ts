@@ -54,6 +54,7 @@ test('streamed CLI turns preserve approved files inside one chat and isolate the
   expect(await runCLI(['chat'], io)).toBe(0)
   expect(requests).toHaveLength(4)
   expect(requests[2]!.messages).toEqual([
+    { role: 'system', content: expect.stringContaining('Mock Body') },
     { role: 'user', content: 'write' },
     { role: 'assistant', content: 'written:1' },
     { role: 'user', content: 'read' },
@@ -62,7 +63,7 @@ test('streamed CLI turns preserve approved files inside one chat and isolate the
   expect(transcript.join('')).not.toContain('fixture-key')
   transcript.length = 0
   expect(await runCLI(['run', 'read', '--json'], io)).toBe(0)
-  expect(requests[4]!.messages).toHaveLength(1)
+  expect(requests[4]!.messages.map((m) => m.role)).toEqual(['system', 'user'])
   expect(JSON.parse(transcript.join('')).output).toBe('1.0.1')
 })
 

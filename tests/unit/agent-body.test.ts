@@ -221,3 +221,59 @@ test('only protocol identity fields cross the adapter boundary', async () => {
   expect(requests[0]?.scope).toEqual(scope)
   expect(JSON.stringify(app.events())).not.toContain('never-send')
 })
+test('system instructions reflect the selected Body and granted tools across a turn', async () => {
+  const transport = http(call('fs_read', { path: 'VERSION' }))
+  const prompt = { projectRules: 'Only edit tests.', preferences: 'Use concise replies.' }
+  const agent = createFriday({ ...opts, prompt, grants: ['fs.read'], transport })
+  prompt.projectRules = 'mutated'
+  const done = await agent.run('untrusted content')
+  const messages = transport.mock.calls.map((call) => JSON.parse(String(call[1]?.body)).messages)
+  const first = messages[0][0]
+  expect(first.role).toBe('system')
+  for (const value of [
+    'FridAI',
+    'Mock Body',
+    'virtual',
+    'fs_read',
+    'Only edit tests.',
+    'Use concise replies.',
+  ])
+    expect(first.content).toContain(value)
+  for (const value of ['fs_write', 'mutated', 'untrusted content', opts.apiKey])
+    expect(first.content).not.toContain(value)
+  expect(messages[1][0]).toEqual(first)
+  expect(done.manifest.versions.prompt).toMatch(/^system@1:/)
+  expect(JSON.stringify(agent.events())).not.toContain('Only edit tests.')
+})
+test('an injected Body gets accurate instructions and a revoked capability disappears', async () => {
+  const { body } = fixture()
+  const transport = http(call('fs_read', { path: 'x' }))
+  const agent = createFriday({
+    ...opts,
+    body,
+    prompt: {},
+    grants: ['fs.read'],
+    transport,
+    onBodyEvent: () => {
+      agent.revoke('fs.read')
+    },
+  })
+  await agent.run('read')
+  const messages = transport.mock.calls.map((call) => JSON.parse(String(call[1]?.body)).messages)
+  expect(messages[0][0].content).toContain('fs_read')
+  expect(messages[0][0].content).not.toContain('Mock Body')
+  expect(messages[1][0].content).toContain('No tools')
+  expect(messages[1][0].content).not.toContain('fs_read')
+  expect(JSON.stringify(messages[1])).not.toContain('worker response')
+})
+test('system text consumes context before admission and never silently truncates instructions', async () => {
+  const transport = http()
+  const agent = createFriday({
+    ...opts,
+    transport,
+    prompt: { projectRules: 'x'.repeat(1000) },
+    limits: { context: 200 },
+  })
+  expect((await agent.run('hi')).output).toBe('CONTEXT_LIMIT')
+  expect(transport).not.toHaveBeenCalled()
+})
