@@ -30,3 +30,9 @@ export interface Fact {name:string;changes:Partial<State>}
 export interface RunEvent {version:1;scope:Scope;seq:number;id:string;cause:string;time:number;fact:Fact}
 export interface ModelInput {id:string;user:string;tools:string[];history:History[];prompt:string;maxOutput:number}
 export type Response={reply:Reply;usage:number}|{error:'timeout'|'rate_limit'|'interrupted'}
+import {createHash} from 'node:crypto'
+export type Resource={key:string;version:string}&(
+ {kind:'skill';skill:Skill&{body:string};refs:Record<string,string>}
+ |{kind:'server';tools:Tool[]})
+export type Layer={tenant?:string;workspace?:string}
+export function digest(value:unknown){return createHash('sha256').update(JSON.stringify(value)).digest('hex')}

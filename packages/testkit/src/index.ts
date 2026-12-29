@@ -22,7 +22,7 @@ export function scriptedModel(frames:Frame[],clock=new VirtualClock()){
  }
  return {call,calls,assertConsumed(){if(queue.length)throw Error('UNUSED')}}
 }
-import {MemoryStore} from '@friday/memory'
+import {MemoryStore,Registry} from '@friday/memory'
 import {journal,coordinator} from '@friday/runtime'
 import type {Action,Tool,Limits} from '@friday/protocol'
 const builtins:Tool[]=[
@@ -53,14 +53,34 @@ export class MockHands{
  return 'written:'+ ++this.revision
  }
 }
-export type Options={model:ReturnType<typeof scriptedModel>;grants?:string[];files?:Record<string,string>;env?:Record<string,string>;limits?:Partial<Limits>}
-export function createTestFriday({model,grants=[],files={},env={},limits={}}:Options){
+import {boot,compileContext,resolveManifest,type Plugin} from '@friday/harness'
+export type Options={plugins?:Plugin[];registry?:Registry;mcp?:Record<string,string>;model:ReturnType<typeof scriptedModel>;grants?:string[];files?:Record<string,string>;env?:Record<string,string>;limits?:Partial<Limits>}
+export function createTestFriday({model,grants=[],files={},env={},limits={},plugins=[],registry=new Registry(),mcp={}}:Options){
  const db=new MemoryStore()
  const scope={tenant:'local',workspace:'project',principal:'user',session:'thread',run:'run'}
  const active=new Set(grants)
- const allowed=(name:string)=>active.has(name)
+ const allowed=(name:string)=>active.has(name.replace(/^(skill\.[^.]+)\.ref$/,'$1'))
  const hands=new MockHands(files,env)
- const runtime=coordinator(journal(db,scope),{model,allowed,execute:a=>hands.execute(a)})
- const start=(user:string)=>runtime.start(user,{digest:'local',versions:{},tools:builtins.filter(t=>allowed(t.name)),skills:[]},{steps:20,reserve:128,tokens:4096,retries:1,context:4096,...limits})
- return {...runtime,db,model,hands,revoke:(name:string)=>active.delete(name),start,run(user:string){start(user);return runtime.drain()}}
+ const pluginSet=boot(plugins)
+ const services=pluginSet.services
+ const log=journal(db,scope)
+ function execute(a:Action){
+ if(a.name.startsWith('mcp.'))return Object.hasOwn(mcp,a.name)?mcp[a.name]!:'MCP_UNAVAILABLE'
+ for(const r of registry.pin(scope,log.state().manifest)){
+ if(r.kind==='skill'){
+ if(a.name===r.key)return r.skill.body
+ if(a.name===r.key+'.ref')return Object.hasOwn(r.refs,a.args.path!)?r.refs[a.args.path!]!:'NOT_FOUND'
+ }
+ }
+ return hands.execute(a)
+ }
+ const runtime=coordinator(log,{model,allowed,execute,
+ strategy:services.find(x=>x.strategy)?.strategy??(reply=>reply),
+ context:services.find(x=>x.context)?.context??compileContext})
+ function start(user:string){
+ const versions=Object.fromEntries(plugins.map(p=>['plugin:'+p.name,p.version]))
+ const manifest=resolveManifest(registry.list(scope),[...builtins,...pluginSet.tools],[...active],versions)
+ return runtime.start(user,manifest,{steps:20,reserve:128,tokens:4096,retries:1,context:4096,...limits})
+ }
+ return {...runtime,db,model,hands,dispose:pluginSet.dispose,revoke:(name:string)=>active.delete(name),start,run(user:string){start(user);return runtime.drain()}}
 }

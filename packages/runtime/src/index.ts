@@ -36,7 +36,8 @@ export function journal(db:Store,identity:Scope){
  return {history,send,state:()=>replay(scope,history()),effect:()=>db.read(key).outbox}
 }
 import type {Limits,Manifest,Action} from '@friday/protocol'
-export interface Ports{model:ModelPort;allowed:(name:string)=>boolean;execute:(action:Action)=>string}
+import type {Strategy,compileContext} from '@friday/harness'
+export interface Ports{strategy:Strategy;context:typeof compileContext;model:ModelPort;allowed:(name:string)=>boolean;execute:(action:Action)=>string}
 export function coordinator(log:ReturnType<typeof journal>,ports:Ports){
  function tick(){
  const p=log.effect()
@@ -54,8 +55,11 @@ export function coordinator(log:ReturnType<typeof journal>,ports:Ports){
  log.send('finish:'+token,{type:'observed',...ref,result})
  return true
  }
- const response=ports.model.call({id:p.id,user:s.user,history:s.history,tools:s.manifest.tools.map(t=>t.name),maxOutput:s.reserved,prompt:s.user})
- log.send('finish:'+token,'error' in response?{type:'error',...ref,reason:response.error}:{type:'result',...ref,...response})
+ let context
+ try{context=ports.context(s,s.history.filter(h=>h.action.name.startsWith('skill.')).map(h=>h.result))}
+ catch(e){log.send('failure:'+token,{type:'blocked',reason:(e as Error).message});return false}
+ const response=ports.model.call({...context,id:p.id,maxOutput:s.reserved})
+ log.send('finish:'+token,'error' in response?{type:'error',...ref,reason:response.error}:{type:'result',...ref,usage:response.usage,reply:ports.strategy(response.reply)})
  return true
  }
  function drain(){while(tick()){}return log.state()}
