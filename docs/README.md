@@ -1,9 +1,10 @@
 # Friday engineering handbook
 
-These documents define the V2 design and the engineering requirements for the offline core, the Phase 2 model adapter and Phase 3 Docker execution. The [verification record](verification.md) lists the offline core checks and their limitations. See [ADR 001](decisions/001-recovery.md) for the recovery and authorization boundaries. [ADR 002](decisions/002-compatible-provider.md) explains streaming and tool correlation. [ADR 003](decisions/003-cli-sessions.md) describes session lifetime and approval authority. [ADR 004](decisions/004-body.md) records the Body execution contract. [ADR 005](decisions/005-remote.md) defines worker identity, lifetime and recovery.
+These documents define the V2 design and the engineering requirements for the offline core, the Phase 2 model adapter and Phase 3 Docker execution. The [verification record](verification.md) lists the offline core checks and their limitations. See [ADR 001](decisions/001-recovery.md) for the recovery and authorization boundaries. [ADR 002](decisions/002-compatible-provider.md) explains streaming and tool correlation. [ADR 003](decisions/003-cli-sessions.md) describes session lifetime and approval authority. [ADR 004](decisions/004-body.md) records the Body execution contract. [ADR 005](decisions/005-remote.md) defines worker identity, lifetime and recovery. [ADR 006](decisions/006-managed.md) describes local and SSH lifecycles.
 
 | If you are working on | Start with | What to check |
 | --- | --- | --- |
+| Command design and selection | [CLI conventions](commands.md) | Options, resource names, saved defaults, Docker and SSH |
 | Terminal usage | [CLI guide](cli.md) | Setup, automation, multi-turn chat and explicit approvals |
 | Remote execution | [Docker worker](remote-body.md) | Private connectivity, session binding, limits and receipt recovery |
 | Execution adapters | [Body Protocol](body.md) | Capabilities, streaming, cancellation and receipts |

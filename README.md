@@ -4,11 +4,11 @@
 
 **A headless TypeScript runtime for coding agents that can pause, recover, and explain what happened.**
 
-[CLI guide](docs/cli.md) · [Docker worker](docs/remote-body.md) · [Body protocol](docs/body.md) · [Architecture](docs/architecture.md) · [Connect a model](docs/compatible.md) · [Engineering handbook](docs/README.md) · [Contributing](#contributing)
+[Command reference](docs/commands.md) · [CLI guide](docs/cli.md) · [Docker worker](docs/remote-body.md) · [Body protocol](docs/body.md) · [Architecture](docs/architecture.md) · [Connect a model](docs/compatible.md) · [Engineering handbook](docs/README.md) · [Contributing](#contributing)
 
 </div>
 
-**Phase 3 · Remote execution in disposable Docker workspaces** &nbsp; | &nbsp; [CI](https://github.com/yamiyang/friday/actions/workflows/core.yml) · [Run the demo](examples/demo.mjs) · [Test evidence](docs/verification.md)
+**Local Docker and SSH · Disposable workspaces for headless agents** &nbsp; | &nbsp; [CI](https://github.com/yamiyang/friday/actions/workflows/core.yml) · [Run the demo](examples/demo.mjs) · [Test evidence](docs/verification.md)
 
 ## Quick start
 
@@ -44,9 +44,26 @@ pnpm exec fridai chat
 
 In chat, ask Friday to update VERSION, inspect the write request, and ask it to read the file again. Virtual files last for the session. Your working tree stays untouched. See the [CLI guide](docs/cli.md) for JSON output, model overrides, terminal approvals and the session API.
 
-### Run tools on another machine
+### Choose where tools run
 
-The default is a Mock Body. To work in a real, temporary Linux workspace, follow the [Docker worker guide](docs/remote-body.md) to provision a separate token, scope and local image. Start `friday worker` on the execution host. Connect over an SSH tunnel with `friday chat --remote`. The worker receives tool requests and keeps the model key on the Brain. Shell access requires worker opt-in. The CLI asks for approval before each write or command.
+Start a fresh container locally or use a trusted OpenSSH alias. The SSH target needs Node.js and Docker. FridAI sends a temporary worker over the encrypted session. There is no separate Friday installation on that machine.
+
+```sh
+friday chat --docker
+friday chat --ssh dev-server
+```
+
+Save a destination once. Adding a name works offline. Selecting it changes the default for both CLI aliases.
+
+```sh
+friday body add build --ssh dev-server
+friday body use build
+friday body list
+friday chat
+friday body use mock
+```
+
+The model stays on the Brain side of the protocol. Each managed invocation starts with an empty workspace and removes it on normal exit. FridAI does not mount your host project. File writes require interactive approval. Shell commands also require explicit opt-in. See the [command conventions](docs/commands.md) for selection, image pinning and SSH prerequisites. To reuse an existing worker, follow the [HTTP worker guide](docs/remote-body.md).
 
 The SDK can [connect a custom Body](docs/body.md#connect-an-adapter) to the same runtime. Each operation carries a run scope and execution ID. A lost write response can be checked against a receipt before work resumes.
 

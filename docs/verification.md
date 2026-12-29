@@ -88,9 +88,22 @@ The independent JSON boundary test verifies duplicate delivery and recovery afte
 
 The [remote acceptance test](../tests/checks/remote.test.ts) simulates a duplicated delivery and lost reply. The [Linux Docker check](../tests/docker.mjs) starts two packaged workers, uses a mocked model, and checks isolation, receipt replay, cancellation and removal. Neither contributes to the unit counters.
 
+## Managed Body and global CLI checkpoints
+
+| First observed failure | Green behavior |
+| --- | --- |
+| Resource management returned usage errors | Validate commands, help and selectors from one registry |
+| The terminal could not save the selected target | Write a private registry by rename independently of the model profile |
+| Local Docker was unavailable and target selection was ignored | Resolve selected and temporary targets, start one scoped workspace and close on errors |
+| No stream handler or SSH channel existed | Bound and correlate frames, deploy the matching worker and close on EOF |
+| The package lacked the SSH worker file | Ship the worker bundle and verify saved selections across installed aliases |
+| A destination appeared in a provider request and failed cleanup emitted two JSON values | Keep SSH identity in the terminal and defer machine output until shutdown |
+
+The final unit gate measures 427 tests across 18 executable source files. [Managed acceptance](../tests/managed.mjs) runs separately with live Docker and OpenSSH and an isolated loopback mock model. [The fixture](../tests/managed-linux.sh) provisions disposable SSH keys and a private SSH daemon inside isolated mount and network namespaces. It keeps host key verification enabled. This verifies local SSH interoperability on Linux. No separate physical machine or model account participates.
+
 ## CI distribution
 
-The main push job uploads `fridai-cli` only after the offline package check, real Docker acceptance test and kernel mutation gate succeed. The separate manual workflow reads a passing main push for the selected commit and checks the artifact digest before attaching the original tarball and a SHA-256 file to a GitHub pre-release. Its write permission is isolated from compilation and tests. Pull requests do not publish packages.
+The main push job uploads `fridai-cli` only after the offline package check, Docker and SSH acceptance tests and kernel mutation gate succeed. The separate manual workflow reads a passing main push for the selected commit and checks the artifact digest before attaching the original tarball and a SHA-256 file to a GitHub pre-release. Its write permission is isolated from compilation and tests. Pull requests do not publish packages.
 
 ## Interpretation
 

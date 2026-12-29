@@ -6,6 +6,10 @@ The Brain proposes a tool call. The kernel validates arguments, applies the budg
 
 FridAI ships an in-memory `MockBody` and accepts a host-supplied async adapter through the SDK. The CLI uses a virtual workspace by default. Phase 3 adds a [remote Docker worker](remote-body.md) with a session-scoped adapter, optional approved shell commands and in-memory receipts.
 
+## Managed sessions
+
+Use `connectDocker({ scope })` or `connectSSH({ scope, target })` from `@friday/body`. Use the same tenant, principal, workspace and session in `createFridaySession` and provide a fresh run ID. Supply `handle.body` to the SDK and always `await handle.close()` in a finally block. Both connectors accept a pinned image ID and an explicit `exec` boolean. SSH also accepts `agentSocket` for client-side authentication. [Setup and runtime limits](commands.md) apply to the CLI and SDK.
+
 ## Connect an adapter
 
 The SDK takes a Body instance through `createFriday` or `createFridaySession`. Use one instance per session. Bind the adapter to the trusted principal before exposing it to callers. The following TypeScript example adds a read-only lookup tool. It assumes a configured gateway with function calling and may incur charges.

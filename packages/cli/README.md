@@ -20,6 +20,16 @@ The model receives real requests that may incur charges. Tools use Mock Body by 
 
 Use `fridai --help` for options or `friday run "Say hello" --json` for automation. The two commands share the same profile.
 
-## Remote execution
+## Managed Docker and SSH
+
+```sh
+friday chat --docker
+friday body add build --ssh dev-server
+friday chat --body build
+```
+
+The Linux SSH destination needs Node.js and Docker. Verify the host key first. For one invocation, use `friday chat --ssh dev-server`. To change the persistent default, use `friday body use build`. Switch back with `friday body use mock`. See the [command reference](https://github.com/yamiyang/friday/blob/main/docs/commands.md) for options, approvals and workspace lifetime.
+
+## Standalone HTTP execution
 
 Use the [Docker worker guide](https://github.com/yamiyang/friday/blob/main/docs/remote-body.md) to configure a private worker on Linux. Start it with `friday worker`. Use `friday chat --remote` to connect from the Brain. A remote session has a disposable workspace and no host project mount. The CLI requires approval for each write and shell command. Shell execution also requires explicit worker opt-in.

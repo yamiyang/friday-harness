@@ -2,7 +2,7 @@
 
 [Handbook](README.md) / Command line
 
-The CLI runs the headless SDK in the same Node.js process. A model endpoint can receive real requests. Tools operate on a virtual workspace by default. See [remote execution](remote-body.md) for real Docker workspaces. Friday never gives the model access to the directory where you launched the CLI.
+The CLI runs the headless SDK in the same Node.js process. A model endpoint can receive real requests. Tools operate on a virtual workspace by default. Use the [command reference](commands.md) for local Docker, SSH, saved targets and standalone HTTP workers. Friday never gives the model access to the directory where you launched the CLI.
 
 ## Install from GitHub Actions
 
@@ -28,14 +28,14 @@ To build an installable archive from this checkout on macOS or Linux, run the fo
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm pack:cli
-npm install -g ./dist/fridai-0.1.0-alpha.3.tgz
+npm install -g ./dist/fridai-0.1.0-alpha.4.tgz
 fridai --help
 friday --help
 ```
 
 If you already have the archive, install it with `npm install -g` and the path to the file. Check for conflicting commands before installing globally. The archive includes the bundled runtime and needs no private workspace packages. The pack command verifies both names with an offline install in a temporary prefix. It does not publish anything.
 
-New profiles use `body.type` set to `mock`. Existing profiles using `hands.type` continue to work unchanged. Do not specify both. The CLI does not load custom execution adapters from JSON. The [SDK guide](body.md) covers programmatic Body selection and system instructions.
+New profiles use `body.type` set to `mock`. Existing profiles using `hands.type` continue to work unchanged. Do not specify both. The selected Body lives separately in `~/.friday/bodies.json`. Model profiles never load executable adapters. The [SDK guide](body.md) covers programmatic Body selection and system instructions.
 
 ## First session
 
@@ -91,8 +91,12 @@ In chat, ask Friday to change VERSION to 2.0.0. Inspect the virtual path and con
 | `fridai run "prompt"` | Run a single task. Use `--` before a prompt starting with a dash. |
 | `fridai chat` | Start a multi-turn terminal session. Require a TTY for input, output and diagnostics. |
 | `fridai worker` | Start a loopback Docker worker. No model profile is loaded. |
+| `fridai body <action>` | Manage saved destinations. See [Body selection](commands.md#select-a-workspace). |
+| `fridai help <command>` | Show command-specific usage and accepted flags. |
+| `fridai --version` | Report the installed package version. |
 | `fridai --help` | Print offline help without opening a profile. |
 
+- Choose one of `--body NAME`, `--docker`, `--ssh TARGET` and `--remote` on `run` or `chat`. Omitting all four uses the selected default.
 - `--remote` selects a configured Docker worker for `run` or `chat`. In chat, use `/reconcile` to inspect an uncertain write. A new prompt cannot replay it.
 - `--model ID` overrides the selected model for this invocation. It never edits your profile.
 - `--verbose` adds tool requests, step count, charged output tokens and elapsed time on stderr. Chat shows this automatically. Elapsed time includes time spent reviewing a write.

@@ -2,7 +2,7 @@
 
 [Handbook](README.md) / Architecture
 
-**V2 design · Phase 3 · Remote Body and Docker execution**
+**V2 design · Local, SSH and HTTP Body execution**
 
 Friday separates model decisions from the authority to execute them. A strategy may propose an action. The kernel decides whether to admit it. Only an execution adapter may touch the target environment.
 
@@ -40,14 +40,14 @@ The control plane owns resource versions, identity, and worker assignment. The r
 | `@friday/testkit` | Composition root, scripted model, virtual clock, and worker simulation | All five packages above |
 | `@friday/provider-compatible` | HTTP requests, streaming decoder and tool correlation | protocol |
 | `@friday/agent` | Async single-run and session composition with virtual data | protocol, harness, runtime, memory, provider-compatible |
-| `@friday/body` | Remote adapter, HTTP worker, receipt ledger and Docker driver | protocol, Node built-ins |
+| `@friday/body` | Local adapter, SSH channel, HTTP worker, receipt ledger and Docker driver | protocol, Node built-ins |
 | `@friday/cli` | Configuration, worker lifetime, terminal I/O, prompts and output formatting | agent, body, protocol |
 
 The CLI delegates conversation state to the [session SDK](cli.md#session-api). The SDK reuses the virtual workspace within a session and creates a fresh run per turn. The [terminal decision](decisions/003-cli-sessions.md) defines how interactive approval differs from automated input.
 
 The [async SDK](compatible.md) and synchronous TestKit share dispatch, approval, replay and budget logic. Only the compatible provider may issue model HTTP requests. It converts one wire response into model events. The runtime settles a decision once and ignores late responses after cancellation. The [decision record](decisions/002-compatible-provider.md) describes the optional provider call ID.
 
-The [Body Protocol](body.md) lets an SDK caller bind one adapter per run or session. The [decision record](decisions/004-body.md) covers receipt correlation and backward compatibility. The CLI selects the virtual adapter by default. The [Docker worker](remote-body.md) provides opt-in remote execution. [ADR 005](decisions/005-remote.md) describes the session boundary and its limits.
+The [Body Protocol](body.md) lets an SDK caller bind one adapter per run or session. The [decision record](decisions/004-body.md) covers receipt correlation and backward compatibility. The CLI selects the virtual adapter by default. The [Docker worker](remote-body.md) provides opt-in remote execution. [ADR 005](decisions/005-remote.md) describes the session boundary and its limits. [ADR 006](decisions/006-managed.md) adds automatic workspace lifetime management and SSH deployment.
 
 ## 2. Identity and resource selection
 
