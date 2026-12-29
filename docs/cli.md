@@ -4,6 +4,21 @@
 
 The CLI runs the headless SDK in the same Node.js process. A model endpoint can receive real requests. Tools operate on a virtual workspace. Friday never gives the model access to the directory where you launched the CLI.
 
+## Install from GitHub Actions
+
+Use Node.js 22.18 or later. Choose a **FridAI CI build** on the [GitHub Releases page](https://github.com/yamiyang/friday/releases). Run the installation command shown on that build. Alternatively, download its `fridai.tgz` and `fridai.tgz.sha256` assets into the same directory and verify them before installing.
+
+```sh
+shasum -a 256 -c fridai.tgz.sha256
+npm install -g --ignore-scripts ./fridai.tgz
+fridai --help
+friday --help
+```
+
+Each pre-release is pinned to a successful main build. The URL includes the Actions run ID, so use a new build link when upgrading. This installation method needs no npm registry credentials.
+
+Maintainers can create a link after **Friday Core** passes on main. Start [FridAI CI install link](https://github.com/yamiyang/friday/actions/workflows/ci-install.yml) manually on main. It downloads the verified artifact for the same commit, creates a pre-release named `ci-<run-id>`, and prints the command in the run summary. It never publishes to npm or replaces a stable release.
+
 ## Install the package
 
 The `fridai` npm package provides both `fridai` and `friday`. Both commands use a single executable and share `~/.friday/config.json`. Existing profiles and `FRIDAY_*` variables keep working.

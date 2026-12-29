@@ -22,6 +22,10 @@ pnpm demo
 
 The demo pauses before a write, expires the first worker's lease, and resumes on a second worker. Look for `Mock tests passed. Workspace revision 1`. Once dependencies are installed, these commands need no credentials or external services.
 
+### Install from a CI build
+
+Open [GitHub pre-releases](https://github.com/yamiyang/friday/releases), choose a **FridAI CI build**, and copy its install command. Each link targets the exact tarball tested by GitHub Actions. No npm login is needed. Both `fridai` and `friday` are installed. See the [CI installation guide](docs/cli.md#install-from-github-actions) for verification.
+
 ### Use FridAI from the terminal
 
 The `fridai` package installs two commands, `fridai` and `friday`. They share a single executable, `~/.friday/config.json`, and the same `FRIDAY_*` environment variables. [Build and install a local tarball](docs/cli.md#install-the-package) or use the workspace binary after the build.

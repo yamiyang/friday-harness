@@ -62,6 +62,10 @@ The independent checks include a streamed virtual write with exact approval and 
 
 A separate pseudo-terminal exercise used a temporary home and a local synthetic HTTP gateway. It checked the compiled binary, private profile creation, a probe, JSON mode, streaming chat, write confirmation, read-back, denial and exit. No vendor credentials were used.
 
+## CI distribution
+
+The main push job uploads `fridai-cli` only after the offline package check and the kernel mutation gate succeed. The separate manual workflow reads a passing main push for the selected commit and checks the artifact digest before attaching the original tarball and a SHA-256 file to a GitHub pre-release. Its write permission is isolated from compilation and tests. Pull requests do not publish packages.
+
 ## Interpretation
 
 The mutation script targets conditional guards, state preconditions, and selected binary operators in the kernel. It fails on any survivor in this set. This is a focused mutation score, not an exhaustive measure of correctness. The coverage inventory includes TestKit and in-memory adapters. It excludes test files, examples, CI scripts, and erased type declarations.
