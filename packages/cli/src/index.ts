@@ -12,6 +12,7 @@ export async function main() {
   const { stdin, stdout, stderr } = process
   process.exitCode = await runCLI(process.argv.slice(2), {
     env: process.env,
+    now: performance.now.bind(performance),
     interactive: Boolean(stdin.isTTY && stdout.isTTY && stderr.isTTY),
     readConfig() {
       try {

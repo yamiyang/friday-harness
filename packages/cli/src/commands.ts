@@ -4,6 +4,7 @@ import type { Action } from '@friday/protocol'
 
 export interface ConsoleIO {
   env: Record<string, string | undefined>
+  now(): number
   interactive: boolean
   readConfig(): string | undefined
   saveConfig(value: string): void
@@ -25,6 +26,13 @@ Model calls can incur charges. Only an interactive reviewer can approve writes.
 `
 const clean = (value: string) =>
   value.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, '')
+
+function visible(value: unknown) {
+  return JSON.stringify(value).replace(
+    /[\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g,
+    (ch) => '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0'),
+  )
+}
 
 function parse(argv: string[]) {
   const { values, positionals } = parseArgs({
@@ -145,19 +153,28 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
       limits: probe ? { steps: 1, reserve: 64 } : {},
       onEvent(event) {
         if (!json && !probe && event.type === 'text.delta') io.write(clean(event.text))
-        if ((chat || verbose) && event.type === 'completed' && event.reply.kind === 'tool')
-          io.error('Requested ' + event.reply.action.name + '\n')
+        if ((chat || verbose) && event.type === 'completed' && event.reply.kind === 'tool') {
+          const { name, args } = event.reply.action
+          const detail =
+            name === 'fs.read' && typeof args.path === 'string'
+              ? '(' + visible(args.path) + ')'
+              : ''
+          io.error('Requested ' + name + detail + '\n')
+        }
       },
     })
     diagnostic = 'CLI_ERROR'
+    let closed = false
     async function review(action: Action) {
       if (!io.interactive || json) return false
-      const args = JSON.stringify(action.args).replace(
-        /[\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g,
-        (ch) => '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0'),
+      const reply = await io.ask(
+        'Approve virtual ' + action.name + ' ' + visible(action.args) + '? [y/N] ',
       )
-      const reply = await io.ask('Approve virtual ' + action.name + ' ' + args + '? [y/N] ')
-      return /^(y|yes)$/i.test(reply?.trim() ?? '')
+      if (reply === undefined) {
+        closed = true
+        return false
+      }
+      return /^(y|yes)$/i.test(reply.trim())
     }
     if (chat) io.write('Friday Agent  ·  ' + clean(model) + '  ·  Mock Hands  ·  /exit to quit\n')
     do {
@@ -168,15 +185,28 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
         if (!line.trim()) continue
         input = line
       }
+      const start = io.now()
       const { status, output, step: steps, used } = await session.send(input, review)
       const ok = status === 'completed'
       if (json) io.write(JSON.stringify({ model, status, output, steps, used }) + '\n')
       else {
         if (!ok) io.error('Friday failed · ' + output + '\n')
         else io.write(probe ? 'Connected · ' + clean(model) + '\n' : '\n')
-        if (chat || verbose) io.error(steps + ' steps · ' + used + ' output tokens\n')
+        if (chat || verbose) {
+          const elapsed = Math.round(io.now() - start)
+          io.error(
+            steps +
+              (steps === 1 ? ' step' : ' steps') +
+              ' · ' +
+              used +
+              ' output tokens · ' +
+              elapsed +
+              ' ms\n',
+          )
+        }
       }
       if (!chat) return ok ? 0 : 1
+      if (closed) return 0
     } while (true)
   } catch {
     return fail(diagnostic, diagnostic)

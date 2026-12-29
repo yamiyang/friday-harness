@@ -28,6 +28,7 @@ function setup(argv: string[], config: string | undefined = undefined, ...answer
   const io: ConsoleIO = {
     env: { ...env },
     interactive: false,
+    now: () => 0,
     readConfig: vi.fn(() => config),
     saveConfig: vi.fn(),
     write: vi.fn(),
@@ -326,4 +327,29 @@ test('broken JSON profiles produce JSON diagnostics', async () => {
   const t = setup(['doctor', '--json'], '{')
   expect(await t.run()).toBe(2)
   expect(JSON.parse(t.output())).toMatchObject({ status: 'failed', output: 'INVALID_CONFIG' })
+})
+test('the diagnostic summary reports measured duration and singular steps', async () => {
+  const t = setup(['run', 'hello', '--verbose'])
+  t.io.now = vi.fn().mockReturnValueOnce(50).mockReturnValueOnce(123.6)
+  expect(await t.run()).toBe(0)
+  expect(t.errors()).toContain('1 step · 2 output tokens · 74 ms')
+})
+test('a read trace identifies the virtual path without injecting a terminal control', async () => {
+  const t = setup(
+    ['run', 'read', '--verbose'],
+    settings,
+    tool('fs_read', { path: 'VERSION\u001b' }),
+    text(),
+  )
+  expect(await t.run()).toBe(0)
+  expect(t.errors()).toContain('fs.read("VERSION\\u001b")')
+  expect(t.errors()).not.toContain('\u001b')
+})
+test('EOF while reviewing a write closes chat after rejecting the action', async () => {
+  const t = setup(['chat'], settings, tool())
+  t.io.interactive = true
+  vi.mocked(t.io.ask).mockResolvedValueOnce('write')
+  expect(await t.run()).toBe(0)
+  expect(t.io.ask).toHaveBeenCalledTimes(2)
+  expect(t.errors()).toContain('denied')
 })
