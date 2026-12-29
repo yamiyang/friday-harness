@@ -1,3 +1,4 @@
+export { needsReview } from './permissions.js'
 export { inspection, privateName } from './inspection.js'
 export { startDocker } from './docker.js'
 export { createWorker, type Binding } from './worker.js'

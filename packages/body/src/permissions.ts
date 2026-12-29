@@ -1,4 +1,4 @@
-import { inspection, privateName } from '@friday/body'
+import { inspection, privateName } from './inspection.js'
 import type { Action } from '@friday/protocol'
 
 // A host decision for each exact action. Body validation still runs at dispatch.

@@ -123,3 +123,7 @@ For example, if a worker disappears immediately after writing a patch, its repla
 A future standalone deployment can bind a default tenant and local adapters. A cluster can use a shared resource store, durable log, independent workers, and disposable execution environments. Both must preserve the same protocol and authorization rules.
 
 Phase 1 excludes a UI, HTTP server, real models, real MCP transports, shell commands, containers, external databases, and networked scheduling. The [acceptance suite](testing.md) verifies the semantics that future adapters must preserve.
+
+## Independent Agent sessions
+
+A host can construct multiple Friday sessions against one model provider. Each session snapshots its own identity, private notes, granted skill instructions, scope, Body and grants. A supplied identity replaces the built-in coding identity in the system message. Empty identity fields remain unspecified. The host resolves private notes and authorized skills before session creation and creates a fresh session after changing either. A prompt grants no tool access. The CLI and desktop hosts use the same `needsReview` policy exported by `@friday/body` when reviewing actions.

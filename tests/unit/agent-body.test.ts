@@ -1,3 +1,4 @@
+import * as bodyApi from '@friday/body'
 import { expect, test, vi } from 'vitest'
 import { createFriday, createFridaySession } from '@friday/agent'
 import { MockBody } from '@friday/testkit'
@@ -433,3 +434,42 @@ test.each(['throw', 'reject'])(
     expect(requests).toHaveLength(1)
   },
 )
+
+test('a session owns its identity, pinned memory and granted instructions without a competing default identity', async () => {
+  const prompt = {
+    identity: { name: 'Sal', gender: 'nonbinary', persona: 'Patient editor' },
+    memory: 'The project color is jade.',
+    skills: [{ name: 'Glossary', instructions: 'Define abbreviations.' }],
+  }
+  const transport = http()
+  const first = createFridaySession({ ...opts, prompt, transport })
+  prompt.identity.name = 'Bo'
+  prompt.identity.gender = ''
+  prompt.skills[0]!.instructions = 'Use tables.'
+  prompt.memory = 'A second note.'
+  const second = createFridaySession({ ...opts, prompt, transport })
+  await first.send('Who are you?')
+  await second.send('Who are you?')
+  const systems = transport.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).messages[0])
+  const [one, two] = systems
+  expect(one.role).toBe('system')
+  expect(one.content).toContain('Sal')
+  expect(one.content).toContain('nonbinary')
+  expect(one.content).toContain('Patient editor')
+  expect(one.content).toContain('The project color is jade.')
+  expect(one.content).toContain('Glossary')
+  expect(one.content).toContain('Define abbreviations.')
+  expect(one.content).toContain('No tools are available')
+  expect(one.content).not.toMatch(/FridAI|A second note|Use tables|Who are you/)
+  expect(two.content).toContain('Bo')
+  expect(two.content).toContain('Use tables.')
+  expect(two.content).not.toMatch(/Sal|nonbinary|jade|FridAI/)
+})
+
+test('SDK hosts share the same sensitive-operation policy as the CLI', () => {
+  expect(bodyApi).toHaveProperty('needsReview')
+  expect(bodyApi.needsReview({ name: 'sandbox.exec', args: { command: 'pwd' } })).toBe(false)
+  expect(bodyApi.needsReview({ name: 'sandbox.exec', args: { command: 'npm install' } })).toBe(true)
+  expect(bodyApi.needsReview({ name: 'fs.read', args: { path: '.env' } })).toBe(true)
+  expect(bodyApi.needsReview({ name: 'mcp.lookup', args: {} })).toBe(true)
+})

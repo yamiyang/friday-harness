@@ -1,5 +1,6 @@
 import { clean, visible, display } from './display.js'
 import {
+  needsReview,
   connectRemote,
   settings,
   serveDocker,
@@ -7,7 +8,6 @@ import {
   type Binding,
   type RemoteOptions,
 } from '@friday/body'
-import { needsReview } from './permissions.js'
 import { parse } from './syntax.js'
 import { registry, BodyError, type Target } from './registry.js'
 import { createFridaySession, type FridayOptions } from '@friday/agent'

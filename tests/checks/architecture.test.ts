@@ -6,6 +6,7 @@ const policy: Record<string, string[]> = {
   body: [
     'protocol',
     './docker.js',
+    './permissions.js',
     './inspection.js',
     './local.js',
     './stdio.js',
@@ -17,7 +18,6 @@ const policy: Record<string, string[]> = {
   ],
   cli: [
     './registry.js',
-    './permissions.js',
     './display.js',
     './commands.js',
     './syntax.js',

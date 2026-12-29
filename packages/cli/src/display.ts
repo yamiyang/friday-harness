@@ -1,6 +1,5 @@
-import { inspection } from '@friday/body'
+import { inspection, needsReview } from '@friday/body'
 import { stripVTControlCharacters } from 'node:util'
-import { needsReview } from './permissions.js'
 import type { Action, ModelEvent } from '@friday/protocol'
 import type { ConsoleIO } from './commands.js'
 
