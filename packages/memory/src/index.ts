@@ -86,6 +86,11 @@ export const mockTools: Tool[] = [
   { name: 'env.read', fields: ['key'], approval: false, write: false },
   { name: 'test.run', fields: [], approval: false, write: false },
 ]
+for (const tool of mockTools) {
+  Object.freeze(tool.fields)
+  Object.freeze(tool)
+}
+Object.freeze(mockTools)
 export class MockHands {
   readonly calls: Action[] = []
   private files: Map<string, string>

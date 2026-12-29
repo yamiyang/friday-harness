@@ -106,3 +106,26 @@ test('aborts the HTTP operation on cancel', async () => {
   expect((await pending).status).toBe('cancelled')
   expect(aborted).toBe(true)
 })
+import { mockTools } from '@friday/memory'
+test('shared virtual tool policies cannot be changed between runs', () => {
+  expect(Object.isFrozen(mockTools)).toBe(true)
+  for (const tool of mockTools) {
+    expect(Object.isFrozen(tool)).toBe(true)
+    expect(Object.isFrozen(tool.fields)).toBe(true)
+  }
+})
+test('a busy approval cannot silently change state from a subscriber', async () => {
+  const app = createFriday({
+    ...options,
+    grants: ['fs.write'],
+    transport: mock(ask('fs_write', { path: 'x', content: 'x' }), text),
+  })
+  let nested: Promise<unknown> | undefined
+  app.subscribe(({ fact }) => {
+    if (fact.name === 'approval_requested') nested = app.approve('tool-1', app.replay().approval!)
+  })
+  const state = await app.run('write')
+  await expect(nested).rejects.toThrow('BUSY')
+  expect(state.approval?.name).toBe('fs.write')
+  expect(app.hands.calls).toHaveLength(0)
+})

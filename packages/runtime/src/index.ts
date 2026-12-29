@@ -300,7 +300,8 @@ export function asyncCoordinator(log: Journal, ports: AsyncPorts) {
   return {
     ...api,
     drain,
-    ...controls((cmd) => {
+    ...controls(async (cmd) => {
+      if (busy) throw Error('BUSY')
       control(cmd)
       return drain()
     }),

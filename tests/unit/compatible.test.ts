@@ -324,3 +324,73 @@ test('name-only first fragment does not end the tool request', async () => {
     reply: { kind: 'tool', action: { providerCallId: 'call_17' } },
   })
 })
+test.each([
+  { apiKey: 1 },
+  { model: {} },
+  { apiKey: 'key\u0000' },
+  { tokenParameter: 'model' },
+  { stream: 'false' },
+  { baseURL: 'http://remote.test', allowInsecureHTTP: 'false' },
+  { baseURL: 'https://example.test/v1?' },
+  { baseURL: 'https://example.test/v1#' },
+])('reject unsafe settings supplied by a JavaScript caller %#', (change) => {
+  expect(() => openAICompatible({ ...config, ...change } as CompatibleOptions)).toThrow(
+    'INVALID_CONFIG',
+  )
+})
+test('release unused error responses without reading the body', async () => {
+  const cancel = vi.fn()
+  for (const body of [new ReadableStream({ cancel }), null]) {
+    const result = await collect({
+      ...config,
+      transport: async () => new Response(body, { status: 401 }),
+    })
+    expect(result.at(-1)).toMatchObject({ code: 'http_401' })
+  }
+  expect(cancel).toHaveBeenCalledOnce()
+})
+test.each([
+  { ...call, id: 43 },
+  { ...call, function: { ...call.function, arguments: ['{"path":"x"}'] } },
+  { ...call, function: { ...call.function, name: ['fs_read'] } },
+])('reject coerced call fields %#', async (bad) => {
+  const result = await collect(
+    {
+      ...config,
+      transport: transport({
+        choices: [{ finish_reason: 'tool_calls', message: { tool_calls: [bad] } }],
+      }),
+    },
+    withTools,
+  )
+  expect(result.at(-1)).toMatchObject({ code: 'invalid_response' })
+})
+test('a compatible text response can use an explicit empty tool list', async () => {
+  const result = await collect({
+    ...config,
+    transport: transport({
+      choices: [{ finish_reason: 'stop', message: { content: 'text', tool_calls: [] } }],
+    }),
+  })
+  expect(result.at(-1)).toMatchObject({ type: 'completed', reply: { text: 'text' } })
+})
+test.each([
+  { choices: { length: 1, 0: toolReply.choices[0] } },
+  { choices: [{ finish_reason: 'tool_calls', message: { tool_calls: { length: 1, 0: call } } }] },
+])('array-like objects cannot propose actions %#', async (data) => {
+  const result = await collect({ ...config, transport: transport(data) }, withTools)
+  expect(result.at(-1)).toMatchObject({ type: 'error', code: 'invalid_response' })
+})
+test('reject a late response even when the injected transport ignored the abort', async () => {
+  const c = new AbortController()
+  const port = openAICompatible({
+    ...config,
+    transport: async () => {
+      c.abort()
+      return Response.json(json)
+    },
+  })
+  const events = []
+  for await (const ev of port.generate(input, { signal: c.signal })) events.push(ev)
+  expect(events).toEqual([{ type: 'error', code: 'cancelled', retryable: false }])
+})

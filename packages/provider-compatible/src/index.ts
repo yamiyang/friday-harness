@@ -19,16 +19,19 @@ function endpoint({ baseURL, apiKey, model, allowInsecureHTTP }: CompatibleOptio
     throw Error('INVALID_CONFIG')
   }
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
-  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && (loopback || allowInsecureHTTP)))
+  if (
+    url.protocol !== 'https:' &&
+    !(url.protocol === 'http:' && (loopback || allowInsecureHTTP === true))
+  )
     throw Error('INVALID_CONFIG')
   if (
     url.username ||
     url.password ||
-    url.search ||
-    url.hash ||
-    !model?.trim() ||
-    !apiKey?.trim() ||
-    /[\r\n]/.test(apiKey)
+    /[?#]/.test(url.href) ||
+    typeof model !== 'string' ||
+    !model.trim() ||
+    typeof apiKey !== 'string' ||
+    !/^[!-~]+$/.test(apiKey)
   )
     throw Error('INVALID_CONFIG')
   return url.href.replace(/\/+$/, '') + '/chat/completions'
@@ -123,6 +126,11 @@ export function openAICompatible(options: CompatibleOptions): ModelProvider {
     tokenParameter = 'max_completion_tokens',
     timeoutMs = 60000,
   } = options
+  if (
+    typeof stream !== 'boolean' ||
+    !['max_completion_tokens', 'max_tokens'].includes(tokenParameter)
+  )
+    throw Error('INVALID_CONFIG')
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2147483647)
     throw Error('INVALID_CONFIG')
   async function* generate(
@@ -156,8 +164,10 @@ export function openAICompatible(options: CompatibleOptions): ModelProvider {
         }),
       })
       received = true
+      deadline.throwIfAborted()
       if (!response.ok) {
         const status = response.status
+        await response.body?.cancel()
         yield fault('http_' + status, status === 408 || status === 429 || status >= 500)
         return
       }
@@ -170,7 +180,9 @@ export function openAICompatible(options: CompatibleOptions): ModelProvider {
       let output = input.maxOutput,
         promptTokens: number | undefined
       for await (const frame of frames(response)) {
+        deadline.throwIfAborted()
         const { choices, usage } = frame
+        if (!Array.isArray(choices)) throw Error()
         if (usage) {
           if (!validTokens(usage.completion_tokens) || !validTokens(usage.prompt_tokens))
             throw Error()
@@ -183,10 +195,14 @@ export function openAICompatible(options: CompatibleOptions): ModelProvider {
         if (choice.finish_reason && !['stop', 'tool_calls'].includes(choice.finish_reason))
           throw Error()
         const message = choice.delta ?? choice.message!
-        if (message.tool_calls) {
+        if (message.tool_calls != null && !Array.isArray(message.tool_calls)) throw Error()
+        if (message.tool_calls?.length) {
           if (message.tool_calls.length !== 1) throw Error()
           const call = message.tool_calls[0]!
           if ((call.index ?? 0) !== 0 || (call.type ?? 'function') !== 'function') throw Error()
+          for (const value of [call.id, call.function.name, call.function.arguments]) {
+            if (value != null && typeof value !== 'string') throw Error()
+          }
           hasCall = true
           id += call.id ?? ''
           name += call.function.name ?? ''
@@ -202,6 +218,7 @@ export function openAICompatible(options: CompatibleOptions): ModelProvider {
         }
         finish = choice.finish_reason
       }
+      deadline.throwIfAborted()
       if (finish === 'tool_calls') {
         const local = names.get(name)
         if (!local || !id) throw Error()
