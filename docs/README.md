@@ -1,6 +1,6 @@
 # Friday engineering handbook
 
-These documents define the V2 design and the engineering requirements for Phase 1. They describe the intended behavior of the offline core. Implementation and verification are still pending.
+These documents define the V2 design and the engineering requirements for Phase 1. The [verification record](verification.md) lists the offline core checks and their limitations. See [ADR 001](decisions/001-recovery.md) for the recovery and authorization boundaries.
 
 | If you are working on | Start with | What to check |
 | --- | --- | --- |

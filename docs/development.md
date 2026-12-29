@@ -52,4 +52,4 @@ Every implementation review must answer these questions.
 - Can the new event stream be replayed without calling a port?
 - Did all four coverage counters reach 100% for every executable source file using unit tests alone?
 
-**Enforcement status.** These are project requirements. CI and source checks are pending implementation. The current private repository does not have server-enforced branch protection. Until required checks are available, reviewers must verify the results before accepting an implementation change.
+**Enforcement status.** These are project requirements. The offline-core workflow runs coverage controls, compilation, unit and independent suites, the demo, and mutation tests on pushes and pull requests. The current private repository does not have server-enforced branch protection. Until required checks are available, reviewers must verify the results before accepting an implementation change.

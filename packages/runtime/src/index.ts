@@ -66,6 +66,7 @@ export function replay(scope: Scope, events: RunEvent[], snapshot?: Snapshot) {
 export function journal(db: Store, identity: Scope, snapshot?: Snapshot) {
   const listeners = new Set<(e: RunEvent) => void>()
   function subscribe(fn: (e: RunEvent) => void) {
+    db.read(key)
     listeners.add(fn)
     return () => listeners.delete(fn)
   }
@@ -141,7 +142,7 @@ export function coordinator(log: ReturnType<typeof journal>, ports: Ports) {
     log.send('claim:' + token, { type: 'claim' })
     const s = log.state()
     // A subscriber may cancel the run or withdraw a grant on the claim event.
-    if (!s.pending) return false
+    if (!s.pending || s.status === 'needs_reconciliation') return false
     if (p.kind === 'tool' && !ports.allowed(p.action.name)) {
       log.send('revoke:' + token, { type: 'blocked', reason: 'revoked' })
       return false
@@ -152,6 +153,10 @@ export function coordinator(log: ReturnType<typeof journal>, ports: Ports) {
       log.send('finish:' + token, { type: 'observed', ...ref, result })
       return true
     }
+    // Filter the transient projection only. Replay must retain the original facts.
+    s.manifest.tools = s.manifest.tools.filter((t) => ports.allowed(t.name))
+    s.manifest.skills = s.manifest.skills.filter((skill) => ports.allowed('skill.' + skill.name))
+    s.history = s.history.filter((h) => ports.allowed(h.action.name))
     let context
     try {
       context = ports.context(
@@ -183,6 +188,8 @@ export function coordinator(log: ReturnType<typeof journal>, ports: Ports) {
     return log.state()
   }
   function control(command: Command) {
+    // Check the pending call and the exact arguments before consulting live grants.
+    if (command.type === 'approve') decide(log.state(), command)
     const input: Command =
       command.type === 'approve' && !ports.allowed(command.action.name)
         ? { type: 'blocked', reason: 'revoked' }

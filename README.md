@@ -8,14 +8,48 @@
 
 </div>
 
-> [!NOTE]
-> **Design stage.** The architecture and acceptance criteria are ready for review. There is no installable SDK or running service yet.
+**Phase 1 · Offline SDK** &nbsp; | &nbsp; [CI](https://github.com/yamiyang/friday/actions/workflows/core.yml) · [Run the demo](examples/demo.mjs) · [Test evidence](docs/verification.md)
+
+## Quick start
+
+Use Node.js 22.23.2 and pnpm 11.20.0. From the repository root, run the following commands.
+
+```sh
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm test
+pnpm demo
+```
+
+The demo pauses before a write, expires the first worker's lease, and resumes on a second worker. Look for `Mock tests passed. Workspace revision 1`. Once dependencies are installed, these commands need no credentials or external services.
+
+### Run a scripted task
+
+After `pnpm build`, save this example as an ES module in the repository root.
+
+```js
+import { createTestFriday, scriptedModel } from '@friday/testkit'
+
+const friday = createTestFriday({
+  grants: ['fs.read'],
+  files: { VERSION: '1.0.1' },
+  model: scriptedModel([
+    { expect: { tools: ['fs.read'] }, tool: { name: 'fs.read', args: { path: 'VERSION' } } },
+    { chunks: ['Version ', '1.0.1'] },
+  ]),
+})
+
+friday.subscribe(({ seq, fact }) => console.log(seq, fact.name))
+const result = friday.run('Read VERSION')
+console.log(result.history[0].result, result.output)
+```
+
+The mock supplies both the tool request and the final text. Friday checks the grant, reads the virtual file, and records the observation. The model never contacts a provider. The SDK runs synchronously and returns at approval, pause, reconciliation, or a terminal state.
 
 ## Why Friday?
 
 A coding agent applies a patch. The worker crashes before it can record the result. A new worker picks up the task. **Should it apply the patch again?**
 
-The log alone cannot tell us whether the patch reached the file. Friday's design keeps the approved patch, the execution attempt, and the observed result as separate facts. The next worker can check the workspace before deciding what to do.
+The log alone cannot tell us whether the patch reached the file. Friday keeps the approved patch, the execution attempt, and the observed result as separate facts. The next worker can check the workspace before deciding what to do.
 
 Friday is for developers embedding coding agents in a CLI, an IDE, a CI job, or a hosted service. You bring the interface. Friday's job is to track what the agent proposed, what the user authorized, and what the tools actually did.
 
@@ -75,16 +109,16 @@ The same core is intended to support a personal deployment and a multi-tenant cl
 
 ## First milestone
 
-The first planned release is an **offline Node.js SDK**. The goal is to make a complete run reproducible on a laptop without model credentials, network access, or a container runtime.
+Phase 1 provides an **offline Node.js SDK**. The goal is to make a complete run reproducible on a laptop without model credentials, network access, or a container runtime.
 
-| Planned for the offline core | Reserved for later releases |
+| Included in the offline core | Reserved for later releases |
 | --- | --- |
 | Scripted model responses and a virtual clock | Live model providers |
 | Skill loading and simulated MCP discovery and calls | Remote MCP connections and authentication |
 | In-memory event log, snapshots, and two simulated workers | Durable storage and multi-machine scheduling |
 | Scoped virtual files and environment variables | OS-enforced sandboxes and real shell commands |
 
-The [acceptance plan](docs/testing.md) defines the failure cases for each milestone. The unit suite must reach **100% lines, branches, functions, and statements per executable file**, including TestKit. Separate suites will check replay, tenant isolation, and worker recovery.
+The [acceptance plan](docs/testing.md) defines the failure cases for each milestone. The unit suite must reach **100% lines, branches, functions, and statements per executable file**, including TestKit. Separate suites check replay, tenant isolation, and worker recovery.
 
 ## Contributing
 

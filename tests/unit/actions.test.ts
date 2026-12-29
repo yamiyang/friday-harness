@@ -109,3 +109,23 @@ test('preserve a tool outcome when pausing or exhausting budget', () => {
   expect(done.history).toHaveLength(1)
   expect(done.output).toBe('budget_exhausted')
 })
+test('invalid text and missing model reply are rejected', () => {
+  const pending = advance(begin(), claim)
+  for (const reply of [null, { kind: 'text', text: 4 }])
+    expect(
+      advance(pending, {
+        type: 'result',
+        id: 'model-1',
+        attempt: 1,
+        usage: 0,
+        reply: reply as never,
+      }).status,
+    ).toBe('failed')
+})
+test('reconciling a cancelled write can never enqueue another effect', () => {
+  const claimed = advance(advance(propose(write), approve), claim)
+  const uncertain = advance(claimed, cancel)
+  const end = advance(uncertain, { type: 'reconcile', id: 'tool-1', result: 'absent' })
+  expect(end).toMatchObject({ status: 'cancelled', pending: null, step: 1 })
+  expect(end.history[0]?.result).toBe('absent')
+})

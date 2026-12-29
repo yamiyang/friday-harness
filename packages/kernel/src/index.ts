@@ -4,6 +4,7 @@ export function canStart(used: number, limit: number) {
 }
 export function initial(): State {
   return {
+    cancelRequested: false,
     approval: null,
     status: 'queued',
     user: '',
@@ -79,8 +80,8 @@ function tool(s: State, action: Action, approved: boolean, used: number): Fact {
     },
   }
 }
-function unknownWrite(): Fact {
-  return { name: 'outcome_unknown', changes: { status: 'needs_reconciliation' } }
+function unknownWrite(cancelRequested: boolean): Fact {
+  return { name: 'outcome_unknown', changes: { status: 'needs_reconciliation', cancelRequested } }
 }
 export function decide(s: State, c: Command): Fact {
   const p = s.pending
@@ -89,7 +90,15 @@ export function decide(s: State, c: Command): Fact {
     case 'start': {
       requireState(s.status === 'queued')
       if (!c.user.trim()) throw Error('INVALID_INPUT')
-      if (!Object.values(c.limits).every((v) => Number.isSafeInteger(v) && v >= 0))
+      if (
+        ![
+          c.limits.steps,
+          c.limits.tokens,
+          c.limits.reserve,
+          c.limits.retries,
+          c.limits.context,
+        ].every((v) => Number.isSafeInteger(v) && v >= 0)
+      )
         throw Error('INVALID_LIMIT')
       const changes = { user: c.user, limits: c.limits, manifest: c.manifest }
       return request({ ...s, ...changes }, changes)
@@ -101,7 +110,7 @@ export function decide(s: State, c: Command): Fact {
       requireState(s.status === 'paused')
       return { name: 'resumed', changes: { status: 'running' } }
     case 'cancel':
-      if (p?.started && p.kind === 'tool' && p.write) return unknownWrite()
+      if (p?.started && p.kind === 'tool' && p.write) return unknownWrite(true)
       return {
         name: 'cancelled',
         changes: { status: 'cancelled', pending: null, reserved: 0, approval: null },
@@ -130,12 +139,14 @@ export function decide(s: State, c: Command): Fact {
       if (c.type === 'observed') {
         requireState(p.kind === 'tool')
         const changes = { history: [...s.history, { action: p.action, result: c.result }] }
+        if (s.cancelRequested)
+          return { name: 'cancelled', changes: { ...changes, status: 'cancelled', pending: null } }
         const next = request(s, changes)
         return next.name === 'model_requested'
           ? { ...next, name: 'tool_observed' }
           : { ...next, changes: { ...next.changes, ...changes } }
       }
-      if (c.type === 'error' && p.kind === 'tool' && p.write) return unknownWrite()
+      if (c.type === 'error' && p.kind === 'tool' && p.write) return unknownWrite(false)
       if (c.type === 'error')
         return p.attempt > s.limits.retries
           ? stop(c.reason)
@@ -146,7 +157,8 @@ export function decide(s: State, c: Command): Fact {
       requireState(p.kind === 'model')
       if (!Number.isSafeInteger(c.usage) || c.usage < 0 || c.usage > s.reserved)
         return stop('invalid_usage')
-      if (c.reply.kind === 'tool') return tool(s, c.reply.action, false, s.used + c.usage)
+      if (c.reply?.kind === 'tool') return tool(s, c.reply.action, false, s.used + c.usage)
+      if (c.reply?.kind !== 'text' || typeof c.reply.text !== 'string') return stop('invalid_reply')
       return {
         name: 'completed',
         changes: {

@@ -89,9 +89,16 @@ function session(scope: Scope, options: Options, registry: Registry) {
   return function attach(db: Store) {
     let drop = false
     const allowed = (name: string) => active.has(name.replace(/^(skill\.[^.]+)\.ref$/, '$1'))
+    const log = journal(db, scope, structuredClone(snapshot))
+    const restored = log.state()
+    if (
+      restored.status !== 'queued' &&
+      plugins.some((p) => restored.manifest.versions['plugin:' + p.name] !== p.version)
+    )
+      throw Error('PLUGIN_VERSION')
     const pluginSet = boot(plugins)
     const services = pluginSet.services
-    const log = journal(db, scope, structuredClone(snapshot))
+
     const cache = new Map<string, ReturnType<Registry['pin']>>()
     function pinned() {
       const m = log.state().manifest
@@ -149,8 +156,12 @@ function session(scope: Scope, options: Options, registry: Registry) {
     }
     return {
       ...runtime,
-      model,
+      get model() {
+        log.state()
+        return model
+      },
       get hands() {
+        log.state()
         return { calls: structuredClone(hands.calls), revision: hands.revision }
       },
       checkpoint() {
@@ -189,10 +200,13 @@ export function virtualCluster() {
   const clock = new VirtualClock()
   const registry = new Registry()
   const store = new MemoryStore(() => clock.now)
+  const bound = new WeakSet<Options['model']>()
   const sessions = new Map<string, ReturnType<typeof session>>()
   function open(scope: Scope, options: Options) {
     const id = scopeKey(scope)
     if (sessions.has(id)) throw Error('DUPLICATE')
+    if (bound.has(options.model)) throw Error('BOUND_MODEL')
+    bound.add(options.model)
     const attach = session(structuredClone(scope), options, registry)
     sessions.set(id, attach)
     return attach(store.acquire(scope, 100))

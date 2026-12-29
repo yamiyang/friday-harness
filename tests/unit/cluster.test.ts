@@ -75,3 +75,27 @@ test('snapshot serialization preserves a queued effect and standalone event obse
   const b = c.recover(scope)
   expect(b.drain().output).toBe('done')
 })
+test('reject plugin drift on worker takeover', () => {
+  const c = virtualCluster()
+  const plugin = {
+    name: 'p',
+    version: '1',
+    depends: [],
+    setup: () => ({ tools: [], dispose() {} }),
+  }
+  const a = c.open(scope, { model: scriptedModel([{ chunks: ['one'] }]), plugins: [plugin] })
+  a.start('go')
+  plugin.version = '2'
+  c.clock.advance(101)
+  expect(() => c.recover(scope)).toThrow('PLUGIN_VERSION')
+})
+test('unchanged provider works on a replacement worker', () => {
+  const c = virtualCluster()
+  const a = c.open(scope, {
+    model: scriptedModel([{ chunks: ['one'] }]),
+    plugins: [{ name: 'p', version: '1', depends: [], setup: () => ({ tools: [], dispose() {} }) }],
+  })
+  a.start('go')
+  c.clock.advance(101)
+  expect(c.recover(scope).drain().output).toBe('one')
+})

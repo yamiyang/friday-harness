@@ -67,6 +67,77 @@ test('stale worker cannot revoke access or use its previous handle to mutate sha
   c.clock.advance(101)
   const b = c.recover(s)
   expect(() => a.revoke('fs.write')).toThrow('LEASE')
-  expect(a.hands).not.toHaveProperty('execute')
+  expect(b.hands).not.toHaveProperty('execute')
   expect(b.approve('tool-1', write).output).toBe('ok')
+})
+test('cancellation during a claimed write prevents dispatch and remains cancelled after reconciliation', () => {
+  const app = createTestFriday({ model: scriptedModel([{ tool: write }]), grants: ['fs.write'] })
+  app.run('patch')
+  app.subscribe((e) => {
+    if (e.fact.name === 'started') app.cancel()
+  })
+  expect(app.approve('tool-1', write).status).toBe('needs_reconciliation')
+  expect(app.hands.revision).toBe(0)
+  expect(app.reconcile('tool-1', 'verified absent').status).toBe('cancelled')
+  expect(app.model.calls).toHaveLength(1)
+})
+test('reject invalid runtime replies and missing limits', () => {
+  const app = createTestFriday({
+    model: scriptedModel([{ chunks: ['hello'] }]),
+    plugins: [
+      {
+        name: 'bad',
+        version: '1',
+        depends: [],
+        setup: () => ({ tools: [], dispose() {}, strategy: () => ({ kind: 'garbage' }) as never }),
+      },
+    ],
+  })
+  expect(app.run('go').output).toBe('invalid_reply')
+  expect(() =>
+    decide(initial(), {
+      type: 'start',
+      limits: {} as never,
+      manifest: initial().manifest,
+      user: 'x',
+    }),
+  ).toThrow('INVALID_LIMIT')
+})
+test('stale worker cannot dispatch through previously exposed handles or read scoped traces', () => {
+  const c = virtualCluster()
+  const scope = { tenant: 'T', workspace: 'x', principal: 'dev', session: 's', run: '1' }
+  const a = c.open(scope, { model: scriptedModel([{ chunks: ['ok'] }]) })
+  a.run('go')
+  c.clock.advance(101)
+  c.recover(scope)
+  expect(() => a.hands).toThrow('LEASE')
+  expect(() => a.subscribe(() => {})).toThrow('LEASE')
+  expect(() => a.model).toThrow('LEASE')
+})
+test('same principal cannot open a second task with a reused model script on another tenant', () => {
+  const c = virtualCluster()
+  const scope = { tenant: 'T', workspace: 'x', principal: 'dev', session: 's', run: '2' }
+  const model = scriptedModel([{ chunks: ['private'] }])
+  c.open(scope, { model })
+  expect(() => c.open({ ...scope, tenant: 'b' }, { model })).toThrow('BOUND_MODEL')
+})
+test('revoked tool data cannot leak from prior observations into later model inputs', () => {
+  const app = createTestFriday({
+    model: scriptedModel([{ tool: read }, { chunks: ['finished'] }]),
+    grants: ['fs.read'],
+    files: { x: 'sensitive' },
+  })
+  app.start('go')
+  app.tick()
+  app.tick()
+  app.revoke('fs.read')
+  expect(app.drain().output).toBe('finished')
+  expect(app.model.calls[1]!.prompt).not.toContain('sensitive')
+  expect(app.model.calls[1]!.tools).toEqual([])
+})
+test('authorization for a pending approval binds the arguments before grant lookup', () => {
+  const app = createTestFriday({ model: scriptedModel([{ tool: write }]), grants: ['fs.write'] })
+  app.run('go')
+  expect(() => app.approve('tool-1', read)).toThrow('INVALID_STATE')
+  expect(app.deny('tool-1', write).output).toBe('denied')
 })

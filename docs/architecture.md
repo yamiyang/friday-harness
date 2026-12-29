@@ -6,7 +6,7 @@
 
 Friday separates model decisions from the authority to execute them. A strategy may propose an action. The kernel decides whether to admit it. Only an execution adapter may touch the target environment.
 
-The first release will simulate the following task. A user asks Friday to fix a file. One worker reads the file and requests approval for a patch. A second worker resumes the run, applies the approved change once, and reports the simulated test result. An auditor can reconstruct that run without calling any model or tool.
+The offline SDK simulates the following task. A user asks Friday to fix a file. One worker reads the file and requests approval for a patch. A second worker resumes the run, applies the approved change once, and reports the simulated test result. An auditor can reconstruct that run without calling any model or tool.
 
 ## 1. Component boundaries
 
@@ -45,7 +45,7 @@ A trusted caller supplies a tenant, workspace, and principal. The runtime binds 
 
 At admission, the resolver combines platform defaults with explicitly permitted tenant and workspace overrides. A shared registry lets multiple workers discover the same published Skill or MCP definition. Only authorized resources enter the run manifest.
 
-The immutable manifest records exact versions and content digests for the agent definition, strategy, prompt template, tool schemas, Skills, MCP declarations, and runtime profile. It contains credential references only. Workers may cache authorized immutable content. They must reject missing versions or digest mismatches instead of silently selecting a replacement.
+The immutable manifest records exact versions and content digests for the agent definition, strategy, prompt template, tool schemas, Skills, MCP declarations, and runtime profile. If a deployment uses credentials, the manifest may contain credential references only. The offline SDK needs none. Workers may cache authorized immutable content. They must reject missing versions or digest mismatches instead of silently selecting a replacement.
 
 **Version pinning does not freeze authority.** Recheck live access at approval, dispatch, recovery, and data access. A revoked grant takes precedence over the manifest. If a remote tool's schema changes, stop and validate the new contract before use.
 

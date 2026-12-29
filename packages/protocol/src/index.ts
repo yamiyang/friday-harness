@@ -52,6 +52,7 @@ export type Status =
   | 'failed'
 export type History = { action: Action; result: string }
 export interface State {
+  cancelRequested: boolean
   approval: Action | null
   status: Status
   user: string
