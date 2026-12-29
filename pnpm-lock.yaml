@@ -8,6 +8,9 @@ importers:
 
   .:
     devDependencies:
+      '@friday/provider-compatible':
+        specifier: workspace:*
+        version: link:packages/provider-compatible
       '@friday/testkit':
         specifier: workspace:*
         version: link:packages/testkit
@@ -55,6 +58,12 @@ importers:
         version: link:../runtime
 
   packages/protocol: {}
+
+  packages/provider-compatible:
+    dependencies:
+      '@friday/protocol':
+        specifier: workspace:*
+        version: link:../protocol
 
   packages/runtime:
     dependencies:

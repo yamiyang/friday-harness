@@ -22,6 +22,7 @@
     "@types/node": "22.18.0",
     "fast-check": "4.3.0",
     "prettier": "3.6.2",
-    "@friday/testkit": "workspace:*"
+    "@friday/testkit": "workspace:*",
+    "@friday/provider-compatible": "workspace:*"
   }
 }

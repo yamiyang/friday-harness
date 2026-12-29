@@ -18,6 +18,9 @@
     },
     {
       "path": "packages/testkit"
+    },
+    {
+      "path": "packages/provider-compatible"
     }
   ]
 }
