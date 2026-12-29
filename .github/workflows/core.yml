@@ -1,0 +1,25 @@
+name: Friday Core
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  offline-core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.2
+      - uses: pnpm/action-setup@v4
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Verify without outbound networking or inherited credentials
+        run: |
+          sudo unshare --net -- sudo -u "$(id -un)" env -i HOME="$HOME" PATH="$PATH" CI=true bash -ec '
+            node scripts/controls.mjs
+            pnpm test
+            pnpm demo
+            pnpm mutate
+          '

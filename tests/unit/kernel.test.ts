@@ -65,3 +65,22 @@ test('invalid command order and bounds', () => {
       'budget_exhausted',
     )
 })
+test.each([0, 4])('settle exact boundary usage %i with no safety margin', (usage) => {
+  const s = advanceBound()
+  expect(s.reserved).toBe(4)
+  const claimed = evolve(s, decide(s, { type: 'claim' }))
+  const result = evolve(
+    claimed,
+    decide(claimed, {
+      type: 'result',
+      id: 'model-1',
+      attempt: 1,
+      usage,
+      reply: { kind: 'text', text: 'ok' },
+    }),
+  )
+  expect(result).toMatchObject({ status: 'completed', used: usage })
+})
+function advanceBound() {
+  return evolve(queued(), decide(queued(), { ...begin, limits: { ...begin.limits, tokens: 4 } }))
+}

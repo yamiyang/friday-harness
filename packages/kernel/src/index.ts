@@ -54,10 +54,12 @@ function tool(s: State, action: Action, approved: boolean, used: number): Fact {
   if (
     !spec ||
     !args ||
+    typeof args !== 'object' ||
+    Array.isArray(args) ||
     Object.keys(args).length !== spec.fields.length ||
     !spec.fields.every((k) => Object.hasOwn(args, k) && typeof args[k] === 'string')
   )
-    return stop('invalid_tool')
+    return { name: 'invalid_tool', changes: { ...stop('invalid_tool').changes, used } }
   const changes = { used, reserved: 0 }
   if (spec.approval && !approved)
     return { name: 'approval_requested', changes: { ...changes, approval: action, pending: null } }
@@ -156,4 +158,5 @@ export function decide(s: State, c: Command): Fact {
         },
       }
   }
+  throw Error('INVALID_COMMAND')
 }

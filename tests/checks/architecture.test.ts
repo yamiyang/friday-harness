@@ -1,0 +1,40 @@
+import { test, expect } from 'vitest'
+import { globSync, readFileSync } from 'node:fs'
+import ts from 'typescript'
+const policy: Record<string, string[]> = {
+  protocol: ['node:crypto'],
+  kernel: ['protocol'],
+  harness: ['protocol', 'kernel'],
+  runtime: ['kernel', 'protocol', 'harness'],
+  memory: ['protocol', 'runtime'],
+  testkit: ['node:util', 'runtime', 'memory', 'protocol', 'harness', 'kernel'],
+}
+test('workspace graph and offline imports are closed', () => {
+  for (const file of globSync(['packages/*/src/**/*.ts', 'tests/**/*.ts'])) {
+    const source = readFileSync(file, 'utf8')
+    const group = file.split('/')[1]!
+    const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest)
+    const production = file.startsWith('packages/')
+    const allowed = production
+      ? policy[group]!
+      : ['node:fs', 'vitest', 'fast-check', 'typescript', ...Object.keys(policy)]
+    const dependencies = ts.preProcessFile(source).importedFiles.map((m) => m.fileName)
+    for (const spec of dependencies) {
+      const name = spec.replace(/^@friday\//, '')
+      expect(allowed, file).toContain(name)
+    }
+    if (production) {
+      expect(source).not.toMatch(
+        /\b(?:fetch|WebSocket|process|require|XMLHttpRequest|eval)\b|import\s*\(/,
+      )
+      if (group === 'kernel') expect(source).not.toMatch(/\bDate\b|Math\.random/)
+      for (const stmt of ast.statements)
+        if (
+          ts.isImportDeclaration(stmt) &&
+          group === 'memory' &&
+          stmt.moduleSpecifier.getText(ast).includes('@friday/runtime')
+        )
+          expect(stmt.importClause?.isTypeOnly).toBe(true)
+    }
+  }
+})

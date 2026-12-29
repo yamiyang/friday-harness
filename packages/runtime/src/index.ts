@@ -114,6 +114,7 @@ import type { Strategy, compileContext } from '@friday/harness'
 export interface Ports {
   strategy: Strategy
   context: typeof compileContext
+  onSettled: () => void
   model: ModelPort
   allowed: (name: string) => boolean
   execute: (action: Action) => string
@@ -139,6 +140,12 @@ export function coordinator(log: ReturnType<typeof journal>, ports: Ports) {
     const token = p.id + '/' + p.attempt
     log.send('claim:' + token, { type: 'claim' })
     const s = log.state()
+    // A subscriber may cancel the run or withdraw a grant on the claim event.
+    if (!s.pending) return false
+    if (p.kind === 'tool' && !ports.allowed(p.action.name)) {
+      log.send('revoke:' + token, { type: 'blocked', reason: 'revoked' })
+      return false
+    }
     const ref = { id: p.id, attempt: p.attempt }
     if (p.kind === 'tool') {
       const result = ports.execute(p.action)
@@ -166,7 +173,9 @@ export function coordinator(log: ReturnType<typeof journal>, ports: Ports) {
   }
   function drain() {
     while (tick()) {}
-    return log.state()
+    const state = log.state()
+    if (['completed', 'failed'].includes(state.status)) ports.onSettled()
+    return state
   }
 
   function start(user: string, manifest: Manifest, limits: Limits) {
@@ -174,7 +183,11 @@ export function coordinator(log: ReturnType<typeof journal>, ports: Ports) {
     return log.state()
   }
   function control(command: Command) {
-    log.send('control:' + log.history().length, command)
+    const input: Command =
+      command.type === 'approve' && !ports.allowed(command.action.name)
+        ? { type: 'blocked', reason: 'revoked' }
+        : command
+    log.send('control:' + log.history().length, input)
     return drain()
   }
   return {

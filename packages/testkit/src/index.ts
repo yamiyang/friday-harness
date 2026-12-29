@@ -117,6 +117,7 @@ function session(scope: Scope, options: Options, registry: Registry) {
     }
     const runtime = coordinator(log, {
       model,
+      onSettled: model.assertConsumed,
       allowed,
       execute,
       strategy: services.find((x) => x.strategy)?.strategy ?? ((reply) => reply),
@@ -128,7 +129,14 @@ function session(scope: Scope, options: Options, registry: Registry) {
         registry.list(scope),
         [...builtins, ...pluginSet.tools],
         [...active],
-        versions,
+        {
+          agent: 'friday@1',
+          model: 'scripted@1',
+          template: 'context@1',
+          strategy: 'default@1',
+          runtime: 'memory@1',
+          ...versions,
+        },
       )
       return runtime.start(user, manifest, {
         steps: 20,
@@ -142,7 +150,9 @@ function session(scope: Scope, options: Options, registry: Registry) {
     return {
       ...runtime,
       model,
-      hands,
+      get hands() {
+        return { calls: structuredClone(hands.calls), revision: hands.revision }
+      },
       checkpoint() {
         snapshot = checkpoint(scope, log.history())
         return structuredClone(snapshot)
@@ -151,7 +161,10 @@ function session(scope: Scope, options: Options, registry: Registry) {
         drop = true
       },
       dispose: pluginSet.dispose,
-      revoke: (name: string) => active.delete(name),
+      revoke(name: string) {
+        log.state()
+        return active.delete(name)
+      },
       start,
       run(user: string) {
         start(user)
@@ -170,7 +183,7 @@ export function createTestFriday(options: Options) {
     run: 'run',
   }
   const attach = session(scope, options, options.registry ?? new Registry())
-  return { ...attach(db), db }
+  return Object.assign(attach(db), { db })
 }
 export function virtualCluster() {
   const clock = new VirtualClock()
