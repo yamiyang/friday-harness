@@ -13,6 +13,7 @@ export type Reply={kind:'text';text:string}
 export type Effect={kind:'model';id:string;attempt:number;started:boolean}
 export type Command=
  |{type:'start'; user:string;manifest:Manifest;limits:Limits}
+ |{type:'error';id:string;attempt:number;reason:string}
  |{type:'claim'}
  |{type:'result';id:string;attempt:number;reply:Reply;usage:number}
 export type Status='queued'|'running'|'completed'|'failed'
@@ -23,3 +24,5 @@ export interface State {
 }
 export interface Fact {name:string;changes:Partial<State>}
 export interface RunEvent {version:1;scope:Scope;seq:number;id:string;cause:string;time:number;fact:Fact}
+export interface ModelInput {id:string;user:string;tools:string[];history:History[];prompt:string;maxOutput:number}
+export type Response={reply:Reply;usage:number}|{error:'timeout'|'rate_limit'|'interrupted'}

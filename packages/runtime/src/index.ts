@@ -1,0 +1,58 @@
+import {scopeKey,type Scope,type RunEvent,type Command,type Effect,type ModelInput,type Response} from '@friday/protocol'
+import {decide,evolve,initial} from '@friday/kernel'
+export interface ModelPort{call(input:ModelInput,stream?:(chunk:string)=>void):Response}
+export type Log={events:RunEvent[];receipts:Map<string,{payload:string;event:RunEvent}>;outbox:Effect|null}
+export interface Store {read(key:string):Log;commit(key:string,next:Log):void;time():number}
+export function replay(scope:Scope,events:RunEvent[]){
+ return events.reduce((state,e,i)=>{
+ if(e.version!==1||scopeKey(e.scope)!==scopeKey(scope)||e.seq!==i+1)throw Error('INVALID_LOG')
+ return evolve(state,e.fact)
+ },initial())
+}
+export function journal(db:Store,identity:Scope){
+ const scope=structuredClone(identity)
+ const key=scopeKey(scope)
+ const history=()=>db.read(key).events
+ function send(cause:string,c:Command,expected?:number){
+ if(!cause.trim())throw Error('COMMAND_ID')
+ const log=db.read(key)
+ const payload=JSON.stringify(c)
+ const receipt=log.receipts.get(cause)
+ if(receipt){
+ if(payload!==receipt.payload)throw Error('CONFLICT')
+ return receipt.event
+ }
+ const revision=log.events.length
+ if(expected!==undefined&&revision!==expected)throw Error('REVISION')
+ const state=replay(scope,log.events)
+ const fact=decide(state,c)
+ const event:RunEvent={scope:structuredClone(scope),version:1,seq:revision+1,id:key+'#'+(revision+1),cause,time:db.time(),fact}
+ log.events.push(event)
+ log.receipts.set(cause,{payload,event})
+ log.outbox=evolve(state,fact).pending
+ db.commit(key,log)
+ return event
+ }
+ return {history,send,state:()=>replay(scope,history()),effect:()=>db.read(key).outbox}
+}
+import type {Limits,Manifest} from '@friday/protocol'
+export interface Ports{model:ModelPort}
+export function coordinator(log:ReturnType<typeof journal>,ports:Ports){
+ function tick(){
+ const p=log.effect()
+ if(!p)return false
+ const token=p.id+'/'+p.attempt
+ log.send('claim:'+token,{type:'claim'})
+ const s=log.state()
+ const response=ports.model.call({id:p.id,user:s.user,history:s.history,tools:[],maxOutput:s.reserved,prompt:s.user})
+ const ref={id:p.id,attempt:p.attempt}
+ log.send('finish:'+token,'error' in response?{type:'error',...ref,reason:response.error}:{type:'result',...ref,...response})
+ return true
+ }
+ function drain(){while(tick()){}return log.state()}
+ function run(user:string,manifest:Manifest,limits:Limits){
+ log.send('begin',{type:'start',user,manifest,limits})
+ return drain()
+ }
+ return {run,drain,tick,events:log.history,replay:log.state}
+}

@@ -27,8 +27,10 @@ export function decide(s:State,c:Command):Fact{
  case 'claim':
  requireState(p&&!p.started)
  return {name:'started',changes:{pending:{...p,started:true}}}
+ case 'error':
  case 'result':
  if(!p?.started||p.id!==c.id||p.attempt!==c.attempt)throw Error('STALE')
+ if(c.type==='error')return p.attempt>s.limits.retries?stop(c.reason):{name:'retry',changes:{pending:{...p,attempt:p.attempt+1,started:false}}}
  if(!Number.isSafeInteger(c.usage)||c.usage<0||c.usage>s.reserved)return stop('invalid_usage')
  return {name:'completed',changes:{status:'completed',used:s.used+c.usage,reserved:0,pending:null,output:c.reply.text}}
  }
