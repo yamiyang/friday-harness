@@ -173,7 +173,7 @@ test('doctor reports authentication failure in machine-readable form', async () 
   expect(JSON.parse(t.output())).toMatchObject({ status: 'failed', output: 'http_401' })
   expect(t.output() + t.errors()).not.toContain('private')
 })
-function tool(name = 'fs_write', args: object = { path: 'a', content: 'v' }) {
+function tool(name = 'fs_write', args: object = { path: 'package.json', content: 'v' }) {
   return {
     message: {
       tool_calls: [
@@ -216,7 +216,7 @@ test('env-only run streams safely and reports usage and tool name on stderr', as
   expect(t.errors()).toMatch(/2 steps.*4 output tokens/)
   expect(t.output()).toBe('ok[2J!\n')
 })
-test('JSON is one clean record even with a TTY and refuses unattended writes', async () => {
+test('JSON is one clean record even with a TTY and refuses sensitive writes', async () => {
   const t = setup(['run', 'write', '--json'], settings, tool())
   t.io.interactive = true
   expect(await t.run()).toBe(1)
@@ -240,7 +240,7 @@ test('successful JSON output preserves model text and the legacy token option', 
   expect(t.body().max_tokens).toBe(2048)
   expect(JSON.parse(t.output())).toMatchObject({ output: '你好', status: 'completed' })
 })
-test('piped input cannot grant a write', async () => {
+test('piped input cannot grant a sensitive write', async () => {
   const t = setup(['run', 'write'], settings, tool())
   expect(await t.run()).toBe(1)
   expect(t.errors()).toContain('denied')
@@ -258,7 +258,7 @@ test.each([
   vi.mocked(t.io.ask).mockResolvedValueOnce(answer)
   expect(await t.run()).toBe(code)
   expect(t.io.ask).toHaveBeenCalledWith(
-    expect.stringMatching(/fs.write.*"path":"a".*"content":"v".*y\/N/),
+    expect.stringMatching(/fs.write.*"path":"package.json".*"content":"v".*y\/N/),
   )
   expect(t.wire).toHaveBeenCalledTimes(code === 0 ? 2 : 1)
 })
@@ -349,7 +349,7 @@ test('a read trace identifies the virtual path without injecting a terminal cont
     tool('fs_read', { path: 'VERSION\u001b' }),
     text(),
   )
-  expect(await t.run()).toBe(0)
+  expect(await t.run()).toBe(1)
   expect(t.errors()).toContain('fs.read("VERSION\\u001b")')
   expect(t.errors()).not.toContain('\u001b')
 })
@@ -379,7 +379,7 @@ test('the new profile and the previous profile select the local project', async 
     const t = setup(['run', 'check'], JSON.stringify(profile), tool('fs_read', { path: 'VERSION' }))
     expect(await t.run()).toBe(0)
     expect(t.io.openBody).toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'local', exec: false }),
+      expect.objectContaining({ type: 'local', exec: true }),
     )
     expect(t.body(1).messages.at(-1).content).toBe('1.0.1')
   }
@@ -447,7 +447,7 @@ test('remote shell requires exact approval and receives no model credentials or 
   expect(JSON.stringify(calls)).not.toMatch(/custom-token|private prompt/)
   expect(JSON.stringify(t.wire.mock.calls)).not.toContain(t.io.env.FRIDAY_BODY_TOKEN)
 })
-test('remote noninteractive writes are denied, reads execute', async () => {
+test('remote noninteractive sensitive writes are denied, reads execute', async () => {
   const denied = setup(['run', '--remote', 'write', '--json'], settings, tool())
   const calls = remote(denied)
   expect(await denied.run()).toBe(1)
@@ -591,12 +591,12 @@ test('a cleanup failure returns exactly one JSON failure', async () => {
   expect(t.errors()).toBe('')
 })
 
-test('local commands have a separate explicit opt-in and display host approval', async () => {
+test('local commands have a separate opt-out and display host approval', async () => {
   for (const opt of [false, true]) {
     const t = setup(['run', 'go'], settings, tool())
     t.io.interactive = true
     t.io.env.FRIDAY_BODY_EXEC = '1'
-    if (opt) t.io.env.FRIDAY_LOCAL_EXEC = '1'
+    if (!opt) t.io.env.FRIDAY_LOCAL_EXEC = '0'
     expect(await t.run()).toBe(1)
     expect(t.io.openBody).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'local', exec: opt }),
@@ -610,7 +610,7 @@ test.each([true, false])(
     const command = 'printf hi'
     const t = setup(['run', 'hello'], settings, tool('sandbox_exec', { command }))
     t.io.interactive = true
-    if (enabled) t.io.env.FRIDAY_LOCAL_EXEC = '1'
+    if (!enabled) t.io.env.FRIDAY_LOCAL_EXEC = '0'
     t.io.env.FRIDAY_BODY_EXEC = '1'
     const execute = vi.fn()
     t.io.openBody = async () => ({
@@ -634,3 +634,200 @@ test.each([true, false])(
     expect(execute).not.toHaveBeenCalled()
   },
 )
+
+test.each(['src/main.ts', 'docs/说明.md', 'notes with spaces.txt', 'VERSION'])(
+  'ordinary project edits and reads need no prompt for %s',
+  async (path) => {
+    const t = setup(
+      ['run', 'edit'],
+      settings,
+      tool('fs_write', { path, content: 'hello' }),
+      tool('fs_read', { path }),
+    )
+    t.io.interactive = true
+    expect(await t.run()).toBe(0)
+    expect(t.body(2).messages.at(-1).content).toBe('hello')
+    expect(t.io.ask).not.toHaveBeenCalled()
+  },
+)
+test('automation can edit ordinary files without interactive input', async () => {
+  const t = setup(
+    ['run', 'edit', '--json'],
+    settings,
+    tool('fs_write', { path: 'doc.txt', content: 'ok' }),
+  )
+  expect(await t.run()).toBe(0)
+  expect(JSON.parse(t.output()).status).toBe('completed')
+  expect(t.io.ask).not.toHaveBeenCalled()
+})
+test.each([
+  'package.json',
+  'nested/Package.JSON',
+  'tools/run.sh',
+  'Makefile',
+  'app.config.ts',
+  'Dockerfile',
+  'Cargo.toml',
+  'bin/runner',
+  '.github/workflows/deploy.yml',
+  '../outside',
+  '/etc/passwd',
+  'scripts/build',
+  'pnpm-lock.yaml',
+  'node_modules/a/index.js',
+])('sensitive writes need review for %s', async (path) => {
+  const t = setup(['run', 'edit'], settings, tool('fs_write', { path, content: 'v' }))
+  t.io.interactive = true
+  expect(await t.run()).toBe(1)
+  expect(t.io.ask).toHaveBeenCalledWith(expect.stringContaining(path))
+})
+test.each([
+  '.env',
+  'keys/id_rsa',
+  'private/credentials.json',
+  'secrets/token.txt',
+  'signing.PEM',
+  'auth/secret.yaml',
+])('sensitive reads need review for %s', async (path) => {
+  const t = setup(['run', 'read'], settings, tool('fs_read', { path }))
+  t.io.interactive = true
+  expect(await t.run()).toBe(1)
+  expect(t.io.ask).toHaveBeenCalledWith(expect.stringContaining(path))
+  expect(t.wire).toHaveBeenCalledTimes(1)
+})
+test.each(['', ' \n', '#!/bin/sh\nexit 0'])(
+  'destructive or executable writes need approval %#',
+  async (content) => {
+    const t = setup(['run', 'edit'], settings, tool('fs_write', { path: 'note', content }))
+    expect(await t.run()).toBe(1)
+    expect(t.errors()).toContain('denied')
+  },
+)
+test('manifest reads are ordinary, even when editing them requires review', async () => {
+  const t = setup(['run', 'read'], settings, tool('fs_read', { path: 'package.json' }))
+  expect(await t.run()).toBe(0)
+})
+
+test('the terminal is offered by default with shell instructions, and runs after approval', async () => {
+  const t = setup(['run', 'check'], settings, tool('sandbox_exec', { command: 'pwd' }))
+  t.io.interactive = true
+  vi.mocked(t.io.ask).mockResolvedValueOnce('yes')
+  const commands: string[] = []
+  t.io.openBody = async ({ exec }) => ({
+    body: {
+      id: 'local@1:fixture',
+      capabilities: async () => (exec ? ['sandbox.exec'] : []),
+      async *execute({ action, executionId }) {
+        commands.push(action.args.command!)
+        yield { type: 'completed', executionId, result: 'project\nexit=0' }
+      },
+      inspect: vi.fn(),
+      cancel: vi.fn(),
+    },
+    close: vi.fn(),
+  })
+  expect(await t.run()).toBe(0)
+  expect(t.body().tools[0].function).toMatchObject({
+    name: 'sandbox_exec',
+    description: expect.stringMatching(/terminal.*\/bin\/sh/i),
+  })
+  expect(t.body().messages[0].content).not.toMatch(/writes and commands need explicit approval/i)
+  expect(t.io.ask).toHaveBeenCalledWith(expect.stringMatching(/unsandboxed.*pwd/))
+  expect(commands).toEqual(['pwd'])
+  expect(t.body(1).messages.at(-1).content).toBe('project\nexit=0')
+})
+test.each(['1', '0', 'true'])(
+  'only a valid local shell setting can enable execution (%s)',
+  async (value) => {
+    const t = setup(['run', 'test'], settings)
+    t.io.env.FRIDAY_LOCAL_EXEC = value
+    expect(await t.run()).toBe(0)
+    expect(t.io.openBody).toHaveBeenCalledWith(expect.objectContaining({ exec: value === '1' }))
+  },
+)
+test('trust covers all authorized actions in this chat, without consuming answers', async () => {
+  const t = setup(
+    ['chat', '--trust', '--remote'],
+    settings,
+    tool(),
+    tool('sandbox_exec', { command: 'pwd' }),
+    text('ok'),
+    tool('fs_read', { path: 'credentials.json' }),
+    text('done'),
+  )
+  const calls = remote(t)
+  t.io.interactive = true
+  const lines = ['go', 'read', '/exit']
+  vi.mocked(t.io.ask).mockImplementation(async () => lines.shift())
+  expect(await t.run()).toBe(0)
+  expect(t.output()).toMatch(/full trust/i)
+  expect(vi.mocked(t.io.ask).mock.calls).toEqual([['❯ '], ['❯ '], ['❯ ']])
+  expect(calls.filter((c) => c.method === 'execute')).toHaveLength(3)
+  expect(t.io.saveConfig).not.toHaveBeenCalled()
+})
+test('trust enables unattended sensitive actions for one run only', async () => {
+  const t = setup(['run', '--trust', '--json', 'go'], settings, tool(), text('done'), tool())
+  expect(await t.run()).toBe(0)
+  expect(JSON.parse(t.output()).output).toBe('done')
+  expect(await runCLI(['run', '--', '--trust'], t.io)).toBe(1)
+  expect(t.io.ask).not.toHaveBeenCalled()
+})
+test('trust does not override disabled local terminal access', async () => {
+  const t = setup(['run', '--trust', 'go'], settings, tool('sandbox_exec', { command: 'pwd' }))
+  t.io.env.FRIDAY_LOCAL_EXEC = '0'
+  expect(await t.run()).toBe(1)
+  expect(t.body().tools.map((x: { function: { name: string } }) => x.function.name)).not.toContain(
+    'sandbox_exec',
+  )
+  expect(t.io.ask).not.toHaveBeenCalled()
+})
+test.each([
+  ['doctor', '--trust'],
+  ['worker', '--trust'],
+  ['chat', '--trust', '--trust'],
+])('trust flag is scoped %#', async (...args) => {
+  const t = setup(args, settings)
+  expect(await t.run()).toBe(2)
+  expect(t.wire).not.toHaveBeenCalled()
+})
+test.each(['chat', 'run'])('help explains trust for %s', async (command) => {
+  const t = setup(['help', command])
+  expect(await t.run()).toBe(0)
+  expect(t.output()).toMatch(/--trust .*skip.*confirmation/i)
+})
+
+test('verbose edits identify the destination without printing file data', async () => {
+  const t = setup(
+    ['run', '--verbose', 'edit'],
+    settings,
+    tool('fs_write', { path: 'src/index.ts', content: 'private-text' }),
+  )
+  expect(await t.run()).toBe(0)
+  expect(t.errors()).toContain('fs.write("src/index.ts")')
+  expect(t.errors()).not.toContain('private-text')
+})
+test.each([
+  'config/prod.credentials.json',
+  'API_TOKEN.txt',
+  'google-service-account.json',
+  'client_secret.json',
+  'authorized_keys',
+])('credential file names require review for %s', async (path) => {
+  const t = setup(['run', 'read'], settings, tool('fs_read', { path }))
+  expect(await t.run()).toBe(1)
+  expect(t.errors()).toContain('denied')
+})
+test.each([
+  'Dockerfile.prod',
+  'build.gradle.kts',
+  'build.rs',
+  'setup.py',
+  'config.json',
+  'settings.yaml',
+  'AGENTS.md',
+  'friday.config.js',
+])('configuration and build entry points require review for %s', async (path) => {
+  const t = setup(['run', 'edit'], settings, tool('fs_write', { path, content: 'data' }))
+  expect(await t.run()).toBe(1)
+  expect(t.errors()).toContain('denied')
+})

@@ -26,6 +26,7 @@ export interface FridayOptions extends CompatibleOptions {
   onBodyEvent?: (event: Extract<BodyEvent, { type: 'progress' }>) => void
   scope?: Scope
   grants?: string[]
+  reviewReads?: boolean
   root?: string
   limits?: Partial<Limits>
   onEvent?: (event: ModelEvent) => void
@@ -51,7 +52,7 @@ function configure(options: FridayOptions) {
     (options.grants?.length ? new LocalBody({ scope: base, root: options.root }) : undefined)
   const files: Tool[] = [
     { name: 'fs.write', fields: ['path', 'content'], write: true, approval: true },
-    { name: 'fs.read', fields: ['path'], write: false, approval: false },
+    { name: 'fs.read', fields: ['path'], write: false, approval: options.reviewReads === true },
   ]
   const bodyId = body ? body.id : 'none'
   if (typeof bodyId !== 'string' || !bodyId.trim()) throw Error('INVALID_BODY')

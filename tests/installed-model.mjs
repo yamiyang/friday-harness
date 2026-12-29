@@ -8,11 +8,20 @@ Object.assign(process.env, {
 globalThis.fetch = async (url, init) => {
   assert.equal(String(url), 'https://fixture.invalid/v1/chat/completions')
   const { messages, tools } = JSON.parse(init.body)
-  assert.deepEqual(tools.map((t) => t.function.name).sort(), ['fs_read', 'fs_write'])
+  assert.deepEqual(tools.map((t) => t.function.name).sort(), [
+    'fs_read',
+    'fs_write',
+    'sandbox_exec',
+  ])
   assert.match(messages[0].content, /LocalBody/)
   const last = messages.at(-1)
-  const write = last.content === 'write'
-  const args = write ? { path: 'note.txt', content: 'changed' } : { path: 'note.txt' }
+  const [name, args] = {
+    read: ['fs_read', { path: 'note.txt' }],
+    write: ['fs_write', { path: 'note.txt', content: 'changed' }],
+    clear: ['fs_write', { path: 'note.txt', content: '' }],
+    shell: ['sandbox_exec', { command: 'cat note.txt' }],
+    private: ['fs_read', { path: '.env' }],
+  }[last.role === 'tool' ? 'read' : last.content]
   return Response.json({
     choices: [
       last.role === 'tool'
@@ -28,7 +37,7 @@ globalThis.fetch = async (url, init) => {
                   type: 'function',
                   id: 'local',
                   function: {
-                    name: write ? 'fs_write' : 'fs_read',
+                    name,
                     arguments: JSON.stringify(args),
                   },
                 },

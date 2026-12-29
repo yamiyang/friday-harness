@@ -1,4 +1,4 @@
-// Run one independent Vitest process per mutant against an isolated working copy.
+// Run independent Vitest processes against an isolated working copy.
 import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -56,10 +56,10 @@ try {
     })
   }
   symlinkSync(resolve('node_modules'), dir + '/node_modules', 'dir')
-  function run() {
+  function run(...files) {
     const result = spawnSync(
       resolve('node_modules/.bin/vitest'),
-      ['run', '--coverage.enabled=false'],
+      ['run', '--coverage.enabled=false', ...files],
       { cwd: dir, encoding: 'utf8', timeout: 15000, env: { ...process.env, NO_COLOR: '1' } },
     )
     const output = result.stdout + result.stderr
@@ -74,7 +74,12 @@ try {
       dir + '/' + file,
       original.slice(0, m.pos) + m.replacement + original.slice(m.end),
     )
-    if (run()) {
+    // Broken approval transitions can wedge an automatic reviewer. Exercise pure
+    // transitions first, then require the full suite to kill any remaining mutant.
+    if (
+      run('tests/unit/actions.test.ts', 'tests/unit/kernel.test.ts', 'tests/unit/budget.test.ts') &&
+      run()
+    ) {
       survivors.push(m)
       console.log('SURVIVED', m.line, m.old, '->', m.replacement)
     }

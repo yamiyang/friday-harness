@@ -15,29 +15,32 @@ friday chat
 
 A fresh profile selects `local`. A saved destination takes precedence. Use `friday chat --local` for one session or `friday body use local` to change the saved default. Both CLI aliases share this setting.
 
-Try asking Friday to create a new `hello.txt` with the text `Hello, world!`. Review the exact path and contents. Answer `y` to allow that one write. Read the file back, exit with `/exit` and inspect it from your terminal. Approved changes survive exit. Friday does not undo an earlier write when a later step fails.
+Try asking Friday to create a new `hello.txt` with the text `Hello, world!`. This ordinary write runs automatically. Read the file back, exit with `/exit` and inspect it from your terminal. Changes survive exit. Friday does not undo an earlier write when a later step fails.
 
 ## Workspace boundaries
 
 | Tool | Local behavior |
 | --- | --- |
 | `fs.read` | Read a project-relative UTF-8 file up to 24 KiB. The result may enter the model context and run history. |
-| `fs.write` | After approval, create parent directories if needed and replace a bounded text file using a sibling staging file. New files request mode 0600. Existing ordinary permission bits are preserved. |
-| `sandbox.exec` | Disabled by default. If enabled, an approved command runs directly under the host account using `/bin/sh`. The shared protocol name does not imply sandboxing. |
+| `fs.write` | Create parent directories if needed and replace a bounded text file using a sibling staging file. New files request mode 0600. Existing ordinary permission bits are preserved. |
+| `sandbox.exec` | Available by default in the CLI as `sandbox_exec`. Each command runs directly under the host account using `/bin/sh`. The shared protocol name does not imply sandboxing. |
 
 The adapter resolves the root once and checks its identity before each operation. The filesystem root is rejected. File tools reject absolute paths, traversal, backslashes, empty segments, hidden components, symbolic links, multiply linked files, special files, NUL bytes and invalid UTF-8. They also reject common SSH private key names and files ending in `.key`, `.pem`, `.p12` or `.pfx`. These checks cannot identify every secret. A missing file returns `NOT_FOUND`. A denied or failed file operation returns `ACCESS_DENIED`.
 
-Each write requires its own interactive review. JSON mode, redirected input and EOF cannot grant permission. A same-directory rename makes the replacement visible in one step. It can replace file metadata such as ownership or extended attributes. The identity checks reduce accidental races but do not provide OS confinement against hostile concurrent filesystem changes. Avoid concurrent writers and review changes in version control.
+The CLI [review policy](cli.md#when-friday-asks) automatically authorizes ordinary reads and edits, even in scripts. Friday asks before reading or writing credential-like paths and before changing build files, package manifests, shell scripts or automation directories. Blank replacements and shebang content also require review. The policy uses patterns, so treat every ordinary write as a real replacement. It does not inspect executable mode or calculate how much text a replacement removes. A Body restriction still applies after approval.
 
-## Optional host commands
+A same-directory rename makes the replacement visible in one step. It can replace file metadata such as ownership or extended attributes. The identity checks reduce accidental races but do not provide OS confinement against hostile concurrent filesystem changes. Avoid concurrent writers and review changes in version control.
+
+## Local terminal
 
 ```sh
-FRIDAY_LOCAL_EXEC=1 friday chat --local
+friday chat --local
+FRIDAY_LOCAL_EXEC=0 friday chat --local
 ```
 
-Only enable this for commands you understand. Friday shows the command before execution. The child starts with a fixed PATH and no inherited model key, SSH agent socket or shell variables. Standard input is closed. The combined output limit is 24 KiB. Cancellation, overflow and a 30-second timeout request termination of the command's process group.
+The first command offers the terminal tool and prompts for each shell command. The second disables the tool. An unset value or `1` offers it. Other values disable it. Full trust (`--trust`) skips confirmations for all enabled tools during this invocation. Each shell starts in the project directory. Directory and environment changes do not carry over between calls. The child starts with a fixed PATH and no inherited model key, SSH agent socket or shell variables. Standard input is closed. The combined output limit is 24 KiB. Cancellation, overflow and a 30-second timeout request termination of the command's process group.
 
-An approved command can read other files accessible to your account, change directories, contact the network or launch independent processes. It can cause effects outside the project. The Docker setting `FRIDAY_BODY_EXEC=1` grants no host shell authority.
+A local command can read other files accessible to your account, change directories, contact the network or launch independent processes. It can cause effects outside the project. The Docker setting `FRIDAY_BODY_EXEC` is independent of local execution.
 
 For isolated work use `friday chat --docker` or `friday chat --ssh dev-server`. These sessions start in an empty disposable container. They do not mount the current project. See [managed workspaces](commands.md#start-docker-directly).
 
@@ -55,6 +58,6 @@ const session = createFridaySession({
 await session.send('Read README.md and summarize the setup steps.')
 ```
 
-The SDK grants no tools by default. With local file grants, the host chooses the root, which defaults to the current directory. For an explicit adapter, create a `LocalBody` from `@friday/body` with a trusted scope and pass that same scope to the agent. Hosts own the lifetime of injected adapters and should call `close()` when finished. Use an explicitly isolated Body per tenant session in a service. Non-local tenant scopes require an explicit adapter.
+The SDK grants no tools by default. A standalone `LocalBody` still requires `exec: true` for terminal support. With local file grants, the host chooses the root, which defaults to the current directory. For an explicit adapter, create a `LocalBody` from `@friday/body` with a trusted scope and pass that same scope to the agent. Hosts own the lifetime of injected adapters and should call `close()` when finished. Use an explicitly isolated Body per tenant session in a service. Non-local tenant scopes require an explicit adapter.
 
 Earlier model profiles using `body.type` or `hands.type` with the old virtual marker remain readable. A version 1 registry selecting that marker now resolves to local. Reading settings does not rewrite them. Review the selected destination before running an upgraded script. A previously saved custom destination named `local` conflicts with the reserved name and must be renamed using the prior release before upgrade. Keep a backup of the registry. Explicit requests for the former test destination fail. Old SDK `files` and `env` fixture arguments are rejected to avoid accidentally granting host access.

@@ -53,17 +53,31 @@ try {
   )
   const note = join(home, 'note.txt')
   writeFileSync(note, 'project file')
-  const task = (prompt, status) =>
+  const task = (prompt, status, ...flags) =>
     JSON.parse(
       run(
         process.execPath,
-        ['--import', resolve('tests/installed-model.mjs'), alias, 'run', prompt, '--json'],
+        [
+          '--import',
+          resolve('tests/installed-model.mjs'),
+          alias,
+          'run',
+          prompt,
+          '--json',
+          ...flags,
+        ],
         status,
       ),
     )
   assert.equal(task('read', 0).output, 'project file')
-  assert.equal(task('write', 1).output, 'denied')
-  assert.equal(readFileSync(note, 'utf8'), 'project file')
+  assert.equal(task('write', 0).output, 'written')
+  assert.equal(task('clear', 1).output, 'denied')
+  assert.equal(readFileSync(note, 'utf8'), 'changed')
+  assert.equal(task('shell', 1).output, 'denied')
+  assert.equal(task('shell', 0, '--trust').output, 'changed\nexit=0')
+  assert.equal(task('private', 0, '--trust').output, 'ACCESS_DENIED')
+  assert.equal(task('clear', 0, '--trust').output, 'written')
+  assert.equal(readFileSync(note, 'utf8'), '')
   run(primary, ['body', 'add', 'dev', '--ssh', 'user@build'])
   run(alias, ['body', 'use', 'dev'])
   assert.equal(JSON.parse(run(primary, ['body', 'show', '--json'])).target, 'user@build')

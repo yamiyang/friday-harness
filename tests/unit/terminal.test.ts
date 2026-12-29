@@ -75,7 +75,7 @@ test('a fresh interactive prompt closes on an answer', async () => {
   prompt.question.mockImplementation((_text, cb) => cb('/exit'))
   await main()
   expect(lifecycle.diskBody).toHaveBeenCalledWith(
-    expect.objectContaining({ root: '/project', exec: false }),
+    expect.objectContaining({ root: '/project', exec: true }),
   )
   expect(lifecycle.close).toHaveBeenCalledOnce()
   expect(prompt.close).toHaveBeenCalledOnce()

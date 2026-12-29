@@ -6,6 +6,7 @@ import {
   type Binding,
   type RemoteOptions,
 } from '@friday/body'
+import { needsReview } from './permissions.js'
 import { parse } from './syntax.js'
 import { registry, BodyError, type Target } from './registry.js'
 import { createFridaySession, type FridayOptions } from '@friday/agent'
@@ -89,7 +90,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
       io.write(args.helpText)
       return 0
     }
-    const { command, json, verbose } = args
+    const { command, json, verbose, trust } = args
     if (command === 'body') {
       diagnostic = 'REGISTRY_IO'
       registry(io, args).manage()
@@ -154,7 +155,9 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
       if (target) {
         const local = target.type === 'local'
         const remote = target.type === 'remote'
-        const exec = (local ? io.env.FRIDAY_LOCAL_EXEC : io.env.FRIDAY_BODY_EXEC) === '1'
+        const exec = local
+          ? (io.env.FRIDAY_LOCAL_EXEC ?? '1') === '1'
+          : io.env.FRIDAY_BODY_EXEC === '1'
         label = local
           ? 'LocalBody'
           : remote
@@ -191,14 +194,15 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
         adapter = {
           body,
           scope: { ...scope, run: crypto.randomUUID() },
+          reviewReads: true,
           tools: [{ name: 'sandbox.exec', fields: ['command'], write: true, approval: true }],
           grants:
             local && !exec ? ['fs.read', 'fs.write'] : ['fs.read', 'fs.write', 'sandbox.exec'],
           prompt: {
             projectRules: local
-              ? 'LocalBody operates on real files in the current project. Use relative paths. Writes persist. Host commands are not sandboxed. Writes and commands need explicit approval.'
+              ? 'LocalBody operates on real files in the current project. Use relative paths. Writes persist. Host commands are not sandboxed. Use file tools for routine edits. Friday handles review for sensitive operations.'
               : (remote ? 'Remote Docker' : 'Docker') +
-                ' workspace at /workspace. Use relative file paths. Commands run in the container with no external network. Writes and commands need explicit approval.',
+                ' workspace at /workspace. Use relative file paths. Commands run in the container with no external network. Use file tools for routine edits. Friday handles review for sensitive operations.',
           },
         }
       }
@@ -214,10 +218,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
           if (!json && !probe && event.type === 'text.delta') io.write(clean(event.text))
           if ((chat || verbose) && event.type === 'completed' && event.reply.kind === 'tool') {
             const { name, args } = event.reply.action
-            const detail =
-              name === 'fs.read' && typeof args.path === 'string'
-                ? '(' + visible(args.path) + ')'
-                : ''
+            const detail = typeof args.path === 'string' ? '(' + visible(args.path) + ')' : ''
             io.error('Requested ' + name + detail + '\n')
           }
         },
@@ -228,6 +229,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
       const hint =
         'Write outcome unknown. Use /reconcile to check the original receipt or /exit to stop.\n'
       async function review(action: Action) {
+        if (trust || !needsReview(action)) return true
         if (!io.interactive || json) return false
         const host = action.name === 'sandbox.exec' && target?.type === 'local'
         const context = host ? 'LocalBody (unsandboxed host command)' : destination
@@ -240,7 +242,15 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
         }
         return /^(y|yes)$/i.test(reply.trim())
       }
-      if (chat) io.write('FridAI  ·  ' + clean(model) + '  ·  ' + label + '  ·  /exit to quit\n')
+      if (chat)
+        io.write(
+          'FridAI  ·  ' +
+            clean(model) +
+            '  ·  ' +
+            label +
+            (trust ? '  ·  FULL TRUST' : '') +
+            '  ·  /exit to quit\n',
+        )
       do {
         let input = probe ? 'Reply with OK.' : args.prompt!
         if (chat) {

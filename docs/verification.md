@@ -10,7 +10,7 @@
 | `pnpm test` | Build ten workspace packages, type-check tests, run the per-file unit gate, then run independent checks |
 | `pnpm unit` | Run only unit tests and compare the V8 counters to an independent source inventory |
 | `pnpm checks` | Run acceptance, isolation, replay, architecture, and seeded property checks without collecting coverage |
-| `pnpm mutate` | Run a clean baseline and one isolated Vitest process per kernel mutation |
+| `pnpm mutate` | Run a full baseline, then try direct kernel assertions for each mutation and run the full suite on any survivors |
 | `pnpm pack:cli` | Bundle the `fridai` archive and verify both installed commands offline in a temporary home |
 | `pnpm demo` | Run the compiled offline SDK through an approval and worker handoff |
 
@@ -123,3 +123,13 @@ The main push job uploads `fridai-cli` only after the offline package check, Doc
 The mutation script targets conditional guards, state preconditions, and selected binary operators in the kernel. It fails on any survivor in this set. This is a focused mutation score, not an exhaustive measure of correctness. The coverage inventory includes TestKit and in-memory adapters. It excludes test files, examples, CI scripts, and erased type declarations.
 
 The mock server catalog exercises tool discovery and scripted responses only. The Skill parser accepts a minimal front matter format with name and description in that order. The virtual clock advances explicitly. Worker handoff replaces the coordinator inside one process. Virtual files, scopes, permission checks, and event replay do not establish OS isolation, real crash durability, real model quality, or network interoperability.
+
+## CLI review and terminal access
+
+| Initial failure | Verified behavior |
+| --- | --- |
+| Ordinary edits stopped for approval and credential reads passed silently | Apply host review to both operations and show the path in verbose traces |
+| A fresh local session omitted the terminal and rejected the trust flag | Offer the terminal, show exact shell commands and limit full trust to one invocation |
+| Build and credential names escaped the first set of rules | Check nested paths, mixed case, file names and replacement content |
+
+The alpha.6 unit gate ran 505 tests across 21 executable source files. All 1,607 statements, 1,181 branches, 326 functions and 1,386 lines were covered. Twelve independent checks ran separately. The package check installs into a temporary prefix and exercises a real file edit, command denial, trusted shell output, protected file access and an empty replacement. All model responses are synthetic.

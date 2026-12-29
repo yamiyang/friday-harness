@@ -1,6 +1,6 @@
 # ADR 003 · Terminal authority and session lifetime
 
-**Accepted for Phase 2.2 and 2.3** · [ADR 007](007-local.md) supersedes the earlier workspace default.
+**Accepted for Phase 2.2 and 2.3** · [ADR 007](007-local.md) supersedes the earlier workspace default. [ADR 008](008-review.md) updates review behavior.
 
 ## Context
 

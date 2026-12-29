@@ -4,7 +4,7 @@
 
 For automatic local or SSH deployment, see [managed workspaces](commands.md). This guide covers the standalone HTTP service.
 
-One worker owns one disposable Linux container and one session. The Brain runs the model loop and asks the reviewer for approval. The worker needs a separate Body token and Docker access. Keep the model key on the Brain. The default CLI uses the [current project](local-body.md). Select the HTTP worker explicitly.
+One worker owns one disposable Linux container and one session. The Brain runs the model loop and applies the host review policy. The worker needs a separate Body token and Docker access. Keep the model key on the Brain. The default CLI uses the [current project](local-body.md). Select the HTTP worker explicitly.
 
 ## Try it on one Linux host
 
@@ -29,7 +29,7 @@ Wait for the listening message. Run this example from a clean shell with no othe
 friday chat --remote
 ```
 
-Ask it to write a line to `src/hello.txt`, approve the exact write, then ask it to read the file. Use `/exit` to leave the chat. A second client with the same scope and token can still see that worker's files. Stop the worker when finished.
+Ask it to write a line to `src/hello.txt`, then ask it to read the file. Use `/exit` to leave the chat. A second client with the same scope and token can still see that worker's files. Stop the worker when finished.
 
 ```bash
 kill -TERM "$worker_pid"
@@ -37,7 +37,7 @@ wait "$worker_pid"
 unset FRIDAY_BODY_TOKEN
 ```
 
-To allow commands as well as file operations, set `FRIDAY_BODY_EXEC=1` in the worker environment before starting it. Every CLI command proposal and write requires interactive approval. A command can change any accessible container state and leave processes running for the rest of that session. Use a fresh worker when the trust boundary changes. The model may see all returned output.
+To allow commands as well as file operations, set `FRIDAY_BODY_EXEC=1` in the worker environment before starting it. The CLI [review rules](cli.md#when-friday-asks) apply. Shell commands prompt by default. Full trust cannot enable a tool that the worker disabled. A command can change any accessible container state and leave processes running for the rest of that session. Use a fresh worker when the trust boundary changes. The model may see all returned output.
 
 ## Connect two machines
 

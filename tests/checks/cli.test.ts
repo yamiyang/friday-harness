@@ -11,7 +11,7 @@ test('streamed CLI sessions persist local files but isolate conversation history
   root = mkdtempSync('.chat-')
 
   const requests: { messages: { role: string; content: string }[] }[] = []
-  const lines = ['write', 'yes', 'read', '/exit']
+  const lines = ['write', 'read', '/exit']
   const transcript: string[] = []
   const io: ConsoleIO = {
     interactive: true,
@@ -72,6 +72,7 @@ test('streamed CLI sessions persist local files but isolate conversation history
     { role: 'assistant', content: 'written' },
     { role: 'user', content: 'read' },
   ])
+  expect(transcript.join('')).not.toContain('Approve')
   expect(transcript.join('')).toContain('2.0.0')
   expect(transcript.join('')).not.toContain('fixture-key')
   transcript.length = 0

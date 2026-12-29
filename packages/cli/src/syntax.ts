@@ -11,12 +11,12 @@ const routes: Record<string, [string, string, string]> = {
   run: [
     '<prompt> [options]',
     'Run one task. Use -- before a prompt beginning with a dash.',
-    'body local ssh docker remote model json verbose',
+    'body local ssh docker remote trust model json verbose',
   ],
   chat: [
     '[options]',
     'Open an interactive session. Type /exit to quit.',
-    'body local ssh docker remote model verbose',
+    'body local ssh docker remote trust model verbose',
   ],
   worker: ['', 'Serve a private Docker workspace on loopback.', ''],
   'body add': [
@@ -37,7 +37,8 @@ const flags: Record<string, string> = {
   remote: '--remote        Use the configured HTTP worker.',
   image: '--image ID      Pin a local sha256 image ID on the Docker host.',
   model: '--model ID      Override the configured model.',
-  json: '--json          Print a single JSON value. No approvals.',
+  trust: '--trust         Skip all confirmations for this invocation, including shell commands.',
+  json: '--json          Print one JSON value. Deny sensitive actions unless trusted.',
   verbose: '--verbose       Send diagnostics to stderr.',
 }
 function usage(key: string) {
@@ -63,7 +64,7 @@ function usage(key: string) {
     'FridAI uses LocalBody in the current directory by default. Both command names share settings.',
     'Aliases include fridai init, fridai doctor, fridai run and fridai chat.',
     'Use friday help <command>, -h or --help. Use -V or --version for the version.',
-    'Model calls can incur charges. Writes and commands need terminal approval.',
+    'Model calls can incur charges. Routine edits run automatically. Sensitive operations and terminal commands prompt by default.',
     '',
   ].join('\n')
 }
@@ -83,6 +84,7 @@ export function parse(argv: string[]) {
       verbose: { type: 'boolean' },
       json: { type: 'boolean' },
       body: { type: 'string' },
+      trust: { type: 'boolean' },
       local: { type: 'boolean' },
       docker: { type: 'boolean' },
       ssh: { type: 'string' },

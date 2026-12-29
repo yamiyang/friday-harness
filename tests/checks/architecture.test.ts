@@ -16,6 +16,7 @@ const policy: Record<string, string[]> = {
   ],
   cli: [
     './registry.js',
+    './permissions.js',
     './commands.js',
     './syntax.js',
     '../package.json',

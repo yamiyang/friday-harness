@@ -40,10 +40,10 @@ The control plane owns resource versions, identity, and worker assignment. The r
 | `@friday/testkit` | Test fixtures, scripted model, MockBody, virtual clock and worker simulation | All five packages above |
 | `@friday/provider-compatible` | HTTP requests, streaming decoder and tool correlation | protocol |
 | `@friday/agent` | Async single-run and session composition | protocol, harness, runtime, memory, provider-compatible, body |
-| `@friday/body` | Local project files, opt-in host commands, SSH channel, HTTP worker, receipt ledger and Docker driver | protocol, Node built-ins |
+| `@friday/body` | Local project files, host terminal commands, SSH channel, HTTP worker, receipt ledger and Docker driver | protocol, Node built-ins |
 | `@friday/cli` | Configuration, worker lifetime, terminal I/O, prompts and output formatting | agent, body, protocol |
 
-The CLI delegates conversation state to the [session SDK](cli.md#session-api). The SDK reuses the selected workspace within a session and creates a fresh run per turn. The [terminal decision](decisions/003-cli-sessions.md) defines how interactive approval differs from automated input.
+The CLI delegates conversation state to the [session SDK](cli.md#session-api). The SDK reuses the selected workspace within a session and creates a fresh run per turn. The [review decision](decisions/008-review.md) defines how the CLI evaluates file and terminal requests.
 
 The [async SDK](compatible.md) and synchronous TestKit share dispatch, approval, replay and budget logic. Only the compatible provider may issue model HTTP requests. It converts one wire response into model events. The runtime settles a decision once and ignores late responses after cancellation. The [decision record](decisions/002-compatible-provider.md) describes the optional provider call ID.
 

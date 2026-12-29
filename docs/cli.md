@@ -28,7 +28,7 @@ To build an installable archive from this checkout on macOS or Linux, run the fo
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm pack:cli
-npm install -g ./dist/fridai-0.1.0-alpha.5.tgz
+npm install -g ./dist/fridai-0.1.0-alpha.6.tgz
 fridai --help
 friday --help
 ```
@@ -68,7 +68,7 @@ friday chat
 unset FRIDAY_API_KEY
 ```
 
-In chat, ask Friday to create `hello.txt` with the text `Hello, world!`. Inspect the path and contents before approving the write. Ask Friday to read the file back in the same chat. Type `/exit` or press Ctrl+D to finish. Approved local writes remain on disk after exit.
+In chat, ask Friday to create `hello.txt` with the text `Hello, world!`. This ordinary edit runs without a prompt. Ask Friday to read the file back in the same chat. Type `/exit` or press Ctrl+D to finish. Local writes remain on disk after exit.
 
 Use `friday chat --docker` for an empty disposable Linux container or `friday chat --ssh dev-server` for Docker on a trusted SSH host. The [command reference](commands.md#select-a-workspace) explains how defaults work in the current release.
 
@@ -90,7 +90,7 @@ Use `friday chat --docker` for an empty disposable Linux container or `friday ch
 - `--remote` selects a configured Docker worker for `run` or `chat`. In chat, use `/reconcile` to inspect an uncertain write. A new prompt cannot replay it.
 - `--model ID` overrides the selected model for this invocation. It never edits your profile.
 - `--verbose` adds tool requests, step count, charged output tokens and elapsed time on stderr. Chat shows this automatically. Elapsed time includes time spent reviewing a write.
-- `--json` on `run` and `doctor` emits one JSON record on stdout, suppresses streaming display and denies writes. It cannot be combined with `--verbose`.
+- `--json` on `run` and `doctor` emits one JSON record on stdout, suppresses streaming display and never prompts. Ordinary writes still run. Sensitive actions are denied unless you pass `--trust` to `run`. It cannot be combined with `--verbose`.
 - Exit status 0 indicates a successful command or normal chat exit. Status 1 indicates a failed single task or probe. Status 2 indicates invalid arguments, configuration, terminal or local errors.
 
 For example, `friday run "Say hello" --json` could return the following record.
@@ -107,10 +107,22 @@ If no profile exists, set `FRIDAY_BASE_URL`, `FRIDAY_MODEL` and `FRIDAY_API_KEY`
 
 Keep profiles under your control. Never put a key in a prompt, command argument, URL or JSON file. The CLI rejects a literal `apiKey` property. Only the named environment variable supplies the authorization header. The gateway sees user messages, prior answers and current tool observations. Managed Docker and SSH workspaces start without your host project or shell variables.
 
-Every write requires its own approval. Only `y` or `yes` at a live prompt allows it. Empty input, other replies, redirected streams and JSON mode deny the request. Ctrl+D at a review denies it and closes the chat. Earlier approved writes remain in the active workspace if a later step fails.
+### When Friday asks
+
+| Action | Default with a terminal | Default in JSON or redirected mode | `--trust` |
+| --- | --- | --- | --- |
+| Read or update ordinary project files | Run | Run | Run |
+| Read a credential path, edit a manifest, clear a file or run a shell command | Ask | Deny | Run |
+| Use a disabled tool or violate Body restrictions | Block | Block | Block |
+
+Run `friday chat --trust` for a fully trusted session or `friday run --trust "Run the tests"` for one task. Chat displays **FULL TRUST**. No confirmation is required, even for host commands. The setting expires on exit. Model messages, tool results and text after `--` cannot select the flag. For untrusted prompt text, use `friday run -- "$prompt"`.
+
+Without the flag, a review shows the destination and exact arguments. Only `y` or `yes` approves that action. Ctrl+D denies it and closes chat. Earlier edits remain if a later step fails. The [review policy](../packages/cli/src/permissions.ts) matches file names and content patterns. It cannot detect every secret or predict the effect of code. Use a narrow trusted workspace and review the resulting diff.
+
+The local terminal starts a fresh noninteractive `/bin/sh` per command. A command can read files outside the workspace, contact the network and return output to the provider. Use `FRIDAY_LOCAL_EXEC=0 friday chat` to remove the local terminal, including in full trust mode. See [host command limits](local-body.md#local-terminal).
 
 ## Session API
 
-The CLI calls `createFridaySession(options)` from `@friday/agent`. Each `await session.send(prompt, review)` starts a new budget and journal. The optional async `review(action)` callback receives a copy of the proposed action. Only a literal `true` approves it. Concurrent turns fail with `BUSY`.
+The CLI calls `createFridaySession(options)` from `@friday/agent`. Each `await session.send(prompt, review)` starts a new budget and journal. The optional async `review(action)` callback receives a copy of the proposed action. Only a literal `true` approves it. The CLI sets `reviewReads: true` so that its policy checks reads as well as writes. SDK hosts keep their own review callback and grants. Concurrent turns fail with `BUSY`.
 
 The session sends completed user and assistant pairs as separate roles, trimming the oldest whole pairs when necessary. Failed turns and raw prior tool traces stay out of subsequent messages. Conversation history is discarded when the CLI exits. Docker files last until their worker container exits. Persistent replay remains future work.

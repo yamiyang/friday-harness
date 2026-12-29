@@ -1,6 +1,6 @@
 # ADR 007 · Local project execution
 
-**Accepted** · Supersedes the default workspace choices in ADRs 002–006.
+**Accepted** · [ADR 008](008-review.md) updates the terminal default and review policy. · Supersedes the default workspace choices in ADRs 002–006.
 
 ## Context
 

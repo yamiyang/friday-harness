@@ -16,8 +16,8 @@ friday help [command [action]]
 
 - Use lowercase names and long options. Reserve `-h` for help and `-V` for the version. `friday help body add` and `friday body add --help` print the same reference. Unknown commands fail.
 - Option order is flexible. A given option may appear only once. Use `--` before a literal prompt that begins with a dash.
-- `run` accepts one prompt. `chat` takes input from a terminal. Both accept `--model ID`, `--verbose` and one Body selector. `doctor` still probes the model without starting any Body. `init` creates the provider profile and `worker` starts the standalone HTTP worker.
-- Single-result commands `run`, `doctor` and Body management accept `--json`. This writes a single JSON value on stdout. JSON errors carry `status` and `output`. Human diagnostics go to stderr. JSON and verbose output are mutually exclusive. Never grant approval from JSON mode, pipes or redirected input.
+- `run` accepts one prompt. `chat` takes input from a terminal. Both accept `--model ID`, `--verbose`, `--trust` and one Body selector. `doctor` still probes the model without starting any Body. `init` creates the provider profile and `worker` starts the standalone HTTP worker.
+- Single-result commands `run`, `doctor` and Body management accept `--json`. This writes a single JSON value on stdout. JSON errors carry `status` and `output`. Human diagnostics go to stderr. JSON and verbose output are mutually exclusive. These modes never prompt. Routine file edits still run. Sensitive actions require an explicit `--trust` flag in noninteractive use.
 - Return 0 for successful completion or normal chat exit, 1 for a failed task or probe, and 2 for command, configuration, connection startup or cleanup errors. A failure to start the selected Body stops the command.
 
 ## Select a workspace
@@ -54,7 +54,7 @@ friday run --local "Summarize README.md"
 friday body use local
 ```
 
-Use a trusted project. Local writes and commands require separate approvals. Host commands also require `FRIDAY_LOCAL_EXEC=1`. A host command can reach outside the project. See [LocalBody](local-body.md) for limits.
+Use a trusted project. Ordinary file edits run automatically. Sensitive operations and local terminal commands prompt by default. Use `friday chat --trust` or `friday run --trust "Run the tests"` to skip confirmations for that invocation. Set `FRIDAY_LOCAL_EXEC=0` to remove the local terminal. See [review rules](cli.md#when-friday-asks). A host command can reach outside the project. See [LocalBody](local-body.md) for limits.
 
 ## Start Docker directly
 
@@ -80,7 +80,7 @@ friday chat
 friday body use local
 ```
 
-The workspace starts empty. Ask the agent to create a file, inspect the approval and then read it in the same chat. For managed Docker and SSH only, `FRIDAY_BODY_EXEC=1 friday chat --body lab` enables the shell tool. Commands and writes each need explicit approval. For the standalone HTTP worker, only the worker host can enable the shell. Read paths and tool results may reach your model provider.
+The workspace starts empty. Ask the agent to create a file and read it in the same chat. For managed Docker and SSH only, `FRIDAY_BODY_EXEC=1 friday chat --body lab` enables the shell tool. The same review rules apply to all destinations. For the standalone HTTP worker, only the worker host can enable the shell. Read paths and tool results may reach your model provider.
 
 ## Troubleshooting
 
