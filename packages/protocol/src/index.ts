@@ -111,3 +111,31 @@ export type ModelEvent =
 export interface ModelProvider {
   generate(input: ChatInput, options: { signal: AbortSignal }): AsyncIterable<ModelEvent>
 }
+
+// Only this serializable envelope crosses the Body boundary. The signal stays local.
+export interface BodyRequest {
+  version: 1
+  scope: Scope
+  bodyId: string
+  manifestDigest: string
+  operationId: string
+  executionId: string
+  attempt: number
+  action: Action
+}
+export type BodyEvent = { executionId: string } & (
+  | { type: 'progress'; message: string }
+  | { type: 'completed'; result: string }
+  | { type: 'failed'; retryable: boolean }
+)
+export type BodyStatus = { executionId: string } & (
+  | { status: 'unknown' | 'running' | 'cancelled' | 'failed' }
+  | { status: 'completed'; result: string }
+)
+export interface Body {
+  readonly id: string
+  capabilities(scope: Scope): Promise<readonly string[]>
+  execute(request: BodyRequest, signal: AbortSignal): AsyncIterable<BodyEvent>
+  cancel(executionId: string): Promise<void>
+  inspect(executionId: string): Promise<BodyStatus>
+}

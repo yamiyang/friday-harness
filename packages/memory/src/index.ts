@@ -91,7 +91,7 @@ for (const tool of mockTools) {
   Object.freeze(tool)
 }
 Object.freeze(mockTools)
-export class MockHands {
+export class VirtualWorkspace {
   readonly calls: Action[] = []
   private files: Map<string, string>
   private env: Map<string, string>
@@ -112,5 +112,58 @@ export class MockHands {
     if (name === 'fs.read') return this.files.get(path) ?? 'NOT_FOUND'
     this.files.set(path, args.content!)
     return 'written:' + ++this.revision
+  }
+}
+
+import type { Body, BodyRequest, BodyStatus, BodyEvent } from '@friday/protocol'
+/** @deprecated Synchronous TestKit compatibility. */
+export { VirtualWorkspace as MockHands }
+
+export class MockBody implements Body {
+  readonly id = 'mock@1'
+  private owner?: string
+  private readonly receipts = new Map<string, { payload: string; result: string }>()
+  private readonly cancelled = new Set<string>()
+  private readonly workspace: VirtualWorkspace
+  constructor(files: Record<string, string> = {}, env: Record<string, string> = {}) {
+    this.workspace = new VirtualWorkspace(files, env)
+  }
+  get revision() {
+    return this.workspace.revision
+  }
+  get calls() {
+    return structuredClone(this.workspace.calls)
+  }
+  private bind(scope: Scope) {
+    const owner = scopeKey({ ...scope, run: 'session' })
+    this.owner ??= owner
+    if (this.owner !== owner) throw Error('BODY_SCOPE')
+  }
+  async capabilities(scope: Scope) {
+    this.bind(scope)
+    return mockTools.map((t) => t.name)
+  }
+  async *execute(request: BodyRequest, signal: AbortSignal): AsyncGenerator<BodyEvent> {
+    const { executionId } = request
+    if (request.version !== 1 || request.bodyId !== this.id) throw Error('BODY_PROTOCOL')
+    const payload = digest(request)
+    const receipt = this.receipts.get(executionId)
+    if (receipt && receipt.payload !== payload) throw Error('BODY_CONFLICT')
+    this.bind(request.scope)
+    if (signal.aborted || this.cancelled.has(executionId)) {
+      yield { executionId, type: 'failed', retryable: false }
+      return
+    }
+    const result = receipt?.result ?? this.workspace.execute(request.action)
+    this.receipts.set(executionId, { payload, result })
+    yield { executionId, type: 'completed', result }
+  }
+  async cancel(executionId: string) {
+    if (!this.receipts.has(executionId)) this.cancelled.add(executionId)
+  }
+  async inspect(executionId: string): Promise<BodyStatus> {
+    const receipt = this.receipts.get(executionId)
+    if (receipt) return { executionId, status: 'completed', result: receipt.result }
+    return { executionId, status: this.cancelled.has(executionId) ? 'cancelled' : 'unknown' }
   }
 }
