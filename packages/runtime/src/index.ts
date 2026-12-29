@@ -2,6 +2,9 @@ import {
   digest,
   type State,
   type Reply,
+  type Body,
+  type BodyEvent,
+  type BodyRequest,
   type ModelEvent,
   type ModelProvider,
   scopeKey,
@@ -124,7 +127,7 @@ export interface Ports {
   execute: (action: Action) => string
 }
 type Journal = ReturnType<typeof journal>
-type CommonPorts = Omit<Ports, 'model' | 'onSettled'>
+type CommonPorts = Omit<Ports, 'model' | 'onSettled' | 'execute'>
 function driver(log: Journal, ports: CommonPorts) {
   function recover() {
     const p = log.effect()
@@ -144,7 +147,7 @@ function driver(log: Journal, ports: CommonPorts) {
       return false
     }
     const token = p.id + '/' + p.attempt
-    log.send('claim:' + token, { type: 'claim' })
+    const claim = log.send('claim:' + token, { type: 'claim' })
     const s = log.state()
     // A subscriber may cancel the run or withdraw a grant on the claim event.
     if (!s.pending || s.status === 'needs_reconciliation') return false
@@ -153,11 +156,19 @@ function driver(log: Journal, ports: CommonPorts) {
       return false
     }
     const ref = { id: p.id, attempt: p.attempt }
-    if (p.kind === 'tool') {
-      const result = ports.execute(p.action)
-      log.send('finish:' + token, { type: 'observed', ...ref, result })
-      return true
+    function settle(command: Command) {
+      log.send('finish:' + token, command)
     }
+    if (p.kind === 'tool')
+      return {
+        kind: 'tool' as const,
+        ref,
+        settle,
+        scope: claim.scope,
+        action: p.action,
+        write: p.write,
+        manifest: s.manifest,
+      }
     // Filter the transient projection only. Replay must retain the original facts.
     s.manifest.tools = s.manifest.tools.filter((t) => ports.allowed(t.name))
     s.manifest.skills = s.manifest.skills.filter((skill) => ports.allowed('skill.' + skill.name))
@@ -173,10 +184,9 @@ function driver(log: Journal, ports: CommonPorts) {
       return false
     }
     return {
+      kind: 'model' as const,
       input: { ...context, id: p.id, maxOutput: s.reserved, definitions: s.manifest.tools },
-      settle(result: Command) {
-        log.send('finish:' + token, result)
-      },
+      settle,
       complete(reply: Reply, usage: number) {
         log.send('finish:' + token, { type: 'result', ...ref, usage, reply: ports.strategy(reply) })
       },
@@ -222,7 +232,11 @@ export function coordinator(log: Journal, ports: Ports) {
   const { prepare, control, ...api } = driver(log, ports)
   function tick() {
     const step = prepare()
-    if (typeof step === 'boolean') return step
+    if (!step) return false
+    if (step.kind === 'tool') {
+      step.settle({ type: 'observed', ...step.ref, result: ports.execute(step.action) })
+      return true
+    }
     const result = ports.model.call(step.input)
     if ('error' in result) step.settle({ type: 'error', ...step.ref, reason: result.error })
     else step.complete(result.reply, result.usage)
@@ -248,16 +262,57 @@ export function coordinator(log: Journal, ports: Ports) {
   }
 }
 
-export interface AsyncPorts extends CommonPorts {
+export type AsyncPorts = CommonPorts & {
   model: ModelProvider
   onEvent?: (event: ModelEvent) => void
+  onBodyEvent?: (event: Extract<BodyEvent, { type: 'progress' }>) => void
+} & ({ body: Body; execute?: never } | { body?: never; execute: Ports['execute'] })
+
+type Prepared = Exclude<ReturnType<ReturnType<typeof driver>['prepare']>, false>
+type ToolStep = Extract<Prepared, { kind: 'tool' }>
+function identifiers(scope: Scope, ref: { id: string; attempt: number }) {
+  const operationId = digest([scopeKey(scope), ref.id])
+  return { operationId, executionId: operationId + '/' + ref.attempt }
 }
+
+async function consumeBody(
+  body: Body,
+  request: BodyRequest,
+  step: ToolStep,
+  signal: AbortSignal,
+  ports: AsyncPorts,
+): Promise<Command> {
+  function failure(retryable = false): Command {
+    // A missing receipt is never proof that a dispatched write failed.
+    return step.write || retryable
+      ? { type: 'error', ...step.ref, reason: 'body_error' }
+      : { type: 'blocked', reason: 'body_error' }
+  }
+  const { executionId } = request
+  try {
+    for await (const event of body.execute(request, signal)) {
+      if (signal.aborted || event.executionId !== executionId) return failure()
+      if (event.type === 'progress' && typeof event.message === 'string') {
+        if (ports.allowed(step.action.name))
+          ports.onBodyEvent?.({ type: 'progress', executionId, message: event.message })
+        continue
+      }
+      if (event.type === 'completed' && typeof event.result === 'string')
+        return { type: 'observed', ...step.ref, result: event.result }
+      return failure(event.type === 'failed' && event.retryable === true)
+    }
+  } catch {
+    return failure()
+  }
+  return failure()
+}
+
 export function asyncCoordinator(log: Journal, ports: AsyncPorts) {
   const { prepare, control, ...api } = driver(log, ports)
   let busy = false
   let current: AbortController | undefined
   async function infer(
-    step: Exclude<ReturnType<typeof prepare>, boolean>,
+    step: Extract<Prepared, { kind: 'model' }>,
     signal: AbortSignal,
   ): Promise<ModelEvent> {
     try {
@@ -271,15 +326,84 @@ export function asyncCoordinator(log: Journal, ports: AsyncPorts) {
       return { type: 'error', code: 'provider_error', retryable: false }
     }
   }
+  async function requestCancellation(body: Body, id: string) {
+    try {
+      await body.cancel(id)
+    } catch {
+      // A lost acknowledgement leaves a claimed write pending reconciliation.
+    }
+  }
+  let active: string | undefined
+  async function execute(step: ToolStep, signal: AbortSignal) {
+    const body = ports.body
+    if (!body) {
+      step.settle({ type: 'observed', ...step.ref, result: ports.execute(step.action) })
+      return
+    }
+    if (body.id !== step.manifest.versions.body) {
+      step.settle({ type: 'blocked', reason: 'body_mismatch' })
+      return
+    }
+    const request: BodyRequest = {
+      version: 1,
+      scope: step.scope,
+      bodyId: body.id,
+      manifestDigest: step.manifest.digest,
+      ...identifiers(step.scope, step.ref),
+      attempt: step.ref.attempt,
+      action: structuredClone(step.action),
+    }
+    active = request.executionId
+    // Do not wait for a disconnected executor to acknowledge cancellation.
+    const aborted = new Promise<void>((resolve) =>
+      signal.addEventListener('abort', () => resolve(), { once: true }),
+    )
+    const command = await Promise.race([aborted, consumeBody(body, request, step, signal, ports)])
+    active = undefined
+    if (command && !signal.aborted) step.settle(command)
+  }
+  async function reconcileBody() {
+    if (busy) throw Error('BUSY')
+    const { pending, status, manifest } = log.state()
+    const body = ports.body
+    if (
+      status !== 'needs_reconciliation' ||
+      !pending ||
+      !body ||
+      body.id !== manifest.versions.body
+    )
+      throw Error('INVALID_STATE')
+    const { executionId } = identifiers(log.history()[0]!.scope, pending)
+    busy = true
+    try {
+      const receipt = await body.inspect(executionId)
+      if (
+        receipt.executionId !== executionId ||
+        receipt.status !== 'completed' ||
+        typeof receipt.result !== 'string'
+      )
+        throw Error()
+      control({ type: 'reconcile', id: pending.id, result: receipt.result })
+    } catch {
+      throw Error('UNVERIFIED_BODY_RESULT')
+    } finally {
+      busy = false
+    }
+    return drain()
+  }
   async function drain() {
     if (busy) throw Error('BUSY')
     busy = true
     try {
       for (;;) {
         const step = prepare()
-        if (step === false) break
-        if (step === true) continue
+        if (!step) break
         current = new AbortController()
+        if (step.kind === 'tool') {
+          await execute(step, current.signal)
+          current = undefined
+          continue
+        }
         const result = await infer(step, current.signal)
         if (current.signal.aborted) break
         current = undefined
@@ -300,6 +424,7 @@ export function asyncCoordinator(log: Journal, ports: AsyncPorts) {
   return {
     ...api,
     drain,
+    reconcileBody,
     ...controls(async (cmd) => {
       if (busy) throw Error('BUSY')
       control(cmd)
@@ -307,8 +432,10 @@ export function asyncCoordinator(log: Journal, ports: AsyncPorts) {
     }),
     pause: () => control({ type: 'pause' }),
     cancel() {
+      const state = control({ type: 'cancel' })
       current?.abort()
-      return control({ type: 'cancel' })
+      if (active && ports.body) void requestCancellation(ports.body, active)
+      return state
     },
   }
 }
