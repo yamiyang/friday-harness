@@ -429,14 +429,27 @@ main {
 #target {
   color: #c6bcd6;
 }
+.thinking,
+.call,
 .auth {
-  margin: 10px 0 19px 23px;
-  color: #ccc5d5;
+  margin: 8px 0 0 23px;
   font-size: 0.91em;
+}
+.thinking {
+  color: #cfabff;
+  margin-top: 15px;
+}
+.tool-label {
+  color: #79deec;
+  margin-right: 0.6em;
+}
+.auth {
+  margin-bottom: 19px;
+  color: #ffda87;
 }
 .auth em {
   font-style: normal;
-  color: #ffc790;
+  color: inherit;
 }
 .answer {
   margin-left: 23px;
@@ -514,7 +527,13 @@ button[data-answer]:hover {
   animation-delay: 1s;
 }
 .running .screen > :nth-child(5) {
-  animation-delay: 1.2s;
+  animation-delay: 1.25s;
+}
+.running .screen > :nth-child(6) {
+  animation-delay: 1.45s;
+}
+.running .screen > :nth-child(7) {
+  animation-delay: 1.6s;
 }
 @keyframes appear {
   from {
@@ -1000,6 +1019,8 @@ footer .brand {
     margin-bottom: 20px;
     gap: 7px;
   }
+  .thinking,
+  .call,
   .auth {
     margin: 12px 0;
   }

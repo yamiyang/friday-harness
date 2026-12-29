@@ -58,3 +58,11 @@ test('the tutorial distinguishes ordinary edits from sensitive actions and trust
   assert.doesNotMatch(html, /review every write|review the write|approve [^?]*hello\.txt\?/i)
   assert.match(html, /fs\.write<\/em> → package\.json\?/)
 })
+test('the demo distinguishes model activity from a tool and describes automatic inspections', () => {
+  const html = page()
+  assert.ok(html.includes('✦ Thinking…'))
+  assert.ok(html.includes('↳ Tool'))
+  for (const cmd of ['ls', 'pwd', 'git status'])
+    assert.ok(html.includes('<code>' + cmd + '</code>'))
+  assert.ok(html.includes('docs/cli.md#terminal-colors'))
+})

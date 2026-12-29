@@ -35,7 +35,7 @@ for (const button of review.querySelectorAll('button')) {
     outcome.classList.toggle('denied', denied)
     outcome.textContent = denied
       ? 'Write denied. No files changed.'
-      : 'package.json written · 16 bytes'
+      : '● Friday  package.json written · 16 bytes'
     replay.focus({ preventScroll: true })
   })
 }

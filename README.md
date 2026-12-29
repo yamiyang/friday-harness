@@ -12,10 +12,10 @@
 
 ## Quick start
 
-Use Node.js 22.18+ and npm on macOS or Linux. Install both CLI aliases from the [verified GitHub build](https://github.com/yamiyang/friday/releases/tag/ci-52529501433).
+Use Node.js 22.18+ and npm on macOS or Linux. Install both CLI aliases from the [verified GitHub build](https://github.com/yamiyang/friday/releases/tag/ci-52532274497).
 
 ```sh
-npm install -g --ignore-scripts https://github.com/yamiyang/friday/releases/download/ci-52529501433/fridai.tgz
+npm install -g --ignore-scripts https://github.com/yamiyang/friday/releases/download/ci-52532274497/fridai.tgz
 friday init
 ```
 
@@ -33,11 +33,23 @@ Try asking Friday to create a new `hello.txt` containing `Hello, world!`. Ask Fr
 
 ### Choose when Friday asks
 
-**Ordinary reads and edits run automatically**, including in JSON mode. Friday asks before working with likely credentials, changing key files such as `package.json`, clearing a file or running a terminal command. Without a live terminal, sensitive actions are denied by default.
+**Ordinary reads and edits run automatically**, including in JSON mode. Simple inspections like `ls -la`, `pwd` and `git status -sb` run immediately. Friday asks before accessing likely credentials, changing key files like `package.json`, clearing a file or running other commands. Piping, redirecting or chaining commands also triggers review. Without a live terminal, sensitive actions are denied by default.
 
 The local terminal is available immediately. Commands run in a fresh `/bin/sh` with your account permissions and can reach other directories and the network. Set `FRIDAY_LOCAL_EXEC=0` to remove this tool.
 
 Use **`friday chat --trust`** for a fully trusted chat or **`friday run --trust "Run the tests"`** for one task. This skips every confirmation, including shell commands. It expires on exit. Only use it with a trusted model, project and inputs. Read the [review policy and limits](docs/cli.md#when-friday-asks) before automating changes.
+
+### Follow a task in the terminal
+
+```text
+❯ Show the working tree status
+✦ Thinking…
+↳ Tool  sandbox.exec("git status -sb")
+✦ Thinking…
+● Friday  The working tree is clean.
+```
+
+Purple marks model activity, cyan marks tools and green introduces the reply. Approval prompts are yellow and errors are red. Set `NO_COLOR=1` for plain labels. See [terminal colors](docs/cli.md#terminal-colors) and [supported inspections](docs/cli.md#automatic-terminal-inspections).
 
 ### Choose where tools run
 

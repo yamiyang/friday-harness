@@ -85,8 +85,8 @@
         </button>
       </header>
       <div class="container intro" id="main">
-        <a class="version" href="https://github.com/yamiyang/friday/releases/tag/ci-52529501433"
-          ><span></span>v0.1.0-alpha.6<svg><use href="#up-right" /></svg
+        <a class="version" href="https://github.com/yamiyang/friday/releases/tag/ci-52532274497"
+          ><span></span>v0.1.0-alpha.7<svg><use href="#up-right" /></svg
         ></a>
         <h1>One agent.<br />Any machine<span>.</span></h1>
         <p>
@@ -130,6 +130,8 @@
           <div class="prompt">
             <span class="orange">❯</span> Create package.json with {"private":true}
           </div>
+          <div class="thinking">✦ Thinking…</div>
+          <div class="call"><span class="tool-label">↳ Tool</span> fs.write("package.json")</div>
           <div class="auth">
             Approve <span id="where">LocalBody</span> <em>fs.write</em> → package.json?
           </div>
@@ -187,11 +189,11 @@
             </svg>
             <h3>Review sensitive actions</h3>
             <p>
-              Ordinary edits run automatically. Friday asks before changing key configuration files
-              or running a command in the local terminal.
+              Ordinary edits run automatically. The local terminal runs <code>ls</code>,
+              <code>pwd</code> and <code>git status</code> directly. Other commands need approval.
             </p>
-            <a href="https://github.com/yamiyang/friday/blob/main/docs/local-body.md"
-              >Review local permissions <svg><use href="#up-right" /></svg
+            <a href="https://github.com/yamiyang/friday/blob/main/docs/cli.md#terminal-colors"
+              >Read the terminal guide <svg><use href="#up-right" /></svg
             ></a>
           </article>
           <article>
@@ -234,13 +236,13 @@
               <h3>Install the CLI</h3>
               <p>
                 This pre-release comes from a
-                <a href="https://github.com/yamiyang/friday/actions/runs/52529501433"
+                <a href="https://github.com/yamiyang/friday/actions/runs/52532274497"
                   >verified GitHub build</a
                 >.
               </p>
               <div class="snippet">
                 <!-- prettier-ignore -->
-                <code>npm install -g --ignore-scripts https://github.com/yamiyang/friday/releases/download/ci-52529501433/fridai.tgz</code
+                <code>npm install -g --ignore-scripts https://github.com/yamiyang/friday/releases/download/ci-52532274497/fridai.tgz</code
                 ><button data-copy aria-label="Copy install command">
                   <svg><use href="#copy" /></svg>
                 </button>
@@ -269,8 +271,12 @@
               </div>
               <p data-note="local">
                 Start in a trusted project. LocalBody uses the current directory by default. Reads
-                can send file contents to your provider. Edits persist on disk. If you saved another
-                destination, use <code>friday chat --local</code>.
+                can send file contents to your provider.
+                <a href="https://github.com/yamiyang/friday/blob/main/docs/local-body.md"
+                  >Local edits</a
+                >
+                persist on disk. If you saved another destination, use
+                <code>friday chat --local</code>.
               </p>
               <p data-note="docker" hidden>
                 Start your local Docker Engine in Linux container mode. Friday opens an empty

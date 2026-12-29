@@ -57,6 +57,10 @@ const { chromium, webkit } = require('playwright'),
         assert.deepEqual(await choices.allTextContents(), ['Local', 'Docker', 'SSH'])
         assert.equal(await choices.first().getAttribute('aria-pressed'), 'true')
       }
+      const colors = await page
+        .locator('.thinking, .tool-label, .auth')
+        .evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).color))
+      assert.equal(new Set(colors).size, 3)
       assert.equal(await page.locator('#arg').textContent(), '')
       assert.equal(await page.locator('#target').textContent(), 'LocalBody')
       assert.equal(await page.locator('[data-example]:visible').textContent(), commands.local)
@@ -74,7 +78,7 @@ const { chromium, webkit } = require('playwright'),
         assert.match(await page.locator('#outcome').innerText(), /denied/i)
         await page.locator('#replay').click()
         await page.locator('[data-answer=approve]').click()
-        assert.match(await page.locator('#outcome').innerText(), /package\.json written/i)
+        assert.match(await page.locator('#outcome').innerText(), /● Friday.*package\.json written/i)
       }
       await page.locator('.intro a[href="#quickstart"]').first().click()
       for (const key of ['ssh', 'docker', 'local']) {
