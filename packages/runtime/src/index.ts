@@ -139,7 +139,7 @@ function driver(log: Journal, ports: CommonPorts) {
         reason: 'interrupted',
       })
   }
-  function prepare() {
+  function prepare(onUndispatchedWrite?: (id: string) => void) {
     const p = log.effect()
     if (!p || p.started || log.state().status !== 'running') return false
     if (p.kind === 'tool' && !ports.allowed(p.action.name)) {
@@ -150,7 +150,11 @@ function driver(log: Journal, ports: CommonPorts) {
     const claim = log.send('claim:' + token, { type: 'claim' })
     const s = log.state()
     // A subscriber may cancel the run or withdraw a grant on the claim event.
-    if (!s.pending || s.status === 'needs_reconciliation') return false
+    if (!s.pending) return false
+    if (s.status === 'needs_reconciliation') {
+      onUndispatchedWrite?.(p.id)
+      return false
+    }
     if (p.kind === 'tool' && !ports.allowed(p.action.name)) {
       log.send('revoke:' + token, { type: 'blocked', reason: 'revoked' })
       return false
@@ -291,7 +295,12 @@ async function consumeBody(
   const { executionId } = request
   try {
     for await (const event of body.execute(request, signal)) {
-      if (signal.aborted || event.executionId !== executionId) return failure()
+      if (
+        signal.aborted ||
+        body.id !== step.manifest.versions.body ||
+        event.executionId !== executionId
+      )
+        return failure()
       if (event.type === 'progress' && typeof event.message === 'string') {
         if (ports.allowed(step.action.name))
           ports.onBodyEvent?.({ type: 'progress', executionId, message: event.message })
@@ -353,6 +362,9 @@ export function asyncCoordinator(log: Journal, ports: AsyncPorts) {
       // A lost acknowledgement leaves a claimed write pending reconciliation.
     }
   }
+  function undispatched(id: string) {
+    control({ type: 'reconcile', id, result: 'not_dispatched' })
+  }
   let active: string | undefined
   async function execute(step: ToolStep, signal: AbortSignal) {
     const body = ports.body
@@ -363,7 +375,7 @@ export function asyncCoordinator(log: Journal, ports: AsyncPorts) {
     const names = await discoverBody(body, step.scope, signal).catch(() => [] as string[])
     if (signal.aborted) {
       // This attempt has not crossed the adapter boundary, so its outcome is known.
-      if (step.write) control({ type: 'reconcile', id: step.ref.id, result: 'not_dispatched' })
+      if (step.write) undispatched(step.ref.id)
       return
     }
     if (!names.includes(step.action.name)) {
@@ -413,6 +425,7 @@ export function asyncCoordinator(log: Journal, ports: AsyncPorts) {
     try {
       const receipt = await body.inspect(executionId)
       if (
+        body.id !== manifest.versions.body ||
         receipt.executionId !== executionId ||
         receipt.status !== 'completed' ||
         typeof receipt.result !== 'string'
@@ -431,7 +444,7 @@ export function asyncCoordinator(log: Journal, ports: AsyncPorts) {
     busy = true
     try {
       for (;;) {
-        const step = prepare()
+        const step = prepare(undispatched)
         if (!step) break
         current = new AbortController()
         if (step.kind === 'tool') {

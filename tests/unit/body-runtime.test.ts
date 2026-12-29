@@ -257,3 +257,35 @@ test.each([true, false])(
     expect(body.cancel).not.toHaveBeenCalled()
   },
 )
+test('a receipt from a replaced adapter cannot resolve a write', async () => {
+  const { run, body } = setup(async function* () {
+    throw Error('lost')
+  }, true)
+  await run.drain()
+  await run.approve('tool-1', action)
+  body.inspect = async (executionId) => {
+    Object.assign(body, { id: 'replaced' })
+    return { executionId, status: 'completed', result: 'forged' }
+  }
+  await expect(run.reconcileBody()).rejects.toThrow('UNVERIFIED_BODY_RESULT')
+  expect(run.replay().history).toEqual([])
+})
+test('execution is fenced if the configured Body changes in flight', async () => {
+  const { run, body } = setup(async function* ({ executionId }) {
+    Object.assign(body, { id: 'replaced' })
+    yield { executionId, type: 'completed', result: 'wrong' }
+  })
+  expect(await run.drain()).toMatchObject({ status: 'failed', history: [] })
+})
+test('a cancellation from a claim subscriber can prove the write never left the runtime', async () => {
+  const { run } = setup(async function* () {
+    throw Error('unexpected')
+  }, true)
+  await run.drain()
+  run.subscribe((e) => {
+    if (e.fact.name === 'started') run.cancel()
+  })
+  const end = await run.approve('tool-1', action)
+  expect(run.bodyCalls()).toEqual([])
+  expect(end.status).toBe('cancelled')
+})

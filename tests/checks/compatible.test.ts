@@ -75,3 +75,49 @@ test('an interrupted stream never reaches approval, a retry or Mock Body', async
   expect(app.body.calls).toHaveLength(0)
   expect(transport).toHaveBeenCalledOnce()
 })
+
+import { MockBody, type Body, type BodyRequest } from '@friday/agent'
+test('a JSON boundary drops a write reply, redelivers the request and recovers without a duplicate effect', async () => {
+  const worker = new MockBody()
+  const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value))
+  const requests: BodyRequest[] = []
+  const body: Body = {
+    id: worker.id,
+    capabilities: (scope) => worker.capabilities(copy(scope)),
+    async *execute(request, signal) {
+      requests.push(copy(request))
+      // Simulate duplicate delivery followed by a connection loss before the receipt.
+      for (let i = 0; i < 2; i++)
+        for await (const event of worker.execute(copy(request), signal)) {
+          if (event.type === 'completed')
+            yield { type: 'progress', executionId: event.executionId, message: 'sent' }
+        }
+    },
+    cancel: (id) => worker.cancel(id),
+    inspect: async (id) => copy(await worker.inspect(id)),
+  }
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(stream(write))
+    .mockResolvedValueOnce(stream([{ delta: { content: 'confirmed' }, finish_reason: 'stop' }]))
+  const app = createFriday({
+    ...options,
+    body,
+    transport,
+    prompt: { projectRules: 'private instructions' },
+  })
+  const waiting = await app.run('private question')
+  expect(requests).toEqual([])
+  const lost = await app.approve('tool-1', waiting.approval!)
+  expect(lost.status).toBe('needs_reconciliation')
+  expect(transport).toHaveBeenCalledOnce()
+  expect(requests).toHaveLength(1)
+  expect(JSON.stringify(requests)).not.toMatch(/private|synthetic|gateway.example/)
+  expect(worker.revision).toBe(1)
+  const end = await app.reconcileBody()
+  expect(end.output).toBe('confirmed')
+  expect(end.history.map((h) => h.result)).toEqual(['written:1'])
+  expect(app.replay()).toEqual(end)
+  expect(worker.calls).toHaveLength(1)
+  expect(transport).toHaveBeenCalledTimes(2)
+})
