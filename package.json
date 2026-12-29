@@ -14,7 +14,8 @@
     "test": "pnpm build && pnpm typecheck && pnpm unit && pnpm checks",
     "demo": "node examples/demo.mjs",
     "example:compatible": "pnpm build && node examples/compatible.mjs",
-    "mutate": "node scripts/mutate.mjs"
+    "mutate": "node scripts/mutate.mjs",
+    "pack:cli": "pnpm build && node scripts/pack-cli.mjs"
   },
   "devDependencies": {
     "vitest": "5.1.2",
@@ -26,6 +27,7 @@
     "@friday/testkit": "workspace:*",
     "@friday/provider-compatible": "workspace:*",
     "@friday/agent": "workspace:*",
-    "@friday/cli": "workspace:*"
+    "@friday/cli": "workspace:*",
+    "rolldown": "1.6.0"
   }
 }

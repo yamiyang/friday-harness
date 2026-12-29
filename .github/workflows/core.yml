@@ -22,5 +22,7 @@ jobs:
             pnpm test
             pnpm demo
             pnpm exec friday --help
+            pnpm exec fridai --help
+            pnpm pack:cli
             pnpm mutate
           '

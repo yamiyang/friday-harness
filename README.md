@@ -1,6 +1,6 @@
 <div align="center">
 
-# Friday Agent
+# FridAI
 
 **A headless TypeScript runtime for coding agents that can pause, recover, and explain what happened.**
 
@@ -22,20 +22,20 @@ pnpm demo
 
 The demo pauses before a write, expires the first worker's lease, and resumes on a second worker. Look for `Mock tests passed. Workspace revision 1`. Once dependencies are installed, these commands need no credentials or external services.
 
-### Use Friday from the terminal
+### Use FridAI from the terminal
 
-The CLI runs locally on the same headless SDK. After the build, create a profile once.
+The `fridai` package installs two commands, `fridai` and `friday`. They share a single executable, `~/.friday/config.json`, and the same `FRIDAY_*` environment variables. [Build and install a local tarball](docs/cli.md#install-the-package) or use the workspace binary after the build.
 
 ```sh
-pnpm exec friday init
+pnpm exec fridai init
 ```
 
 Set your API root and model in `~/.friday/config.json`. Export the key as `FRIDAY_API_KEY`. The following commands contact your provider and may incur charges.
 
 ```sh
 pnpm exec friday doctor
-pnpm exec friday run "Read VERSION using fs_read" --verbose
-pnpm exec friday chat
+pnpm exec fridai run "Read VERSION using fs_read" --verbose
+pnpm exec fridai chat
 ```
 
 In chat, ask Friday to update VERSION, inspect the write request, and ask it to read the file again. Virtual files last for the session. Your working tree stays untouched. See the [CLI guide](docs/cli.md) for JSON output, model overrides, terminal approvals and the session API.

@@ -1,24 +1,40 @@
-# Friday CLI
+# FridAI CLI
 
 [Handbook](README.md) / Command line
 
 The CLI runs the headless SDK in the same Node.js process. A model endpoint can receive real requests. Tools operate on a virtual workspace. Friday never gives the model access to the directory where you launched the CLI.
 
+## Install the package
+
+The `fridai` npm package provides both `fridai` and `friday`. Both commands use a single executable and share `~/.friday/config.json`. Existing profiles and `FRIDAY_*` variables keep working.
+
+To build an installable archive from this checkout on macOS or Linux, run the following commands from the workspace root with Node.js 22.23.2 and pnpm 11.20.0.
+
+```sh
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm pack:cli
+npm install -g ./dist/fridai-0.1.0-alpha.1.tgz
+fridai --help
+friday --help
+```
+
+If you already have the archive, install it with `npm install -g` and the path to the file. Check for conflicting commands before installing globally. The archive includes the bundled runtime and needs no private workspace packages. The pack command verifies both names with an offline install in a temporary prefix. It does not publish anything.
+
 ## First session
 
-From the workspace root, use Node.js 22.23.2 and pnpm 11.20.0.
+After global installation, start with `fridai init`. To work directly from a checkout, build the local CLI first.
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm build
-pnpm exec friday --help
+pnpm exec fridai --help
 ```
 
-Use `pnpm exec friday` for the local binary. For a shorter command in the current shell, add the workspace binaries to your temporary path.
+Use `pnpm exec fridai` for the local binary. For a shorter command in the current shell, add the workspace binaries to your temporary path.
 
 ```bash
 export PATH="$PWD/node_modules/.bin:$PATH"
-friday init
+fridai init
 ```
 
 Edit `~/.friday/config.json` and replace both placeholders. The API root should include the version prefix when your provider requires one. Friday appends `/chat/completions`.
@@ -41,9 +57,9 @@ Load the named variable through your secret manager or use a hidden Bash prompt.
 ```bash
 read -rs -p 'Gateway API key> ' FRIDAY_API_KEY
 export FRIDAY_API_KEY
-friday doctor
-friday run "Use fs_read to read VERSION" --verbose
-friday chat
+fridai doctor
+fridai run "Use fs_read to read VERSION" --verbose
+fridai chat
 unset FRIDAY_API_KEY
 ```
 
@@ -53,18 +69,18 @@ In chat, ask Friday to change VERSION to 2.0.0. Inspect the virtual path and con
 
 | Command | Behavior |
 | --- | --- |
-| `friday init` | Create a profile using any supplied `FRIDAY_BASE_URL` and `FRIDAY_MODEL` or safe placeholders. Refuse to overwrite an existing file. Create a private directory and request file mode 0600. |
-| `friday doctor` | Send one tool-free model request with a 64-token output reservation. This checks authentication and model access. It does not validate tool support. |
-| `friday run "prompt"` | Run a single task. Use `--` before a prompt starting with a dash. |
-| `friday chat` | Start a multi-turn terminal session. Require a TTY for input, output and diagnostics. |
-| `friday --help` | Print offline help without opening a profile. |
+| `fridai init` | Create a profile using any supplied `FRIDAY_BASE_URL` and `FRIDAY_MODEL` or safe placeholders. Refuse to overwrite an existing file. Create a private directory and request file mode 0600. |
+| `fridai doctor` | Send one tool-free model request with a 64-token output reservation. This checks authentication and model access. It does not validate tool support. |
+| `fridai run "prompt"` | Run a single task. Use `--` before a prompt starting with a dash. |
+| `fridai chat` | Start a multi-turn terminal session. Require a TTY for input, output and diagnostics. |
+| `fridai --help` | Print offline help without opening a profile. |
 
 - `--model ID` overrides the selected model for this invocation. It never edits your profile.
 - `--verbose` adds tool requests, step count, charged output tokens and elapsed time on stderr. Chat shows this automatically. Elapsed time includes time spent reviewing a write.
 - `--json` on `run` and `doctor` emits one JSON record on stdout, suppresses streaming display and denies writes. It cannot be combined with `--verbose`.
 - Exit status 0 indicates a successful command or normal chat exit. Status 1 indicates a failed single task or probe. Status 2 indicates invalid arguments, configuration, terminal or local errors.
 
-For example, `friday run "Say hello" --json` could return the following record.
+For example, `fridai run "Say hello" --json` could return the following record.
 
 ```json
 {"model":"example-model","status":"completed","output":"Hello","steps":1,"used":3}

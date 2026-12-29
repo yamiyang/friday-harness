@@ -262,7 +262,7 @@ test('chat keeps context, accepts explicit writes, and handles blank and exit co
   expect(await t.run()).toBe(0)
   expect(t.body(1).messages[1]).toEqual({ role: 'assistant', content: 'first' })
   expect(t.body(2).messages.at(-1).content).toBe('written:1')
-  expect(t.output()).toContain('Friday')
+  expect(t.output()).toContain('FridAI')
   expect(t.output()).toContain('done')
   expect(t.errors()).toMatch(/output tokens/)
   expect(lines).toHaveLength(0)
@@ -296,7 +296,7 @@ test('guide new users to init without sending data to placeholder destinations',
   const t = setup(['run', 'hello'])
   t.io.env = {}
   expect(await t.run()).toBe(2)
-  expect(t.errors()).toContain('friday init')
+  expect(t.errors()).toContain('fridai init')
   const unset = setup(
     ['doctor'],
     JSON.stringify({ provider: { ...provider, baseURL: 'https://gateway.example/v1' }, hands }),
@@ -352,4 +352,12 @@ test('EOF while reviewing a write closes chat after rejecting the action', async
   expect(await t.run()).toBe(0)
   expect(t.io.ask).toHaveBeenCalledTimes(2)
   expect(t.errors()).toContain('denied')
+})
+test('FridAI help lists the primary command and its Friday compatibility alias', async () => {
+  const t = setup(['--help'])
+  expect(await t.run()).toBe(0)
+  expect(t.output()).toContain('FridAI')
+  for (const command of ['init', 'doctor', 'run', 'chat'])
+    expect(t.output()).toContain('fridai ' + command)
+  expect(t.output()).toContain('friday run')
 })

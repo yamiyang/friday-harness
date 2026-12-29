@@ -65,3 +65,11 @@ test('streamed CLI turns preserve approved files inside one chat and isolate the
   expect(requests[4]!.messages).toHaveLength(1)
   expect(JSON.parse(transcript.join('')).output).toBe('1.0.1')
 })
+
+import { readFileSync } from 'node:fs'
+test('both workspace commands share a single executable', () => {
+  const { bin } = JSON.parse(readFileSync('packages/cli/package.json', 'utf8'))
+  expect(Object.keys(bin).sort()).toEqual(['fridai', 'friday'])
+  expect(bin.fridai).toBe(bin.friday)
+  expect(readFileSync('packages/cli/' + bin.fridai, 'utf8')).toMatch(/^#!\/usr\/bin\/env node/)
+})

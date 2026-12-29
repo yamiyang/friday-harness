@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+
+const file = resolve(process.argv[2])
+const home = mkdtempSync(join(tmpdir(), 'fridai-verify-'))
+const prefix = join(home, 'install')
+function run(command, args, status = 0) {
+  const result = spawnSync(command, args, {
+    cwd: home,
+    env: { HOME: home, PATH: process.env.PATH, npm_config_cache: join(home, 'cache') },
+    encoding: 'utf8',
+    timeout: 20000,
+  })
+  assert.equal(result.status, status, result.error?.message ?? result.stderr)
+  return result.stdout
+}
+try {
+  const manifest = JSON.parse(run('tar', ['-xOf', file, 'package/package.json']))
+  assert.equal(manifest.name, 'fridai')
+  assert.equal(manifest.bin.fridai, manifest.bin.friday)
+  assert.equal(manifest.dependencies, undefined)
+  assert.equal(manifest.private, undefined)
+  assert.deepEqual(run('tar', ['-tzf', file]).trim().split('\n').sort(), [
+    'package/README.md',
+    'package/bin/friday.mjs',
+    'package/package.json',
+  ])
+  run('npm', [
+    'install',
+    '--global',
+    '--prefix',
+    prefix,
+    '--offline',
+    '--ignore-scripts',
+    '--no-audit',
+    '--no-fund',
+    file,
+  ])
+  const primary = join(prefix, 'bin', 'fridai')
+  const alias = join(prefix, 'bin', 'friday')
+  const help = run(primary, ['--help'])
+  assert.match(help, /fridai chat/)
+  assert.equal(run(alias, ['--help']), help)
+  run(primary, ['init'])
+  const config = join(home, '.friday', 'config.json')
+  const original = readFileSync(config, 'utf8')
+  run(alias, ['init'], 2)
+  assert.equal(readFileSync(config, 'utf8'), original)
+  const diagnostic = run(alias, ['doctor', '--json'], 2)
+  assert.equal(JSON.parse(diagnostic).output, 'INVALID_CONFIG')
+  assert.equal(run(primary, ['doctor', '--json'], 2), diagnostic)
+  console.log('Verified offline npm installation, both commands and shared configuration.')
+} finally {
+  rmSync(home, { recursive: true, force: true })
+}

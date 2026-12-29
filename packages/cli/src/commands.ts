@@ -14,13 +14,14 @@ export interface ConsoleIO {
   transport?: FridayOptions['transport']
 }
 
-const help = `Friday Agent  ·  Mock Hands
+const help = `FridAI  ·  Mock Hands
 
-  friday init                         Create a local profile without a key
-  friday doctor [--json]              Send one live model probe
-  friday run "prompt" [--json]        Run a single task
-  friday chat                         Start an interactive session
+  fridai init                         Create a local profile without a key
+  fridai doctor [--json]              Send one live model probe
+  fridai run "prompt" [--json]        Run a single task
+  fridai chat                         Start an interactive session
 
+The friday alias supports every command, including friday run and friday chat.
 Use --model ID to override the model or --verbose for diagnostics.
 Model calls can incur charges. Only an interactive reviewer can approve writes.
 `
@@ -110,7 +111,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
     const chat = command === 'chat',
       probe = command === 'doctor'
     if (chat && !io.interactive) {
-      io.error('TTY required for chat. Use friday run instead.\n')
+      io.error('TTY required for chat. Use fridai run instead.\n')
       return 2
     }
     diagnostic = 'CONFIG_IO'
@@ -133,7 +134,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
     }
     const provider = raw === undefined ? template(io.env).provider : profile(raw)
     if (raw === undefined && (!io.env.FRIDAY_BASE_URL || !(args.model ?? io.env.FRIDAY_MODEL)))
-      return fail('INVALID_CONFIG', 'Run friday init or set FRIDAY_BASE_URL and FRIDAY_MODEL.')
+      return fail('INVALID_CONFIG', 'Run fridai init or set FRIDAY_BASE_URL and FRIDAY_MODEL.')
     const model = args.model ?? provider.model
     if (new URL(provider.baseURL).hostname === 'gateway.example' || model === 'your-model-id')
       return fail(
@@ -176,7 +177,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
       }
       return /^(y|yes)$/i.test(reply.trim())
     }
-    if (chat) io.write('Friday Agent  ·  ' + clean(model) + '  ·  Mock Hands  ·  /exit to quit\n')
+    if (chat) io.write('FridAI  ·  ' + clean(model) + '  ·  Mock Hands  ·  /exit to quit\n')
     do {
       let input = probe ? 'Reply with OK.' : args.prompt!
       if (chat) {
@@ -190,7 +191,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
       const ok = status === 'completed'
       if (json) io.write(JSON.stringify({ model, status, output, steps, used }) + '\n')
       else {
-        if (!ok) io.error('Friday failed · ' + output + '\n')
+        if (!ok) io.error('FridAI failed · ' + output + '\n')
         else io.write(probe ? 'Connected · ' + clean(model) + '\n' : '\n')
         if (chat || verbose) {
           const elapsed = Math.round(io.now() - start)

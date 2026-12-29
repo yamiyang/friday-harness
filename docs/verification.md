@@ -11,6 +11,7 @@
 | `pnpm unit` | Run only unit tests and compare the V8 counters to an independent source inventory |
 | `pnpm checks` | Run acceptance, isolation, replay, architecture, and seeded property checks without collecting coverage |
 | `pnpm mutate` | Run a clean baseline and one isolated Vitest process per kernel mutation |
+| `pnpm pack:cli` | Bundle the `fridai` archive and verify both installed commands offline in a temporary home |
 | `pnpm demo` | Run the compiled offline SDK through an approval and worker handoff |
 
 Use the pinned toolchain from the [quick start](../README.md#quick-start). The CI workflow installs dependencies first, then starts verification inside a separate Linux network namespace with a clean environment.
@@ -57,6 +58,7 @@ The independent checks include a streamed virtual write with exact approval and 
 | Hidden display controls and incomplete profiles reached unsafe paths | Escape action details, reject placeholders and keep JSON errors structured | 200 |
 | An empty base run ID became a valid derived ID | Validate first and check separate approvals for sequential writes | 202 |
 | A review EOF reopened the prompt and traces lacked timing | End the session safely, show escaped read paths and report elapsed time | 205 |
+| The CLI exposed only `friday` and the original tarball identified a private workspace | Bundle `fridai`, preserve the `friday` alias and verify shared configuration | 206 |
 
 A separate pseudo-terminal exercise used a temporary home and a local synthetic HTTP gateway. It checked the compiled binary, private profile creation, a probe, JSON mode, streaming chat, write confirmation, read-back, denial and exit. No vendor credentials were used.
 
