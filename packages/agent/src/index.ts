@@ -23,6 +23,8 @@ export interface FridayOptions extends CompatibleOptions {
   prompt?: PromptOptions
   body?: Body
   tools?: Tool[]
+  /** Receives a detached action and its committed result before the next model request. */
+  onToolResult?: (action: Action, result: string) => void
   onBodyEvent?: (event: Extract<BodyEvent, { type: 'progress' }>) => void
   scope?: Scope
   grants?: string[]
@@ -34,7 +36,7 @@ export interface FridayOptions extends CompatibleOptions {
 }
 
 function configure(options: FridayOptions) {
-  const { onEvent, onBodyEvent } = options
+  const { onEvent, onBodyEvent, onToolResult } = options
   const provider = openAICompatible(options)
   const { tenant, workspace, principal, session, run } = options.scope ?? {
     tenant: 'local',
@@ -95,6 +97,18 @@ function configure(options: FridayOptions) {
   function start(run: string) {
     const scope = { ...base, run }
     const log = journal(new MemoryStore(), scope)
+    if (onToolResult) {
+      // The journal delivers detached events after commit, including receipt recovery.
+      log.subscribe(async ({ fact: { changes } }) => {
+        const entry = changes.history?.at(-1)
+        if (!entry || changes.status === 'cancelled' || !grants.has(entry.action.name)) return
+        try {
+          await onToolResult(entry.action, entry.result)
+        } catch {
+          // A display failure cannot invalidate an already committed operation.
+        }
+      })
+    }
     let started = false
     const discovery = new AbortController()
     const runtime = asyncCoordinator(log, {

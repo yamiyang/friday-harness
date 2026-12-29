@@ -39,7 +39,7 @@ const flags: Record<string, string> = {
   model: '--model ID      Override the configured model.',
   trust: '--trust         Skip all confirmations for this invocation, including shell commands.',
   json: '--json          Print one JSON value. Deny sensitive actions unless trusted.',
-  verbose: '--verbose       Send diagnostics to stderr.',
+  verbose: '--verbose       Send diagnostics to stderr. Show longer tool previews on a TTY.',
 }
 function usage(key: string) {
   const route = routes[key]

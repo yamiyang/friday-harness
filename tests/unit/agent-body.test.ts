@@ -289,3 +289,147 @@ test('a tool-free probe never opens a local root', async () => {
   expect(app.body.id).toBe('none')
   expect((await app.run('hello')).status).toBe('completed')
 })
+
+test('tool results arrive after commit and before the next model request, including repeated calls', async () => {
+  const { body, requests } = fixture()
+  const read = call('fs_read', { path: 'a' })
+  const transport = http(read, read)
+  const sequence: string[] = []
+  const app = createFriday({
+    ...opts,
+    body,
+    grants: ['fs.read'],
+    transport,
+    onModelStart: () => sequence.push('model'),
+    onToolResult(action, result) {
+      sequence.push([app.replay().history.length, action.name, action.args.path, result].join(':'))
+      action.args.path = 'listener edit'
+    },
+  })
+  const state = await app.run('read twice')
+  expect(sequence).toEqual([
+    'model',
+    '1:fs.read:a:worker response',
+    'model',
+    '2:fs.read:a:worker response',
+    'model',
+  ])
+  expect(state.status).toBe('completed')
+  expect(requests.map((r) => r.action.args.path)).toEqual(['a', 'a'])
+  expect(app.replay().history.map((h) => h.action.args.path)).toEqual(['a', 'a'])
+  expect(JSON.stringify(transport.mock.calls)).not.toContain('listener edit')
+  expect(sequence).toHaveLength(5)
+})
+
+test('tool results survive budget exhaustion, retaining empty output', async () => {
+  const { body } = fixture()
+  body.execute = async function* ({ executionId }) {
+    yield { executionId, type: 'completed', result: '' }
+  }
+  const onToolResult = vi.fn()
+  const app = createFriday({
+    ...opts,
+    body,
+    grants: ['fs.read'],
+    limits: { steps: 1 },
+    transport: http(call('fs_read', { path: 'a' })),
+    onToolResult,
+  })
+  expect((await app.run('read')).output).toBe('budget_exhausted')
+  expect(onToolResult).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ name: 'fs.read' }),
+    '',
+  )
+})
+
+test('unverified writes emit no result and a matching receipt emits once before resumption', async () => {
+  const { body } = fixture()
+  body.execute = async function* ({ executionId }) {
+    yield { executionId, type: 'failed', retryable: false }
+  }
+  const sequence: string[] = []
+  const session = createFridaySession({
+    ...opts,
+    body,
+    grants: ['fs.write'],
+    transport: http(write),
+    onModelStart: () => sequence.push('model'),
+    onToolResult: (action, result) => sequence.push(action.name + ' ' + result),
+  })
+  expect((await session.send('save', async () => true)).status).toBe('needs_reconciliation')
+  body.inspect = async () => ({ status: 'completed', executionId: 'foreign', result: 'unverified' })
+  await expect(session.reconcileBody()).rejects.toThrow('UNVERIFIED_BODY_RESULT')
+  expect(sequence).toEqual(['model'])
+  body.inspect = async (executionId) => ({ status: 'completed', executionId, result: 'saved' })
+  expect((await session.reconcileBody()).status).toBe('completed')
+  await expect(session.reconcileBody()).rejects.toThrow('INVALID_STATE')
+  expect(sequence).toEqual(['model', 'fs.write saved', 'model'])
+})
+
+test('declined tool requests have no result to display', async () => {
+  const { body } = fixture()
+  const onToolResult = vi.fn()
+  const session = createFridaySession({
+    ...opts,
+    body,
+    grants: ['fs.write'],
+    transport: http(write),
+    onToolResult,
+  })
+  expect((await session.send('save')).output).toBe('denied')
+  expect(onToolResult).not.toHaveBeenCalled()
+})
+
+test('a revoked result stays out of the live display even when a receipt is recorded', async () => {
+  const { body } = fixture()
+  const onToolResult = vi.fn()
+  const app = createFriday({
+    ...opts,
+    body,
+    grants: ['fs.read'],
+    transport: http(call('fs_read', { path: 'a' })),
+    onToolResult,
+    onBodyEvent: () => app.revoke('fs.read'),
+  })
+  expect((await app.run('read')).history).toHaveLength(1)
+  expect(onToolResult).not.toHaveBeenCalled()
+})
+
+test('an aborted write cannot publish a late result even when reconciled', async () => {
+  const { body } = fixture()
+  const onToolResult = vi.fn()
+  const app = createFriday({
+    ...opts,
+    body,
+    grants: ['fs.write'],
+    transport: http(write),
+    onToolResult,
+    onBodyEvent: () => app.cancel(),
+  })
+  const pending = await app.run('save')
+  expect((await app.approve('tool-1', pending.approval!)).status).toBe('needs_reconciliation')
+  body.inspect = async (executionId) => ({ executionId, status: 'completed', result: 'late' })
+  expect((await app.reconcileBody()).status).toBe('cancelled')
+  expect(onToolResult).not.toHaveBeenCalled()
+})
+
+test.each(['throw', 'reject'])(
+  'a tool result observer cannot fail a run or repeat a write on %s',
+  async (kind) => {
+    const { body, requests } = fixture()
+    const onToolResult = vi.fn(() => {
+      if (kind === 'throw') throw Error('listener failure')
+      return Promise.reject(Error('listener failure'))
+    })
+    const session = createFridaySession({
+      ...opts,
+      body,
+      grants: ['fs.write'],
+      transport: http(write),
+      onToolResult,
+    })
+    expect((await session.send('save', async () => true)).output).toBe('OK')
+    expect(onToolResult).toHaveBeenCalledOnce()
+    expect(requests).toHaveLength(1)
+  },
+)

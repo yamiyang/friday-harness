@@ -394,3 +394,140 @@ test('reject a late response even when the injected transport ignored the abort'
   for await (const ev of port.generate(input, { signal: c.signal })) events.push(ev)
   expect(events).toEqual([{ type: 'error', code: 'cancelled', retryable: false }])
 })
+
+test('display deltas stream as soon as they arrive and never enter the answer or usage', async () => {
+  const frames = [
+    chunk({ reasoning_content: 'Reading…', reasoning: 'duplicate' }),
+    chunk({ reasoning: '\n\t' }),
+    chunk({ reasoning_content: 'Ready', content: 'answer' }, 'stop'),
+    line({ choices: [], usage: json.usage }) + end,
+  ]
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        const frame = frames.shift()
+        if (frame) controller.enqueue(new TextEncoder().encode(frame))
+        else controller.close()
+      },
+    },
+    { highWaterMark: 0 },
+  )
+  const port = openAICompatible({
+    ...config,
+    stream: true,
+    transport: async () => new Response(body, { headers: { 'content-type': 'text/event-stream' } }),
+  })
+  const events = port.generate(input, { signal })[Symbol.asyncIterator]()
+  expect((await events.next()).value).toEqual({ type: 'reasoning.delta', text: 'Reading…' })
+  expect(frames).toHaveLength(3)
+  expect((await events.next()).value).toEqual({ type: 'reasoning.delta', text: '\n\t' })
+  expect((await events.next()).value).toEqual({ type: 'reasoning.delta', text: 'Ready' })
+  expect((await events.next()).value).toEqual({ type: 'text.delta', text: 'answer' })
+  expect((await events.next()).value).toEqual({ type: 'usage', input: 5, output: 2 })
+  expect((await events.next()).value).toEqual({
+    type: 'completed',
+    reply: { kind: 'text', text: 'answer' },
+    usage: 2,
+  })
+  expect((await events.next()).done).toBe(true)
+})
+
+test.each([
+  { reasoning_content: null, reasoning: '' },
+  { reasoning_content: [], reasoning: { text: 'unrecognized' } },
+  { reasoning_content: 42, reasoning: false },
+  { reasoning_details: [{ text: 'metadata' }] },
+])('ignore empty and non-text reasoning fields %#', async (fields) => {
+  expect(
+    await collect({
+      ...config,
+      transport: transport({
+        choices: [{ message: { ...fields, content: 'ok' }, finish_reason: 'stop' }],
+      }),
+    }),
+  ).toEqual([
+    { type: 'text.delta', text: 'ok' },
+    { type: 'completed', reply: { kind: 'text', text: 'ok' }, usage: 32 },
+  ])
+})
+
+test.each([
+  { reasoning_content: 'Checking' },
+  { reasoning: 'Checking' },
+  { reasoning_content: '', reasoning: 'Checking' },
+  { reasoning_content: {}, reasoning: 'Checking' },
+])(
+  'JSON display events preserve tool arguments, call identity and token fallback %#',
+  async (fields) => {
+    const events = await collect(
+      {
+        ...config,
+        transport: transport({
+          choices: [
+            {
+              message: { ...fields, content: null, tool_calls: [call] },
+              finish_reason: 'tool_calls',
+            },
+          ],
+        }),
+      },
+      withTools,
+    )
+    expect(events).toEqual([
+      { type: 'reasoning.delta', text: 'Checking' },
+      { type: 'tool.delta', fragment: call.function.arguments },
+      { type: 'completed', reply: { kind: 'tool', action }, usage: 32 },
+    ])
+  },
+)
+
+test('a display delta alone cannot complete a response', async () => {
+  const events = await collect({
+    ...config,
+    stream: true,
+    transport: async () => sse(chunk({ reasoning_content: 'Waiting' }, 'stop') + end),
+  })
+  expect(events).toEqual([
+    { type: 'reasoning.delta', text: 'Waiting' },
+    { type: 'error', code: 'invalid_response', retryable: false },
+  ])
+})
+
+test('aborting after a display delta suppresses text from the same response', async () => {
+  const c = new AbortController()
+  const port = openAICompatible({
+    ...config,
+    transport: transport({
+      choices: [{ message: { reasoning: 'Working', content: 'late' }, finish_reason: 'stop' }],
+    }),
+  })
+  const events: ModelEvent[] = []
+  for await (const event of port.generate(input, { signal: c.signal })) {
+    events.push(event)
+    c.abort()
+  }
+  expect(events).toEqual([
+    { type: 'reasoning.delta', text: 'Working' },
+    { type: 'error', code: 'cancelled', retryable: false },
+  ])
+})
+
+test('streamed provider display text is independent of fragmented tool arguments', async () => {
+  const payload =
+    chunk({
+      reasoning_content: 'Reading VERSION',
+      tool_calls: [{ ...call, function: { name: 'fs_read', arguments: '{"path":' } }],
+    }) +
+    chunk({ tool_calls: [{ function: { arguments: '"VERSION"}' } }] }, 'tool_calls') +
+    end
+  const events = await collect(
+    { ...config, stream: true, transport: async () => sse(payload) },
+    withTools,
+  )
+  expect(events).toEqual([
+    { type: 'reasoning.delta', text: 'Reading VERSION' },
+    { type: 'tool.delta', fragment: '{"path":' },
+    { type: 'tool.delta', fragment: '"VERSION"}' },
+    { type: 'completed', reply: { kind: 'tool', action }, usage: 32 },
+  ])
+})

@@ -398,7 +398,7 @@ test.each([
   expect(t.wire).not.toHaveBeenCalled()
 })
 
-function remote(t: ReturnType<typeof setup>) {
+function remote(t: ReturnType<typeof setup>, result = 'exit=0') {
   const id = 'docker@1:' + crypto.randomUUID()
   t.io.env.FRIDAY_BODY_SCOPE = JSON.stringify({
     tenant: 'acme',
@@ -416,7 +416,7 @@ function remote(t: ReturnType<typeof setup>) {
     return Response.json(
       msg.method === 'connect'
         ? { id, tools: ['fs.read', 'fs.write', 'sandbox.exec'] }
-        : { executionId: msg.data.executionId, status: 'completed', result: 'exit=0' },
+        : { executionId: msg.data.executionId, status: 'completed', result },
     )
   }
   return calls
@@ -505,6 +505,8 @@ test('chat never redispatches an uncertain write and recovers through /reconcile
   expect(await t.run()).toBe(0)
   expect(t.errors()).toContain('/reconcile')
   expect(inspections).toBe(2)
+  expect(t.errors().match(/↳ Result/g)).toHaveLength(1)
+  expect(t.errors()).toContain('written')
   expect(t.output()).toContain('recovered')
   expect(calls.filter((c) => c.method === 'execute')).toHaveLength(1)
   expect(t.wire).toHaveBeenCalledTimes(2)
@@ -997,7 +999,7 @@ test.each([{ NO_COLOR: '1' }, { TERM: 'dumb' }])(
     expect(t.output()).toBe('done\n')
   },
 )
-test('streamed text gets one answer label and keeps provider-only reasoning out of the terminal', async () => {
+test('streamed text gets one answer label and separates provider progress on stderr', async () => {
   const t = setup(['run', 'go'])
   t.io.interactive = true
   const frames = [
@@ -1021,7 +1023,8 @@ test('streamed text gets one answer label and keeps provider-only reasoning out 
   expect(await t.run()).toBe(0)
   expect(t.errors().match(/● Friday/g)).toHaveLength(1)
   expect(t.output()).toBe('hello world\n')
-  expect(t.errors() + t.output()).not.toContain('provider-only')
+  expect(t.errors()).toContain('\x1b[35m  │ provider-only\x1b[0m')
+  expect(t.output()).not.toContain('provider-only')
 })
 test('machine output is unstyled even for automatic terminal execution', async () => {
   const t = setup(
@@ -1061,4 +1064,260 @@ test('help and the system prompt teach single inspections and honest confirmatio
   const t = setup(['run', 'inspect'], settings)
   expect(await t.run()).toBe(0)
   expect(t.body().messages[0].content).toContain('one command at a time')
+})
+
+function sse(...steps: object[]) {
+  const blocks = steps.map((choice) => 'data: ' + JSON.stringify({ choices: [choice] }) + '\n\n')
+  blocks.push('data: [DONE]\n\n')
+  return blocks
+}
+
+test('the TTY receives each reasoning fragment before the next SSE read, then the answer on stdout', async () => {
+  const t = setup(['run', 'go'])
+  t.io.interactive = true
+  t.io.env.NO_COLOR = '1'
+  const seen: string[] = []
+  const blocks = sse(
+    { delta: { reasoning_content: '检查' }, finish_reason: null },
+    { delta: { reasoning_content: '文件。\n' }, finish_reason: null },
+    { delta: { content: 'done' }, finish_reason: 'stop' },
+  )
+  t.io.transport = async () =>
+    new Response(
+      new ReadableStream(
+        {
+          pull(controller) {
+            seen.push(t.errors())
+            controller.enqueue(new TextEncoder().encode(blocks.shift()!))
+          },
+        },
+        { highWaterMark: 0 },
+      ),
+      { headers: { 'Content-Type': 'text/event-stream' } },
+    )
+  expect(await t.run()).toBe(0)
+  expect(seen[1]).toBe('✦ Thinking…\n  │ 检查')
+  expect(seen[2]).toBe('✦ Thinking…\n  │ 检查文件。\n')
+  expect(t.errors()).toBe('✦ Thinking…\n  │ 检查文件。\n● Friday  ')
+  expect(t.output()).toBe('done\n')
+})
+test('one turn separates public progress, tool request, receipt, next model call and answer', async () => {
+  const read = tool('fs_read', { path: 'VERSION' })
+  const t = setup(
+    ['chat'],
+    settings,
+    { ...read, message: { ...read.message, reasoning_content: 'Checking VERSION.' } },
+    { ...text(), message: { reasoning: 'Read complete.', content: 'done' } },
+  )
+  t.io.interactive = true
+  t.io.env.NO_COLOR = '1'
+  vi.mocked(t.io.ask).mockResolvedValueOnce('inspect').mockResolvedValueOnce('/exit')
+  let beforeNextCall = ''
+  const send = t.io.transport!
+  t.io.transport = async (url, init) => {
+    if (t.wire.mock.calls.length === 1) beforeNextCall = t.errors()
+    return send(url, init)
+  }
+  expect(await t.run()).toBe(0)
+  expect(beforeNextCall).toBe(
+    '✦ Thinking…\n  │ Checking VERSION.\n↳ Tool  fs.read("VERSION")\n↳ Result  fs.read\n  │ 1.0.1\n✦ Thinking…\n',
+  )
+  expect(t.errors()).toContain('  │ Read complete.\n● Friday  ')
+  expect(JSON.stringify(t.body(1))).not.toContain('Checking VERSION.')
+  expect(t.output()).not.toContain('Read complete.')
+})
+test('a late protocol error closes the streamed progress line before showing failure', async () => {
+  const t = setup(['run', 'go'])
+  t.io.interactive = true
+  t.io.env.TERM = 'dumb'
+  t.io.transport = async () =>
+    new Response(
+      sse({ delta: { reasoning_content: 'Partial update' }, finish_reason: null }).join(''),
+      { headers: { 'Content-Type': 'text/event-stream' } },
+    )
+  expect(await t.run()).toBe(1)
+  expect(t.errors()).toContain('  │ Partial update\nFridAI failed')
+  expect(t.errors()).not.toContain('Result')
+  expect(t.output()).toBe('')
+})
+test.each([['run', 'go'], ['run', 'go', '--verbose'], ['run', 'go', '--json'], ['doctor']])(
+  'redirects and machine channels never include reasoning or result bodies %#',
+  async (...args) => {
+    const read = tool('fs_read', { path: 'VERSION' })
+    const answer = { ...text(), message: { reasoning_content: 'public update', content: 'done' } }
+    const t = setup(args, settings, ...(args[0] === 'doctor' ? [answer] : [read, answer]))
+    t.io.interactive = args.includes('--json') || args[0] === 'doctor'
+    expect(await t.run()).toBe(0)
+    expect(t.errors() + t.output()).not.toMatch(/public update|1\.0\.1|↳ Result|Thinking…/)
+  },
+)
+
+test.each([
+  ['hello\nworld\nexit=0', '↳ Result  exit=0\n  │ hello\n  │ world\n'],
+  ['\nexit=0', '↳ Result  exit=0\n'],
+  ['no file\nexit=2', '↳ Result  exit=2\n  │ no file\n'],
+  ['first\nexit=0\nlast\nexit=7', '↳ Result  exit=7\n  │ first\n  │ exit=0\n  │ last\n'],
+  ['OK', '↳ Result  sandbox.exec\n  │ OK\n'],
+])('display the actual terminal result and final exit code for %j', async (result, view) => {
+  const t = setup(
+    ['run', '--remote', 'check'],
+    settings,
+    tool('sandbox_exec', { command: 'pwd' }),
+    text('done'),
+  )
+  remote(t, result)
+  t.io.interactive = true
+  t.io.env.NO_COLOR = '1'
+  expect(await t.run()).toBe(0)
+  expect(t.errors()).toContain(view)
+  expect(t.body(1).messages.at(-1).content).toBe(result)
+  expect(t.output()).toBe('done\n')
+})
+test.each([
+  ['fs_write', { path: 'a', content: 'private-text' }, 'written', '↳ Result  written\n'],
+  ['fs_write', { path: 'a', content: 'private-text' }, 'WRITE_FAILED', '↳ Result  WRITE_FAILED\n'],
+  ['fs_read', { path: 'a' }, 'NOT_FOUND', '↳ Result  NOT_FOUND\n'],
+  ['fs_read', { path: 'a' }, '', '↳ Result  fs.read\n  │ (empty)\n'],
+  [
+    'fs_read',
+    { path: 'credentials.json' },
+    'private-text',
+    '↳ Result  fs.read (sensitive content hidden)\n',
+  ],
+  ['fs_read', { path: '.env' }, 'ACCESS_DENIED', '↳ Result  ACCESS_DENIED\n'],
+] as const)(
+  'file result for %s %# omits request bodies and sensitive contents',
+  async (name, args, result, view) => {
+    const t = setup(['run', '--remote', '--trust', 'go'], settings, tool(name, args))
+    remote(t, result)
+    t.io.interactive = true
+    t.io.env.NO_COLOR = '1'
+    expect(await t.run()).toBe(0)
+    expect(t.errors()).toContain(view)
+    expect(t.errors()).not.toContain('private-text')
+    expect(t.body(1).messages.at(-1).content).toBe(result)
+  },
+)
+test('a nonzero command exit is visible even when the model answers successfully', async () => {
+  const t = setup(['run', '--remote', 'go'], settings, tool('sandbox_exec', { command: 'ls' }))
+  remote(t, 'error\nexit=1')
+  t.io.interactive = true
+  expect(await t.run()).toBe(0)
+  expect(t.errors()).toContain('\x1b[31m↳ Result\x1b[0m  exit=1')
+})
+test('a denied action never displays a result', async () => {
+  const t = setup(['run', 'go'], settings, tool())
+  t.io.interactive = true
+  vi.mocked(t.io.ask).mockResolvedValueOnce('no')
+  expect(await t.run()).toBe(1)
+  expect(t.errors()).not.toContain('↳ Result')
+})
+test.each([false, true])(
+  'keep shell status and raw observations intact when clipping output, verbose=%s',
+  async (verbose) => {
+    const t = setup(
+      ['run', '--remote', 'check', ...(verbose ? ['--verbose'] : [])],
+      settings,
+      tool('sandbox_exec', { command: 'ls' }),
+    )
+    const result = Array.from({ length: 45 }, (_, i) => 'line-' + (i + 1)).join('\n') + '\nexit=3'
+    remote(t, result)
+    t.io.interactive = true
+    expect(await t.run()).toBe(0)
+    expect(t.errors()).toContain('exit=3')
+    expect(t.errors()).toContain('line-' + (verbose ? 40 : 8) + '\n')
+    expect(t.errors()).not.toContain('line-' + (verbose ? 41 : 9) + '\n')
+    expect(t.errors()).toContain('… truncated')
+    expect(t.body(1).messages.at(-1).content).toBe(result)
+  },
+)
+test('clip very long single lines at a Unicode character boundary', async () => {
+  const t = setup(['run', '--remote', 'check'], settings, tool('fs_read', { path: 'log' }))
+  const result = 'a'.repeat(1199) + '🚀tail'
+  remote(t, result)
+  t.io.interactive = true
+  expect(await t.run()).toBe(0)
+  expect(t.errors()).toContain('🚀')
+  expect(t.errors()).toContain('… truncated')
+  expect(t.errors()).not.toContain('tail')
+  expect(t.body(1).messages.at(-1).content).toBe(result)
+})
+
+test('terminal previews remove injected controls and known credentials without changing the receipt', async () => {
+  const t = setup(['run', '--remote', 'go'], settings, tool('sandbox_exec', { command: 'pwd' }))
+  const result = '\x1b[2Jview\u202e\r\ncustom-token test-token ' + 'z'.repeat(40) + '\nexit=0'
+  remote(t, result)
+  t.io.interactive = true
+  t.io.env.NO_COLOR = '1'
+  expect(await t.run()).toBe(0)
+  expect(t.errors()).toContain('  │ view\n  │ [redacted] [redacted] [redacted]')
+  expect(t.errors()).not.toMatch(/\x1b|\u202e|\r|custom-token|test-token|zzzz/)
+  expect(t.body(1).messages.at(-1).content).toBe(result)
+})
+test('streamed progress masks a configured key across frames, indents continuation lines and preserves a pending suffix', async () => {
+  const t = setup(['run', 'go'], settings)
+  t.io.interactive = true
+  t.io.env.NO_COLOR = '1'
+  const updates = ['\x1b[31mStart\ncu', 'stom-to', 'ken\n', '\u202eNext']
+  t.io.transport = async () =>
+    new Response(
+      sse(
+        ...updates.map((reasoning_content) => ({
+          delta: { reasoning_content },
+          finish_reason: null,
+        })),
+        { delta: { content: 'done' }, finish_reason: 'stop' },
+      ).join(''),
+      { headers: { 'Content-Type': 'text/event-stream' } },
+    )
+  expect(await t.run()).toBe(0)
+  expect(t.errors()).toContain('  │ Start\n  │ [redacted]\n  │ Next\n● Friday')
+  expect(t.errors()).not.toMatch(/custom-token|\x1b|\u202e/)
+})
+
+test('interleaved model events keep reasoning and response text on separate lines', async () => {
+  const t = setup(['run', 'go'])
+  t.io.interactive = true
+  t.io.env.NO_COLOR = '1'
+  const frames = sse(
+    { delta: { content: 'start' }, finish_reason: null },
+    { delta: { reasoning_content: 'Checking.' }, finish_reason: null },
+    { delta: { content: ' end' }, finish_reason: 'stop' },
+  )
+  t.io.transport = async () =>
+    new Response(frames.join(''), { headers: { 'Content-Type': 'text/event-stream' } })
+  expect(await t.run()).toBe(0)
+  expect(t.errors()).toBe('✦ Thinking…\n● Friday  \n✦ Thinking…\n  │ Checking.\n● Friday  ')
+  expect(t.output()).toBe('start end\n')
+})
+
+test('tool previews mask credential assignments, authorization headers and private key blocks', async () => {
+  const t = setup(
+    ['run', '--remote', 'go', '--verbose'],
+    settings,
+    tool('sandbox_exec', { command: 'ls' }),
+  )
+  const result = [
+    'ok',
+    'APP_PASSWORD=a-secret',
+    'Authorization: Bearer sample-only',
+    '{"apiKey":"dont-print"}',
+    '-----BEGIN PRIVATE KEY-----',
+    'material',
+    '-----END PRIVATE KEY-----',
+    'final',
+    'exit=0',
+  ].join('\n')
+  remote(t, result)
+  t.io.interactive = true
+  expect(await t.run()).toBe(0)
+  expect(t.errors()).toContain('  │ ok')
+  expect(t.errors()).toContain('  │ final')
+  expect(t.errors()).not.toMatch(/a-secret|sample-only|dont-print|material/)
+  expect(t.body(1).messages.at(-1).content).toBe(result)
+})
+test('CLI help explains the longer result preview', async () => {
+  const t = setup(['chat', '--help'])
+  expect(await t.run()).toBe(0)
+  expect(t.output()).toMatch(/--verbose.*longer tool previews/i)
 })

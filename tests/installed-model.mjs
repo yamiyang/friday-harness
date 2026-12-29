@@ -14,6 +14,7 @@ globalThis.fetch = async (url, init) => {
     'sandbox_exec',
   ])
   assert.match(messages[0].content, /LocalBody/)
+  assert.doesNotMatch(JSON.stringify(messages), /Model progress fixture/)
   const last = messages.at(-1)
   const [name, args] = {
     read: ['fs_read', { path: 'note.txt' }],
@@ -31,11 +32,12 @@ globalThis.fetch = async (url, init) => {
       last.role === 'tool'
         ? {
             finish_reason: 'stop',
-            message: { content: last.content },
+            message: { reasoning: 'Model progress fixture', content: last.content },
           }
         : {
             finish_reason: 'tool_calls',
             message: {
+              reasoning_content: 'Model progress fixture',
               tool_calls: [
                 {
                   type: 'function',

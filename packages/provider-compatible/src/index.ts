@@ -43,7 +43,12 @@ type FunctionCall = {
   type?: string
   function: { name?: string; arguments?: string }
 }
-type Message = { content?: string | null; tool_calls?: FunctionCall[] }
+type Message = {
+  content?: string | null
+  reasoning_content?: unknown
+  reasoning?: unknown
+  tool_calls?: FunctionCall[]
+}
 const alias = (name: string) => name.replaceAll('.', '_')
 function catalog(input: ChatInput) {
   const names = new Map<string, string>()
@@ -206,6 +211,15 @@ export function openAICompatible(options: CompatibleOptions): ModelProvider {
           throw Error()
         const message = choice.delta ?? choice.message!
         if (message.tool_calls != null && !Array.isArray(message.tool_calls)) throw Error()
+        // These optional provider fields are display-only. Never assemble them into a reply.
+        const reasoning =
+          typeof message.reasoning_content === 'string' && message.reasoning_content
+            ? message.reasoning_content
+            : message.reasoning
+        if (typeof reasoning === 'string' && reasoning) {
+          yield { type: 'reasoning.delta', text: reasoning }
+          deadline.throwIfAborted()
+        }
         if (message.tool_calls?.length) {
           if (message.tool_calls.length !== 1) throw Error()
           const call = message.tool_calls[0]!

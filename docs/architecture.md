@@ -43,7 +43,7 @@ The control plane owns resource versions, identity, and worker assignment. The r
 | `@friday/body` | Local project files, host terminal commands, SSH channel, HTTP worker, receipt ledger and Docker driver | protocol, Node built-ins |
 | `@friday/cli` | Configuration, worker lifetime, terminal I/O, prompts and output formatting | agent, body, protocol |
 
-The CLI delegates conversation state to the [session SDK](cli.md#session-api). The SDK reuses the selected workspace within a session and creates a fresh run per turn. The [review decision](decisions/008-review.md) defines how the CLI evaluates file and terminal requests.
+The CLI delegates conversation state to the [session SDK](cli.md#session-api). The SDK reuses the selected workspace within a session and creates a fresh run per turn. The [review decision](decisions/008-review.md) defines how the CLI evaluates file and terminal requests. Provider progress is transient. The SDK emits [tool results](compatible.md#approvals-and-events) from committed journal observations. A display observer cannot authorize an action or cause an extra dispatch by failing.
 
 The [async SDK](compatible.md) and synchronous TestKit share dispatch, approval, replay and budget logic. Only the compatible provider may issue model HTTP requests. It converts one wire response into model events. The runtime settles a decision once and ignores late responses after cancellation. The [decision record](decisions/002-compatible-provider.md) describes the optional provider call ID.
 

@@ -1,13 +1,95 @@
 import { inspection } from '@friday/body'
-import type { ModelEvent } from '@friday/protocol'
+import { stripVTControlCharacters } from 'node:util'
+import { needsReview } from './permissions.js'
+import type { Action, ModelEvent } from '@friday/protocol'
 import type { ConsoleIO } from './commands.js'
 
-export function display(io: ConsoleIO, quiet: boolean, verbose: boolean) {
+const indent = '  │ '
+function terminalText(value: string) {
+  return clean(stripVTControlCharacters(value)).replace(/[\u2028\u2029]/g, '\n')
+}
+
+function preview(value: string, verbose: boolean) {
+  // These filters reduce accidental disclosure. A terminal preview is still local data.
+  const safe = value
+    .replace(
+      /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g,
+      '[redacted]',
+    )
+    .replace(
+      /^.*(?:authorization|api[_-]?key|password|secret|token|cookie)["']?[ \t]*[:=].*$/gim,
+      '[redacted]',
+    )
+  const chars = [...safe.trimEnd()]
+  const maxChars = verbose ? 4096 : 1200
+  const maxLines = verbose ? 40 : 8
+  const lines = chars.slice(0, maxChars).join('').split('\n')
+  const clipped = chars.length > maxChars || lines.length > maxLines
+  return (
+    lines
+      .slice(0, maxLines)
+      .map((line) => indent + line + '\n')
+      .join('') + (clipped ? indent + '… truncated\n' : '')
+  )
+}
+
+function observation(action: Action, result: string) {
+  if (action.name === 'sandbox.exec') {
+    const match = /(?:^|\n)(exit=(\d+))$/.exec(result)
+    if (match)
+      return { title: match[1]!, body: result.slice(0, match.index), failed: match[2] !== '0' }
+  } else {
+    if (/^(NOT_FOUND|ACCESS_DENIED|INVALID_PATH|WRITE_FAILED)$/.test(result))
+      return { title: result, body: '', failed: true }
+    if (action.name === 'fs.read' && needsReview(action))
+      return { title: 'fs.read (sensitive content hidden)', body: '', failed: false }
+    if (action.name === 'fs.write' && /^written(:\d+)?$/.test(result))
+      return { title: result, body: '', failed: false }
+  }
+  return { title: action.name, body: result || '(empty)', failed: false }
+}
+
+export function display(io: ConsoleIO, quiet: boolean, verbose: boolean, apiKey: string) {
   const interactive = io.interactive && !quiet
   const color = interactive && !io.env.NO_COLOR && io.env.TERM !== 'dumb'
   const paint = (code: number, label: string) =>
     color ? '\x1b[' + code + 'm' + label + '\x1b[0m' : label
+  const keys = [apiKey, io.env.FRIDAY_API_KEY, io.env.FRIDAY_BODY_TOKEN].filter(
+    (key): key is string => Boolean(key),
+  )
+  function redact(value: string) {
+    for (const key of keys) value = value.replaceAll(key, '[redacted]')
+    return value
+  }
   let answering = false
+  let progressOpen = false
+  let pending = ''
+  function progress(value: string) {
+    if (!value) return
+    const prefix = progressOpen ? '' : indent
+    io.error(paint(35, prefix + value.replace(/\n(?!$)/g, '\n' + indent)))
+    progressOpen = !value.endsWith('\n')
+  }
+  function fragment(value: string) {
+    const chunk = redact(pending + terminalText(value))
+    pending = ''
+    // Keep only the suffix that might become a credential in the next frame.
+    for (const key of keys) {
+      for (let n = Math.min(key.length - 1, chunk.length); n > pending.length; n--) {
+        if (chunk.endsWith(key.slice(0, n))) {
+          pending = chunk.slice(-n)
+          break
+        }
+      }
+    }
+    progress(chunk.slice(0, chunk.length - pending.length))
+  }
+  function endProgress() {
+    progress(pending)
+    pending = ''
+    if (progressOpen) io.error('\n')
+    progressOpen = false
+  }
   return {
     onModelStart() {
       answering = false
@@ -15,7 +97,17 @@ export function display(io: ConsoleIO, quiet: boolean, verbose: boolean) {
     },
     onEvent(event: ModelEvent) {
       if (quiet) return
+      if (event.type === 'reasoning.delta' && interactive) {
+        if (answering) {
+          io.error('\n' + paint(35, '✦ Thinking…') + '\n')
+          answering = false
+        }
+        fragment(event.text)
+        return
+      }
+      if (event.type === 'completed' || event.type === 'error') endProgress()
       if (event.type === 'text.delta' && event.text) {
+        endProgress()
         if (interactive && !answering) io.error(paint(32, '● Friday') + '  ')
         answering = true
         io.write(clean(event.text))
@@ -31,6 +123,17 @@ export function display(io: ConsoleIO, quiet: boolean, verbose: boolean) {
         const prefix = interactive && answering ? '\n' : ''
         io.error(prefix + paint(36, '↳ Tool') + '  ' + name + detail + '\n')
       }
+    },
+    onToolResult(action: Action, result: string) {
+      if (!interactive) return
+      const { title, body, failed } = observation(action, terminalText(result))
+      io.error(
+        paint(failed ? 31 : 36, '↳ Result') +
+          '  ' +
+          title +
+          '\n' +
+          (body ? preview(redact(body), verbose) : ''),
+      )
     },
     approval: (prompt: string) => paint(33, prompt),
     failure: (reason: string) => paint(31, 'FridAI failed · ' + reason) + '\n',

@@ -59,9 +59,19 @@ test('streamed CLI sessions persist local files but isolate conversation history
             ],
           }
       const choices = [{ delta, finish_reason: done ? 'stop' : 'tool_calls' }]
-      return new Response('data: ' + JSON.stringify({ choices }) + '\n\ndata: [DONE]\n\n', {
-        headers: { 'Content-Type': 'text/event-stream' },
-      })
+      const progress = {
+        choices: [{ delta: { reasoning_content: 'Checking project.' }, finish_reason: null }],
+      }
+      return new Response(
+        'data: ' +
+          JSON.stringify(progress) +
+          '\n\ndata: ' +
+          JSON.stringify({ choices }) +
+          '\n\ndata: [DONE]\n\n',
+        {
+          headers: { 'Content-Type': 'text/event-stream' },
+        },
+      )
     },
   }
   expect(await runCLI(['chat'], io)).toBe(0)
@@ -72,6 +82,12 @@ test('streamed CLI sessions persist local files but isolate conversation history
     { role: 'assistant', content: 'written' },
     { role: 'user', content: 'read' },
   ])
+  const display = transcript.join('')
+  expect(display.match(/Checking project[.]/g)).toHaveLength(4)
+  expect(display.match(/↳ Result/g)).toHaveLength(2)
+  expect(display).toMatch(/↳ Tool.*fs.write[\s\S]*↳ Result.*written[\s\S]*✦ Thinking/)
+  expect(display).toMatch(/↳ Tool.*fs.read[\s\S]*↳ Result.*fs.read\n  │ 2.0.0\n/)
+  expect(JSON.stringify(requests)).not.toContain('Checking project.')
   expect(transcript.join('')).not.toContain('Approve')
   expect(transcript.join('')).toContain('2.0.0')
   expect(transcript.join('')).not.toContain('fixture-key')

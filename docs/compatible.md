@@ -70,13 +70,17 @@ const next = authorizedReviewerApproved
 
 Wait for the active call to return before approving, denying or resuming. A concurrent command fails with `BUSY`. A grant can be withdrawn with `agent.revoke('fs.write')`. Use `agent.cancel()` to abort an in-flight request and discard its late result. Pausing stops dispatch at a step boundary.
 
-- `onEvent` observes tentative text, tool argument fragments, usage, and provider results. Never execute fragments. A malformed or incomplete response can still fail.
+- `onModelStart` signals each new model request.
+- `onEvent` observes tentative text, optional `reasoning.delta` events, tool argument fragments, usage, and provider results. Never execute fragments. A malformed or incomplete response can still fail.
+- `onToolResult(action, result)` receives a detached action and the raw committed string before the next model step. This includes verified recovery. Denied, cancelled, revoked and unverified operations do not produce display results. Observer failures cannot roll back a tool. Treat the payload as sensitive and untrusted.
 - `agent.subscribe` observes committed run events. `agent.events()` returns their history. `agent.replay()` reconstructs state without another provider call.
 - `agent.body` returns a copy of the call trace and an optional adapter revision. The SDK journal lives in memory. Approved local changes persist on disk.
 
 ## Compatibility and limits
 
-Friday supports one choice and one function call per step. The adapter maps `fs.read` to `fs_read`, disables parallel calls and correlates the next tool message with the provider's ID. Ambiguous calls, truncated output, and incomplete streams fail closed. The Responses API and vendor-specific extensions are outside this adapter.
+Friday supports one choice and one function call per step. The adapter maps `fs.read` to `fs_read`, disables parallel calls and correlates the next tool message with the provider's ID. Ambiguous calls, truncated output, and incomplete streams fail closed. This adapter targets Chat Completions. It does not use the Responses API.
+
+When present, a nonempty string in `delta.reasoning_content` or `message.reasoning_content` produces a display event of the form `{ type: 'reasoning.delta', text }`. A string in `reasoning` is the fallback. The adapter ignores unsupported shapes and uses at most one field per frame. These events do not count as an answer. They are transient and do not change the journal, usage, history or subsequent messages. Gateways that require these fields to be sent back for tool continuation may be incompatible.
 
 Default limits are 20 steps, 32,768 output tokens, 2,048 reserved per decision, and zero retries. The context estimator uses 65,536 UTF-16 code units by default. Reported prompt tokens are telemetry. Missing usage consumes the full output reservation. These limits do not estimate a provider bill.
 

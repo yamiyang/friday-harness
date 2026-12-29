@@ -28,7 +28,7 @@ To build an installable archive from this checkout on macOS or Linux, run the fo
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm pack:cli
-npm install -g ./dist/fridai-0.1.0-alpha.7.tgz
+npm install -g ./dist/fridai-0.1.0-alpha.8.tgz
 fridai --help
 friday --help
 ```
@@ -89,7 +89,7 @@ Use `friday chat --docker` for an empty disposable Linux container or `friday ch
 - Choose one of `--local`, `--body NAME`, `--docker`, `--ssh TARGET` and `--remote` on `run` or `chat`. Omitting all selectors uses the selected default.
 - `--remote` selects a configured Docker worker for `run` or `chat`. In chat, use `/reconcile` to inspect an uncertain write. A new prompt cannot replay it.
 - `--model ID` overrides the selected model for this invocation. It never edits your profile.
-- `--verbose` adds tool requests, step count, charged output tokens and elapsed time on stderr. Chat shows this automatically. Elapsed time includes time spent reviewing a write.
+- `--verbose` adds tool requests, step count, charged output tokens and elapsed time on stderr. Chat always shows the summary. Use `--verbose` in an interactive session for longer tool previews. Elapsed time includes time spent reviewing a write.
 - `--json` on `run` and `doctor` emits one JSON record on stdout, suppresses streaming display and never prompts. Ordinary writes still run. Sensitive actions are denied unless you pass `--trust` to `run`. It cannot be combined with `--verbose`.
 - Exit status 0 indicates a successful command or normal chat exit. Status 1 indicates a failed single task or probe. Status 2 indicates invalid arguments, configuration, terminal or local errors.
 
@@ -133,13 +133,25 @@ Interactive `chat` and `run` use the following labels on stderr. The answer itse
 
 | Label | Color | Meaning |
 | --- | --- | --- |
-| ✦ Thinking… | Purple | A model request started, including a follow-up after a tool result |
+| ✦ Thinking… | Purple | The request started. Provider progress text appears underneath as it arrives. |
 | ↳ Tool | Cyan | A proposed call, with a file path or recognized inspection when available |
 | Approve | Yellow | Check the destination and exact arguments before answering |
+| ↳ Result | Cyan or red | A committed tool observation. Red marks a nonzero exit or file error. |
 | ● Friday | Green | The first text chunk of a response |
 | FridAI failed | Red | The task ended with an error |
 
-Thinking is a progress indicator. Friday does not print private reasoning fields. A tool label indicates a request and does not establish success. Tool traces omit file contents and arbitrary shell source. Set `NO_COLOR=1` or `TERM=dumb` to retain labels without ANSI styling. Redirection disables colors. JSON mode suppresses the display entirely.
+With `provider.stream` set to `true`, the CLI displays nonempty `reasoning_content` or `reasoning` strings from the gateway as they arrive. New CLI profiles request streaming by default. A single JSON response can only show the supplied text once it arrives. If neither field is available, the label alone indicates activity. Friday never synthesizes missing progress. These fields stay out of the final answer, conversation history, tool arguments and follow-up requests.
+
+A tool request can be denied or fail before execution. Friday shows **Result** only after an observation is committed. A verified receipt from `/reconcile` appears once. File reads show a preview and writes show the receipt. A command shows its final exit code and combined output. A nonzero exit can still be followed by a successful model response.
+
+| Interactive mode | Maximum preview lines | Maximum preview characters |
+| --- | ---: | ---: |
+| Default | 8 | 1,200 |
+| `--verbose` | 40 | 4,096 |
+
+The first limit reached clips the display. The full tool observation still goes to the model. Sensitive file reads hide the file body in the preview. Friday removes terminal controls and masks known provider and Body keys in the new display text. Common credential assignments and private key blocks are masked in tool previews. Filters can miss sensitive content. Only use trusted projects and avoid sharing a terminal that displays private data.
+
+Set `NO_COLOR=1` or `TERM=dumb` to keep labels without ANSI styling. Redirecting any terminal stream suppresses progress text and tool previews, including with `--verbose`. JSON mode emits a single result record. `doctor` never displays model progress or tool output.
 
 ## Session API
 

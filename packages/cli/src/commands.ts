@@ -198,7 +198,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
         }
       }
       diagnostic = 'INVALID_CONFIG'
-      const ui = display(io, Boolean(json || probe), Boolean(verbose))
+      const ui = display(io, Boolean(json || probe), Boolean(verbose), apiKey)
       const session = createFridaySession({
         ...provider,
         apiKey,
@@ -207,6 +207,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
         limits: probe ? { steps: 1, reserve: 64 } : {},
         ...adapter,
         onModelStart: ui.onModelStart,
+        onToolResult: ui.onToolResult,
         onEvent: ui.onEvent,
       })
       diagnostic = 'CLI_ERROR'

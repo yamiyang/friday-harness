@@ -102,6 +102,7 @@ export function digest(value: unknown) {
 export type Turn = { user: string; assistant: string }
 export type ChatInput = ModelInput & { system?: string; definitions: Tool[]; previous?: Turn[] }
 export type ModelEvent =
+  | { type: 'reasoning.delta'; text: string }
   | { type: 'text.delta'; text: string }
   | { type: 'tool.delta'; fragment: string }
   | { type: 'usage'; input: number; output: number }

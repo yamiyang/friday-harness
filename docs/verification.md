@@ -143,3 +143,13 @@ The alpha.6 unit gate ran 505 tests across 21 executable source files. All 1,607
 | Model activity, tool calls and text had indistinct output | Test color labels, plain terminals, partial answers, streamed chunks, suppressed reasoning fields and JSON |
 
 The alpha.7 unit gate ran 587 tests across 23 executable files with full coverage of 1,657 statements, 1,251 branches, 335 functions and 1,427 lines. All 12 independent checks passed and the kernel mutation suite killed all 94 mutants. The installed package check uses a disposable Git repository and synthetic model responses for directory listings, working directory queries, status and compound command denial.
+
+## Provider progress and tool results
+
+| Initial failure | Verified behavior |
+| --- | --- |
+| Provider progress was discarded and the CLI displayed only the activity label | Observe the first display fragment before permitting the next stream read. Keep progress out of answers, subsequent requests and automation output |
+| The SDK exposed no committed tool result callback | Publish each verified result once, including receipt recovery. Suppress denied, unverified, cancelled and revoked results |
+| The terminal showed tool names without their observations | Display bounded file and command previews, preserve exit codes, separate write receipts and mask sensitive values |
+
+The alpha.8 unit gate ran 635 tests across 23 executable files. It covered all 1,728 statements, 1,314 branches, 346 functions and 1,491 lines. All 12 independent checks passed, including streamed chat with real files in a temporary project. All 94 targeted kernel mutations were killed. A separate pseudo-terminal check used a synthetic SSE gateway, a real local Git status and an approved file write. No live model was used.
