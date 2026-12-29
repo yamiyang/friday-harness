@@ -39,6 +39,11 @@ export function createWorker({ scope, token, box, exec = false }: Config) {
     if (
       !Number.isSafeInteger(attempt) ||
       attempt < 1 ||
+      (attempt > 1 && req.action.name !== 'fs.read') ||
+      typeof req.manifestDigest !== 'string' ||
+      typeof operationId !== 'string' ||
+      Object.keys(req.action).some((key) => !['providerCallId', 'name', 'args'].includes(key)) ||
+      (req.action.providerCallId !== undefined && typeof req.action.providerCallId !== 'string') ||
       !/^[a-f0-9]{64}$/.test(req.manifestDigest) ||
       !/^[a-f0-9]{64}$/.test(operationId) ||
       executionId !== operationId + '/' + attempt

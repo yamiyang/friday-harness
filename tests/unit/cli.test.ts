@@ -468,3 +468,36 @@ test.each([
   expect(await t.run()).toBe(2)
   expect(t.wire).not.toHaveBeenCalled()
 })
+test('chat never redispatches an uncertain write and recovers through /reconcile', async () => {
+  const t = setup(['chat', '--remote'], settings, tool(), text('recovered'))
+  const calls = remote(t)
+  const base = t.io.bodyTransport!
+  let key = ''
+  let inspections = 0
+  t.io.bodyTransport = async (url, opts) => {
+    const rpc = JSON.parse(String(opts!.body))
+    if (rpc.method === 'inspect') {
+      expect(rpc.data).toBe(key)
+      return Response.json({
+        executionId: key,
+        status: inspections++ ? 'completed' : 'running',
+        result: 'written',
+      })
+    }
+    const reply = await base(url, opts)
+    if (rpc.method === 'execute') {
+      key = rpc.data.executionId
+      throw Error('lost')
+    }
+    return reply
+  }
+  t.io.interactive = true
+  const answers = ['write', 'yes', 'write again', '/reconcile', '/reconcile', '/exit']
+  vi.mocked(t.io.ask).mockImplementation(async () => answers.shift())
+  expect(await t.run()).toBe(0)
+  expect(t.errors()).toContain('/reconcile')
+  expect(inspections).toBe(2)
+  expect(t.output()).toContain('recovered')
+  expect(calls.filter((c) => c.method === 'execute')).toHaveLength(1)
+  expect(t.wire).toHaveBeenCalledTimes(2)
+})

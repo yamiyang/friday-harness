@@ -209,6 +209,9 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
     })
     diagnostic = 'CLI_ERROR'
     let closed = false
+    let uncertain = false
+    const hint =
+      'Write outcome unknown. Use /reconcile to check the original receipt or /exit to stop.\n'
     async function review(action: Action) {
       if (!io.interactive || json) return false
       const reply = await io.ask(
@@ -241,7 +244,20 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
         input = line
       }
       const start = io.now()
-      const { status, output, step: steps, used } = await session.send(input, review)
+      if (uncertain && input.trim() !== '/reconcile') {
+        io.error(hint)
+        continue
+      }
+      const state = uncertain
+        ? await session.reconcileBody(review).catch(() => undefined)
+        : await session.send(input, review)
+      if (!state || (chat && state.status === 'needs_reconciliation')) {
+        uncertain = true
+        io.error(hint)
+        continue
+      }
+      uncertain = false
+      const { status, output, step: steps, used } = state
       const ok = status === 'completed'
       if (json) io.write(JSON.stringify({ model, status, output, steps, used }) + '\n')
       else {

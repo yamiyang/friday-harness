@@ -136,3 +136,22 @@ test('full receipt table fails closed without evicting tombstones', () => {
   expect(() => call('cancel')).toThrow('FULL')
   expect(call('inspect', digest(0) + '/1')).toMatchObject({ status: 'cancelled' })
 })
+test('writes cannot be retried with a fresh attempt number, even before the first delivery', () => {
+  const { send, executionId, run } = setup()
+  expect(() => send({ attempt: 2, executionId: executionId.slice(0, -1) + '2' })).toThrow(
+    'INVALID_REQUEST',
+  )
+  expect(run).not.toHaveBeenCalled()
+})
+test('reject coercible wire IDs, digests and unexpected action fields before execution', () => {
+  const { send, run, executionId } = setup()
+  for (const invalid of [
+    { manifestDigest: [digest('m')] },
+    { operationId: [executionId.split('/')[0]] },
+    { action: { ...action, extra: true } },
+    { action: { ...action, providerCallId: 42 } },
+  ]) {
+    expect(() => send(invalid)).toThrow('INVALID_REQUEST')
+  }
+  expect(run).not.toHaveBeenCalled()
+})
