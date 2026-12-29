@@ -14,9 +14,11 @@ friday chat
 
 **LocalBody is the new default.** With no saved selection, the CLI uses real files in the current directory. This also applies to upgrades from virtual profiles. File reads can send contents to your model provider and incur charges. Ordinary edits run automatically and persist after exit, even in JSON mode. Use `/exit` to leave chat.
 
-The local terminal is available by default. Friday asks before shell commands, sensitive file access, changes to key configuration files and clearing files. Without an interactive terminal, those requests are denied. Set `FRIDAY_LOCAL_EXEC=0` to remove the local terminal tool.
+The local terminal is available by default. Simple inspections like `ls -la`, `pwd` and `git status -sb` run automatically. Friday asks before other commands, sensitive file access, changes to key configuration files and clearing files. Without an interactive terminal, those requests are denied. Set `FRIDAY_LOCAL_EXEC=0` to remove the local terminal tool.
 
 Use `friday chat --trust` or `friday run --trust "Run the tests"` only if you trust the project, model and inputs. This skips all confirmations for that invocation. Local commands run as your account and can access other directories and the network. The setting is never saved.
+
+Interactive sessions mark model activity in purple, tools in cyan, approvals in yellow and replies in green. Set `NO_COLOR=1` to keep the labels without color.
 
 ## Other destinations
 

@@ -94,3 +94,13 @@ test.each([
   const { open } = fixture()
   await expect((await open()).run(action as typeof read, signal)).rejects.toThrow('INVALID_ACTION')
 })
+
+test('container inspections use the same fixed scripts and positional operands as local ones', async () => {
+  const { driver, open } = fixture()
+  const box = await open()
+  await box.run({ name: 'sandbox.exec', args: { command: 'ls -la ./src/' } }, signal)
+  const argv = driver.mock.calls[1]![0]
+  expect(argv.slice(-4)).toEqual([expect.stringContaining('exec ls'), 'friday', 'src', '-la'])
+  expect(argv[4]).toContain('"$@"')
+  await box.close()
+})

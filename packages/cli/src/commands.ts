@@ -1,3 +1,4 @@
+import { clean, visible, display } from './display.js'
 import {
   connectRemote,
   settings,
@@ -27,16 +28,6 @@ export interface ConsoleIO {
   waitForStop?(): Promise<void>
   bodyTransport?: RemoteOptions['transport']
   transport?: FridayOptions['transport']
-}
-
-const clean = (value: string) =>
-  value.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, '')
-
-function visible(value: unknown) {
-  return JSON.stringify(value).replace(
-    /[\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g,
-    (ch) => '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0'),
-  )
 }
 
 function template(env: ConsoleIO['env']) {
@@ -200,13 +191,14 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
             local && !exec ? ['fs.read', 'fs.write'] : ['fs.read', 'fs.write', 'sandbox.exec'],
           prompt: {
             projectRules: local
-              ? 'LocalBody operates on real files in the current project. Use relative paths. Writes persist. Host commands are not sandboxed. Use file tools for routine edits. Friday handles review for sensitive operations.'
+              ? 'LocalBody operates on real files in the current project. Use relative paths. Writes persist. Host commands are not sandboxed. Use file tools for edits. For terminal inspections, request one command at a time, such as ls, pwd or git status. Friday handles confirmation.'
               : (remote ? 'Remote Docker' : 'Docker') +
-                ' workspace at /workspace. Use relative file paths. Commands run in the container with no external network. Use file tools for routine edits. Friday handles review for sensitive operations.',
+                ' workspace at /workspace. Use relative file paths. Commands run in the container with no external network. Use file tools for edits. For terminal inspections, request one command at a time, such as ls, pwd or git status. Friday handles confirmation.',
           },
         }
       }
       diagnostic = 'INVALID_CONFIG'
+      const ui = display(io, Boolean(json || probe), Boolean(verbose))
       const session = createFridaySession({
         ...provider,
         apiKey,
@@ -214,14 +206,8 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
         transport: io.transport,
         limits: probe ? { steps: 1, reserve: 64 } : {},
         ...adapter,
-        onEvent(event) {
-          if (!json && !probe && event.type === 'text.delta') io.write(clean(event.text))
-          if ((chat || verbose) && event.type === 'completed' && event.reply.kind === 'tool') {
-            const { name, args } = event.reply.action
-            const detail = typeof args.path === 'string' ? '(' + visible(args.path) + ')' : ''
-            io.error('Requested ' + name + detail + '\n')
-          }
-        },
+        onModelStart: ui.onModelStart,
+        onEvent: ui.onEvent,
       })
       diagnostic = 'CLI_ERROR'
       let closed = false
@@ -234,7 +220,9 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
         const host = action.name === 'sandbox.exec' && target?.type === 'local'
         const context = host ? 'LocalBody (unsandboxed host command)' : destination
         const reply = await io.ask(
-          'Approve ' + context + ' ' + action.name + ' ' + visible(action.args) + '? [y/N] ',
+          ui.approval(
+            'Approve ' + context + ' ' + action.name + ' ' + visible(action.args) + '? [y/N] ',
+          ),
         )
         if (reply === undefined) {
           closed = true
@@ -277,7 +265,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
         const ok = status === 'completed'
         if (json) record = JSON.stringify({ model, status, output, steps, used }) + '\n'
         else {
-          if (!ok) io.error('FridAI failed · ' + output + '\n')
+          if (!ok) io.error(ui.failure(output))
           else io.write(probe ? 'Connected · ' + clean(model) + '\n' : '\n')
           if (chat || verbose) {
             const elapsed = Math.round(io.now() - start)

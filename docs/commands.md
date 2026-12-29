@@ -54,7 +54,7 @@ friday run --local "Summarize README.md"
 friday body use local
 ```
 
-Use a trusted project. Ordinary file edits run automatically. Sensitive operations and local terminal commands prompt by default. Use `friday chat --trust` or `friday run --trust "Run the tests"` to skip confirmations for that invocation. Set `FRIDAY_LOCAL_EXEC=0` to remove the local terminal. See [review rules](cli.md#when-friday-asks). A host command can reach outside the project. See [LocalBody](local-body.md) for limits.
+Use a trusted project. Ordinary file edits run automatically. Simple [terminal inspections](cli.md#automatic-terminal-inspections) run automatically. Other commands and sensitive operations prompt by default. Use `friday chat --trust` or `friday run --trust "Run the tests"` to skip confirmations for that invocation. Set `FRIDAY_LOCAL_EXEC=0` to remove the local terminal. See [review rules](cli.md#when-friday-asks). A host command can reach outside the project. See [LocalBody](local-body.md) for limits.
 
 ## Start Docker directly
 

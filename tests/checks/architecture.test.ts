@@ -6,6 +6,7 @@ const policy: Record<string, string[]> = {
   body: [
     'protocol',
     './docker.js',
+    './inspection.js',
     './local.js',
     './stdio.js',
     './ssh.js',
@@ -17,6 +18,7 @@ const policy: Record<string, string[]> = {
   cli: [
     './registry.js',
     './permissions.js',
+    './display.js',
     './commands.js',
     './syntax.js',
     '../package.json',
@@ -43,7 +45,7 @@ const hosts: Record<string, string[]> = {
     'node:fs',
     'node:readline',
   ],
-  'packages/body/src/shell.ts': ['node:child_process', 'node:process'],
+  'packages/body/src/shell.ts': ['node:child_process', 'node:process', './inspection.js'],
   'packages/body/src/local.ts': ['./shell.js', 'protocol', './worker.js', 'node:fs', 'node:path'],
   'packages/body/src/ssh.ts': [
     './worker.js',

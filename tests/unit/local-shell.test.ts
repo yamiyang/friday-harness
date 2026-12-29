@@ -10,7 +10,7 @@ afterEach(() => {
   vi.useRealTimers()
   vi.resetAllMocks()
 })
-function fixture(pid: number | undefined) {
+function fixture(pid: number | undefined, command = 'echo hello') {
   const child = Object.assign(new EventEmitter(), {
     pid,
     stdout: new EventEmitter(),
@@ -28,7 +28,7 @@ function fixture(pid: number | undefined) {
     executionId,
     attempt: 1,
     manifestDigest: digest('v'),
-    action: { name: 'sandbox.exec', args: { command: 'pwd' } },
+    action: { name: 'sandbox.exec', args: { command } },
   }
   const ctl = new AbortController()
   const done = (async () => {
@@ -44,7 +44,7 @@ test('host command gets only the fixed PATH and combined bounded output', async 
   expect(await done).toMatchObject({ type: 'completed', result: 'ab\nexit=0' })
   expect(os.spawn).toHaveBeenCalledWith(
     '/bin/sh',
-    ['-c', 'pwd'],
+    ['-c', 'echo hello'],
     expect.objectContaining({
       detached: true,
       env: { PATH: '/usr/local/bin:/usr/bin:/bin' },
@@ -80,4 +80,16 @@ test('failed launch and signal exits do not expose host details', async () => {
   const b = fixture(123)
   b.child.emit('close', null)
   expect((await b.done)?.type).toBe('failed')
+})
+
+test('status runs with a fixed script and positional arguments, without hooks or optional locks', async () => {
+  const { child, done } = fixture(123, 'git status -sb')
+  child.emit('close', 0)
+  await done
+  const [program, argv] = os.spawn.mock.calls[0]!
+  expect(program).toBe('/bin/sh')
+  expect(argv).toEqual(['-c', expect.stringContaining('--no-optional-locks'), 'friday', '-sb'])
+  expect(argv[1]).toContain('core.fsmonitor=false')
+  expect(argv[1]).toContain('core.hooksPath=/dev/null')
+  expect(argv[1]).toContain('--ignore-submodules=all')
 })

@@ -268,6 +268,7 @@ export function coordinator(log: Journal, ports: Ports) {
 
 export type AsyncPorts = CommonPorts & {
   model: ModelProvider
+  onModelStart?: () => void
   onEvent?: (event: ModelEvent) => void
   onBodyEvent?: (event: Extract<BodyEvent, { type: 'progress' }>) => void
 } & ({ body: Body; execute?: never } | { body?: never; execute?: Ports['execute'] })
@@ -345,6 +346,7 @@ export function asyncCoordinator(log: Journal, ports: AsyncPorts) {
     signal: AbortSignal,
   ): Promise<ModelEvent> {
     try {
+      ports.onModelStart?.()
       for await (const event of ports.model.generate(step.input, { signal })) {
         if (signal.aborted) break
         ports.onEvent?.(structuredClone(event))

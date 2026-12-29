@@ -425,7 +425,7 @@ test('remote shell requires exact approval and receives no model credentials or 
   const t = setup(
     ['chat', '--remote'],
     settings,
-    tool('sandbox_exec', { command: 'pwd' }),
+    tool('sandbox_exec', { command: 'npm test' }),
     text('ok'),
   )
   const calls = remote(t)
@@ -441,7 +441,7 @@ test('remote shell requires exact approval and receives no model credentials or 
   expect(JSON.stringify(t.body())).not.toContain('virtual tool')
   expect(t.body(1).messages.at(-1).content).toBe('exit=0')
   expect(vi.mocked(t.io.ask).mock.calls[1]![0]).toContain(
-    'Approve remote sandbox.exec {"command":"pwd"}',
+    'Approve remote sandbox.exec {"command":"npm test"}',
   )
   expect(calls.filter((c) => c.method === 'execute')).toHaveLength(1)
   expect(JSON.stringify(calls)).not.toMatch(/custom-token|private prompt/)
@@ -708,10 +708,9 @@ test('manifest reads are ordinary, even when editing them requires review', asyn
   expect(await t.run()).toBe(0)
 })
 
-test('the terminal is offered by default with shell instructions, and runs after approval', async () => {
+test('the terminal is offered by default with shell instructions, and inspects without approval', async () => {
   const t = setup(['run', 'check'], settings, tool('sandbox_exec', { command: 'pwd' }))
   t.io.interactive = true
-  vi.mocked(t.io.ask).mockResolvedValueOnce('yes')
   const commands: string[] = []
   t.io.openBody = async ({ exec }) => ({
     body: {
@@ -732,7 +731,7 @@ test('the terminal is offered by default with shell instructions, and runs after
     description: expect.stringMatching(/terminal.*\/bin\/sh/i),
   })
   expect(t.body().messages[0].content).not.toMatch(/writes and commands need explicit approval/i)
-  expect(t.io.ask).toHaveBeenCalledWith(expect.stringMatching(/unsandboxed.*pwd/))
+  expect(t.io.ask).not.toHaveBeenCalled()
   expect(commands).toEqual(['pwd'])
   expect(t.body(1).messages.at(-1).content).toBe('project\nexit=0')
 })
@@ -750,7 +749,7 @@ test('trust covers all authorized actions in this chat, without consuming answer
     ['chat', '--trust', '--remote'],
     settings,
     tool(),
-    tool('sandbox_exec', { command: 'pwd' }),
+    tool('sandbox_exec', { command: 'npm test' }),
     text('ok'),
     tool('fs_read', { path: 'credentials.json' }),
     text('done'),
@@ -830,4 +829,236 @@ test.each([
   const t = setup(['run', 'edit'], settings, tool('fs_write', { path, content: 'data' }))
   expect(await t.run()).toBe(1)
   expect(t.errors()).toContain('denied')
+})
+
+test.each([
+  'pwd',
+  ' pwd -P ',
+  'pwd -L',
+  'ls',
+  'ls -la',
+  'ls -l -a -h',
+  'ls -1 ./',
+  'ls -al .',
+  'ls src',
+  'ls -lh ./src/lib/',
+  'ls -- docs',
+  'git status',
+  'git status -sb',
+  'git\tstatus --short --branch',
+  'git status --porcelain=v1',
+  'git status --porcelain=v2 -uno',
+  'git status --untracked-files=normal',
+  'git status --porcelain',
+  'git --version',
+])('simple inspection %j runs without an approval or a TTY', async (command) => {
+  const t = setup(
+    ['run', '--json', '--remote', 'inspect'],
+    settings,
+    tool('sandbox_exec', { command }),
+    text('done'),
+  )
+  const calls = remote(t)
+  expect(await t.run()).toBe(0)
+  expect(t.io.ask).not.toHaveBeenCalled()
+  expect(calls.filter((c) => c.method === 'execute')).toMatchObject([
+    { data: { action: { name: 'sandbox.exec', args: { command } } } },
+  ])
+  expect(t.body(1).messages.at(-1).content).toBe('exit=0')
+})
+test.each([
+  '',
+  ' ',
+  'ls; pwd',
+  'pwd && ls',
+  'ls || echo hello',
+  'ls > log',
+  'ls | cat',
+  'pwd &',
+  'pwd\nls',
+  'ls\n',
+  'ls\r',
+  'ls $(pwd)',
+  'ls `pwd`',
+  'ls $HOME',
+  'ls ~',
+  'ls *',
+  'ls ..',
+  'ls ../src',
+  'ls /tmp',
+  'ls ./../src',
+  'ls .git',
+  'ls .env',
+  'ls secrets',
+  'ls -L src',
+  'ls -R',
+  'ls --color=always',
+  'ls src other',
+  'ls -- -R',
+  'ls -l -- ../',
+  'ls src\\x',
+  'ls\u00a0-a',
+  'pwd -x',
+  'pwd # note',
+  '/bin/ls',
+  'env ls',
+  'cat note.txt',
+  'git',
+  'git -c alias.s=status s',
+  'git status -c x',
+  'git status --porcelain=v3',
+  'git status --output=x',
+  'git status --short; echo hi',
+  'git status -- ../',
+  'git status --ignored=oops',
+  'git status -sb > status.txt',
+  'git reset --hard',
+  'git push',
+  'git --version --help',
+  'npm test',
+  'rm file',
+])('review the entire unrecognized command %j before dispatch', async (command) => {
+  const t = setup(['run', '--remote', 'check'], settings, tool('sandbox_exec', { command }))
+  const calls = remote(t)
+  t.io.interactive = true
+  vi.mocked(t.io.ask).mockResolvedValueOnce('no')
+  expect(await t.run()).toBe(1)
+  expect(t.io.ask).toHaveBeenCalledWith(expect.stringContaining(JSON.stringify({ command })))
+  expect(calls.some((c) => c.method === 'execute')).toBe(false)
+})
+test('a safe command never approves the next command in the same turn', async () => {
+  const t = setup(
+    ['chat', '--remote'],
+    settings,
+    tool('sandbox_exec', { command: 'pwd' }),
+    tool('sandbox_exec', { command: 'rm file' }),
+  )
+  const calls = remote(t)
+  t.io.interactive = true
+  const lines = ['go', 'n', '/exit']
+  vi.mocked(t.io.ask).mockImplementation(async () => lines.shift())
+  expect(await t.run()).toBe(0)
+  expect(vi.mocked(t.io.ask).mock.calls).toEqual([
+    ['❯ '],
+    [expect.stringContaining('rm file')],
+    ['❯ '],
+  ])
+  expect(calls.filter((c) => c.method === 'execute')).toHaveLength(1)
+})
+
+test('interactive chat shows a distinct thinking phase per request, cyan tools and a green response', async () => {
+  const t = setup(
+    ['chat', '--remote'],
+    settings,
+    tool('sandbox_exec', { command: 'git status -sb' }),
+    text('done'),
+  )
+  remote(t)
+  t.io.interactive = true
+  vi.mocked(t.io.ask).mockResolvedValueOnce('go').mockResolvedValueOnce('/exit')
+  expect(await t.run()).toBe(0)
+  const ui = t.errors()
+  expect(ui.match(/Thinking…/g)).toHaveLength(2)
+  expect(ui).toContain('\x1b[35m✦ Thinking…\x1b[0m')
+  expect(ui).toContain('\x1b[36m↳ Tool\x1b[0m  sandbox.exec("git status -sb")')
+  expect(ui).toContain('\x1b[32m● Friday\x1b[0m')
+  expect(ui.indexOf('Thinking')).toBeLessThan(ui.indexOf('Tool'))
+  expect(ui.lastIndexOf('Thinking')).toBeGreaterThan(ui.indexOf('Tool'))
+  expect(ui.lastIndexOf('Thinking')).toBeLessThan(ui.indexOf('Friday'))
+  expect(t.output()).toContain('done')
+  expect(t.output()).not.toContain('\x1b')
+  expect(JSON.stringify(t.body(1))).not.toContain('Thinking…')
+})
+test('interactive run distinguishes review and denial from tools without printing write data to the trace', async () => {
+  const t = setup(
+    ['run', 'go'],
+    settings,
+    tool('fs_write', { path: 'package.json', content: 'private-text' }),
+  )
+  t.io.interactive = true
+  vi.mocked(t.io.ask).mockResolvedValueOnce('no')
+  expect(await t.run()).toBe(1)
+  expect(t.errors()).toContain('\x1b[36m↳ Tool\x1b[0m  fs.write("package.json")')
+  expect(t.errors()).not.toContain('private-text')
+  expect(t.io.ask).toHaveBeenCalledWith(expect.stringContaining('\x1b[33m'))
+  expect(t.errors()).toContain('\x1b[31mFridAI failed')
+})
+test.each([{ NO_COLOR: '1' }, { TERM: 'dumb' }])(
+  'plain terminals keep the labels for %j',
+  async (env) => {
+    const t = setup(['run', 'go'], settings, tool('fs_read', { path: 'VERSION' }), text('done'))
+    t.io.interactive = true
+    Object.assign(t.io.env, env)
+    expect(await t.run()).toBe(0)
+    expect(t.errors()).toContain('Thinking…')
+    expect(t.errors()).toContain('↳ Tool  fs.read("VERSION")')
+    expect(t.errors()).toContain('● Friday')
+    expect(t.errors() + t.output()).not.toContain('\x1b')
+    expect(t.output()).toBe('done\n')
+  },
+)
+test('streamed text gets one answer label and keeps provider-only reasoning out of the terminal', async () => {
+  const t = setup(['run', 'go'])
+  t.io.interactive = true
+  const frames = [
+    { reasoning_content: 'provider-only' },
+    { content: '' },
+    { content: 'hello' },
+    { content: ' world' },
+  ]
+  t.io.transport = async () =>
+    new Response(
+      frames
+        .map(
+          (delta, i) =>
+            'data: ' +
+            JSON.stringify({ choices: [{ delta, finish_reason: i === 3 ? 'stop' : null }] }) +
+            '\n\n',
+        )
+        .join('') + 'data: [DONE]\n\n',
+      { headers: { 'Content-Type': 'text/event-stream' } },
+    )
+  expect(await t.run()).toBe(0)
+  expect(t.errors().match(/● Friday/g)).toHaveLength(1)
+  expect(t.output()).toBe('hello world\n')
+  expect(t.errors() + t.output()).not.toContain('provider-only')
+})
+test('machine output is unstyled even for automatic terminal execution', async () => {
+  const t = setup(
+    ['run', '--remote', '--json', 'go'],
+    settings,
+    tool('sandbox_exec', { command: 'pwd' }),
+    text('done'),
+  )
+  t.io.interactive = true
+  remote(t)
+  expect(await t.run()).toBe(0)
+  expect(t.errors()).toBe('')
+  expect(JSON.parse(t.output()).output).toBe('done')
+})
+test('a partial answer never merges into a tool label, and shell arguments stay out of verbose logs', async () => {
+  const t = setup(
+    ['run', '--remote', '--trust', '--verbose', 'go'],
+    settings,
+    {
+      ...tool(),
+      message: { ...tool('sandbox_exec', { command: 'echo private' }).message, content: 'first' },
+    },
+    text('ok'),
+  )
+  remote(t)
+  t.io.interactive = true
+  expect(await t.run()).toBe(0)
+  expect(t.errors()).toContain('\n\x1b[36m↳ Tool')
+  expect(t.errors()).not.toContain('echo private')
+  expect(t.output()).toBe('firstok\n')
+})
+
+test('help and the system prompt teach single inspections and honest confirmation boundaries', async () => {
+  const help = setup(['--help'])
+  expect(await help.run()).toBe(0)
+  expect(help.output()).toMatch(/ls, pwd and git status/)
+  const t = setup(['run', 'inspect'], settings)
+  expect(await t.run()).toBe(0)
+  expect(t.body().messages[0].content).toContain('one command at a time')
 })

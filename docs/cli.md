@@ -28,7 +28,7 @@ To build an installable archive from this checkout on macOS or Linux, run the fo
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm pack:cli
-npm install -g ./dist/fridai-0.1.0-alpha.6.tgz
+npm install -g ./dist/fridai-0.1.0-alpha.7.tgz
 fridai --help
 friday --help
 ```
@@ -111,8 +111,8 @@ Keep profiles under your control. Never put a key in a prompt, command argument,
 
 | Action | Default with a terminal | Default in JSON or redirected mode | `--trust` |
 | --- | --- | --- | --- |
-| Read or update ordinary project files | Run | Run | Run |
-| Read a credential path, edit a manifest, clear a file or run a shell command | Ask | Deny | Run |
+| Read or update ordinary project files, list a directory or check Git status | Run | Run | Run |
+| Read a credential path, edit a manifest, clear a file or run other commands | Ask | Deny | Run |
 | Use a disabled tool or violate Body restrictions | Block | Block | Block |
 
 Run `friday chat --trust` for a fully trusted session or `friday run --trust "Run the tests"` for one task. Chat displays **FULL TRUST**. No confirmation is required, even for host commands. The setting expires on exit. Model messages, tool results and text after `--` cannot select the flag. For untrusted prompt text, use `friday run -- "$prompt"`.
@@ -120,6 +120,26 @@ Run `friday chat --trust` for a fully trusted session or `friday run --trust "Ru
 Without the flag, a review shows the destination and exact arguments. Only `y` or `yes` approves that action. Ctrl+D denies it and closes chat. Earlier edits remain if a later step fails. The [review policy](../packages/cli/src/permissions.ts) matches file names and content patterns. It cannot detect every secret or predict the effect of code. Use a narrow trusted workspace and review the resulting diff.
 
 The local terminal starts a fresh noninteractive `/bin/sh` per command. A command can read files outside the workspace, contact the network and return output to the provider. Use `FRIDAY_LOCAL_EXEC=0 friday chat` to remove the local terminal, including in full trust mode. See [host command limits](local-body.md#local-terminal).
+
+### Automatic terminal inspections
+
+When a terminal is available, Friday checks the entire command. Examples include `ls -la`, `ls -lh ./src/`, `pwd`, `git --version`, `git status -sb` and `git status --porcelain=v2`. See the [supported arguments](../packages/body/src/inspection.ts). Directory listings accept one simple relative path. A symbolic link in that path blocks the inspection. The command output can reach your provider.
+
+Pipes, redirection, substitutions, command chains, newlines, environment overrides, unsupported flags and other commands require review. For example, `pwd` runs immediately and `pwd > path.txt` prompts. Use the file tools for text reads and edits. Git inspections skip submodule changes. See [execution limits](local-body.md#local-terminal).
+
+### Terminal colors
+
+Interactive `chat` and `run` use the following labels on stderr. The answer itself streams to stdout.
+
+| Label | Color | Meaning |
+| --- | --- | --- |
+| ✦ Thinking… | Purple | A model request started, including a follow-up after a tool result |
+| ↳ Tool | Cyan | A proposed call, with a file path or recognized inspection when available |
+| Approve | Yellow | Check the destination and exact arguments before answering |
+| ● Friday | Green | The first text chunk of a response |
+| FridAI failed | Red | The task ended with an error |
+
+Thinking is a progress indicator. Friday does not print private reasoning fields. A tool label indicates a request and does not establish success. Tool traces omit file contents and arbitrary shell source. Set `NO_COLOR=1` or `TERM=dumb` to retain labels without ANSI styling. Redirection disables colors. JSON mode suppresses the display entirely.
 
 ## Session API
 

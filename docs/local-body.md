@@ -38,7 +38,11 @@ friday chat --local
 FRIDAY_LOCAL_EXEC=0 friday chat --local
 ```
 
-The first command offers the terminal tool and prompts for each shell command. The second disables the tool. An unset value or `1` offers it. Other values disable it. Full trust (`--trust`) skips confirmations for all enabled tools during this invocation. Each shell starts in the project directory. Directory and environment changes do not carry over between calls. The child starts with a fixed PATH and no inherited model key, SSH agent socket or shell variables. Standard input is closed. The combined output limit is 24 KiB. Cancellation, overflow and a 30-second timeout request termination of the command's process group.
+The first command offers the terminal tool. [Routine inspections](cli.md#automatic-terminal-inspections) run without a prompt. The second disables the tool. An unset value or `1` offers it. Other values disable it. Full trust (`--trust`) skips confirmations for all enabled tools during this invocation. Each shell starts in the project directory. Directory and environment changes do not carry over between calls. The child starts with a fixed PATH and no inherited model key, SSH agent socket or shell variables. Standard input is closed. The combined output limit is 24 KiB. Cancellation, overflow and a 30-second timeout request termination of the command's process group.
+
+The CLI and execution adapters share a command grammar. Supported commands use fixed scripts with positional arguments. Directory listings check each requested path component for symbolic links. The checks cannot prevent races with concurrent filesystem changes.
+
+For automatic Git status, Friday disables optional locks, the pager, filesystem monitoring, hooks, lazy fetching and submodule discovery. It skips system and global Git configuration. A project with configured filters or `core.worktree` returns `ACCESS_DENIED` for this shortcut. These inspection limits also apply in trusted sessions. Git output can differ from your interactive shell. Git must be installed on the execution host or in the selected image. See [Git status](https://git-scm.com/docs/git-status) and [Git configuration](https://git-scm.com/docs/git-config).
 
 A local command can read other files accessible to your account, change directories, contact the network or launch independent processes. It can cause effects outside the project. The Docker setting `FRIDAY_BODY_EXEC` is independent of local execution.
 

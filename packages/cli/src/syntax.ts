@@ -64,7 +64,7 @@ function usage(key: string) {
     'FridAI uses LocalBody in the current directory by default. Both command names share settings.',
     'Aliases include fridai init, fridai doctor, fridai run and fridai chat.',
     'Use friday help <command>, -h or --help. Use -V or --version for the version.',
-    'Model calls can incur charges. Routine edits run automatically. Sensitive operations and terminal commands prompt by default.',
+    'Model calls can incur charges. Routine edits and simple inspections like ls, pwd and git status run automatically. Other commands prompt by default.',
     '',
   ].join('\n')
 }

@@ -133,3 +133,13 @@ The mock server catalog exercises tool discovery and scripted responses only. Th
 | Build and credential names escaped the first set of rules | Check nested paths, mixed case, file names and replacement content |
 
 The alpha.6 unit gate ran 505 tests across 21 executable source files. All 1,607 statements, 1,181 branches, 326 functions and 1,386 lines were covered. Twelve independent checks ran separately. The package check installs into a temporary prefix and exercises a real file edit, command denial, trusted shell output, protected file access and an empty replacement. All model responses are synthetic.
+
+## Terminal inspections and display
+
+| Initial failure | Verified behavior |
+| --- | --- |
+| Routine inspections were denied without a TTY | Auto-review standalone inspections and check each next action independently |
+| Raw status activated a test repository monitor and listings followed directory links | Use fixed scripts, protect Git inspection and reject symbolic links |
+| Model activity, tool calls and text had indistinct output | Test color labels, plain terminals, partial answers, streamed chunks, suppressed reasoning fields and JSON |
+
+The alpha.7 unit gate ran 587 tests across 23 executable files with full coverage of 1,657 statements, 1,251 branches, 335 functions and 1,427 lines. All 12 independent checks passed and the kernel mutation suite killed all 94 mutants. The installed package check uses a disposable Git repository and synthetic model responses for directory listings, working directory queries, status and compound command denial.

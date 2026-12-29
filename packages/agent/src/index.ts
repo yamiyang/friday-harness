@@ -29,6 +29,7 @@ export interface FridayOptions extends CompatibleOptions {
   reviewReads?: boolean
   root?: string
   limits?: Partial<Limits>
+  onModelStart?: () => void
   onEvent?: (event: ModelEvent) => void
 }
 
@@ -113,6 +114,7 @@ function configure(options: FridayOptions) {
         return { ...context, previous, system }
       },
       ...(body ? { body } : {}),
+      onModelStart: options.onModelStart,
       onBodyEvent,
       onEvent,
     })

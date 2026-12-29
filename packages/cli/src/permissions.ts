@@ -1,8 +1,7 @@
+import { inspection, privateName } from '@friday/body'
 import type { Action } from '@friday/protocol'
 
 // A host decision for each exact action. Body validation still runs at dispatch.
-const privateName =
-  /^(?:\.|id_(?:rsa|ed25519|ecdsa|dsa)$|authorized_keys$)|\.(?:pem|key|p12|pfx)$|(?:^|[._-])(?:secrets?|credentials?|passwords?|tokens?|service[-_]account)(?:[._-]|$)/i
 const automation = /^(?:bin|scripts|node_modules|vendor|hooks|workflows)$/i
 const entryPoints = new Set([
   'agents.md',
@@ -34,6 +33,7 @@ const config =
 const shell = /\.(?:sh|bash|zsh|fish|ps1|bat|cmd)$/i
 
 export function needsReview({ name, args }: Action) {
+  if (name === 'sandbox.exec' && inspection(args.command!)) return false
   if (name !== 'fs.read' && name !== 'fs.write') return true
   const path = args.path!
   const parts = path.split('/')

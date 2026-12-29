@@ -1,10 +1,11 @@
+import { inspection } from './inspection.js'
 import { spawn } from 'node:child_process'
 import { kill } from 'node:process'
 
 // This tool deliberately runs as the host user. The parent environment is private.
 export function runCommand(cwd: string, command: string, signal: AbortSignal) {
   return new Promise<string>((resolve, reject) => {
-    const child = spawn('/bin/sh', ['-c', command], {
+    const child = spawn('/bin/sh', ['-c', ...(inspection(command) ?? [command])], {
       cwd,
       env: { PATH: '/usr/local/bin:/usr/bin:/bin' },
       detached: true,

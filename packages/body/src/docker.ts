@@ -1,3 +1,4 @@
+import { inspection } from './inspection.js'
 import type { Action } from '@friday/protocol'
 export interface Sandbox {
   run(action: Action, signal: AbortSignal): Promise<string>
@@ -18,7 +19,7 @@ const read = guard + 'if [ -f "$p" ]; then cat "$p"; else printf NOT_FOUND; fi'
 const write =
   guard +
   'if mkdir -p "$(dirname "$p")" && printf %s "$2" > "$p"; then printf written; else printf WRITE_FAILED; fi'
-const shell = '/bin/sh -c "$1" 2>&1; printf "\\nexit=%s" "$?"'
+const shell = '/bin/sh -c "$@" 2>&1; printf "\\nexit=%s" "$?"'
 
 export function command({ name, args }: Action): string[] {
   const fields =
@@ -38,7 +39,8 @@ export function command({ name, args }: Action): string[] {
     )
   )
     throw Error('INVALID_ACTION')
-  if (name === 'sandbox.exec') return [shell, 'friday', args.command!]
+  if (name === 'sandbox.exec')
+    return [shell, 'friday', ...(inspection(args.command!) ?? [args.command!])]
   const path = args.path!
   if (
     path.length > 1024 ||

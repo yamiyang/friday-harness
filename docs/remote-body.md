@@ -37,7 +37,7 @@ wait "$worker_pid"
 unset FRIDAY_BODY_TOKEN
 ```
 
-To allow commands as well as file operations, set `FRIDAY_BODY_EXEC=1` in the worker environment before starting it. The CLI [review rules](cli.md#when-friday-asks) apply. Shell commands prompt by default. Full trust cannot enable a tool that the worker disabled. A command can change any accessible container state and leave processes running for the rest of that session. Use a fresh worker when the trust boundary changes. The model may see all returned output.
+To allow commands as well as file operations, set `FRIDAY_BODY_EXEC=1` in the worker environment before starting it. The CLI [review rules](cli.md#when-friday-asks) apply. Recognized terminal inspections run automatically. Other shell commands prompt by default. Full trust cannot enable a tool that the worker disabled. A command can change any accessible container state and leave processes running for the rest of that session. Use a fresh worker when the trust boundary changes. The model may see all returned output.
 
 ## Connect two machines
 

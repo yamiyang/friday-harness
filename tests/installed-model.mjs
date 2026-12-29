@@ -19,6 +19,10 @@ globalThis.fetch = async (url, init) => {
     read: ['fs_read', { path: 'note.txt' }],
     write: ['fs_write', { path: 'note.txt', content: 'changed' }],
     clear: ['fs_write', { path: 'note.txt', content: '' }],
+    pwd: ['sandbox_exec', { command: 'pwd' }],
+    list: ['sandbox_exec', { command: 'ls -1' }],
+    status: ['sandbox_exec', { command: 'git status --short' }],
+    compound: ['sandbox_exec', { command: 'pwd && echo bad > note.txt' }],
     shell: ['sandbox_exec', { command: 'cat note.txt' }],
     private: ['fs_read', { path: '.env' }],
   }[last.role === 'tool' ? 'read' : last.content]

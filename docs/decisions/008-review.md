@@ -8,7 +8,7 @@ Confirming every text edit interrupts multi-file tasks. A local shell can reach 
 
 ## Decision
 
-The CLI enables read review in the SDK and evaluates [each pending action](../../packages/cli/src/permissions.ts) in the host. Ordinary file edits and reads proceed automatically. Sensitive paths, risky writes and all terminal commands require confirmation. Every shell command receives the same treatment because arbitrary shell syntax can hide side effects. The [CLI guide](../cli.md#when-friday-asks) defines unattended behavior.
+The CLI enables read review in the SDK and evaluates [each pending action](../../packages/cli/src/permissions.ts) in the host. Ordinary file edits and reads proceed automatically. Sensitive paths, risky writes and commands outside the [inspection grammar](../../packages/body/src/inspection.ts) require confirmation. Since alpha.7, the CLI and Body use the same parser for simple terminal inspections. Recognized requests pass only validated positional arguments to fixed scripts. Compound commands remain subject to review. The [CLI guide](../cli.md#when-friday-asks) defines unattended behavior.
 
 Only an explicit CLI flag enables full trust for the current invocation. It changes who supplies the review decision. The kernel still binds that decision to the exact request. Scope, live grants, capability discovery, Body validation, cancellation and receipt checks stay in force. A prompt, project file or model response cannot set the flag. The SDK keeps its existing defaults.
 
