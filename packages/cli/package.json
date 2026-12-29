@@ -11,7 +11,8 @@
   },
   "dependencies": {
     "@friday/agent": "workspace:*",
-    "@friday/protocol": "workspace:*"
+    "@friday/protocol": "workspace:*",
+    "@friday/body": "workspace:*"
   },
   "bin": {
     "fridai": "bin/friday.mjs",

@@ -28,6 +28,7 @@
     "@friday/provider-compatible": "workspace:*",
     "@friday/agent": "workspace:*",
     "@friday/cli": "workspace:*",
-    "rolldown": "1.6.0"
+    "rolldown": "1.6.0",
+    "@friday/body": "workspace:*"
   }
 }

@@ -3,7 +3,15 @@ import { globSync, readFileSync } from 'node:fs'
 import ts from 'typescript'
 const policy: Record<string, string[]> = {
   'provider-compatible': ['protocol'],
-  cli: ['agent', 'protocol', 'node:util'],
+  body: [
+    'protocol',
+    './docker.js',
+    './worker.js',
+    './host.js',
+    'node:crypto',
+    'node:timers/promises',
+  ],
+  cli: ['body', 'agent', 'protocol', 'node:util'],
   agent: ['protocol', 'harness', 'runtime', 'memory', 'provider-compatible'],
   protocol: ['node:crypto'],
   kernel: ['protocol'],
@@ -21,9 +29,11 @@ test('workspace graph and offline imports are closed', () => {
     const terminal = file === 'packages/cli/src/index.ts'
     const allowed = terminal
       ? ['./commands.js', 'node:process', 'node:os', 'node:path', 'node:fs', 'node:readline']
-      : production
-        ? policy[group]!
-        : ['node:fs', 'vitest', 'fast-check', 'typescript', ...Object.keys(policy)]
+      : file === 'packages/body/src/host.ts'
+        ? ['./worker.js', './docker.js', 'node:http', 'node:child_process']
+        : production
+          ? policy[group]!
+          : ['node:fs', 'vitest', 'fast-check', 'typescript', ...Object.keys(policy)]
     const dependencies = ts.preProcessFile(source).importedFiles.map((m) => m.fileName)
     for (const spec of dependencies) {
       const name = spec.replace(/^@friday\//, '')
@@ -32,7 +42,8 @@ test('workspace graph and offline imports are closed', () => {
     if (production) {
       expect(source).not.toMatch(/\b(?:WebSocket|require|XMLHttpRequest|eval)\b|import\s*\(/)
       if (!terminal) expect(source).not.toMatch(/\bprocess\b/)
-      if (group !== 'provider-compatible') expect(source).not.toMatch(/\bfetch\b/)
+      if (group !== 'provider-compatible' && file !== 'packages/body/src/index.ts')
+        expect(source).not.toMatch(/\bfetch\b/)
       if (group === 'kernel') expect(source).not.toMatch(/\bDate\b|Math\.random/)
       for (const stmt of ast.statements)
         if (

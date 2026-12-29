@@ -1,0 +1,98 @@
+import { timingSafeEqual } from 'node:crypto'
+import { scopeKey, digest, type BodyRequest, type BodyStatus, type Scope } from '@friday/protocol'
+import { command, type Sandbox } from './docker.js'
+
+export type Binding = Omit<Scope, 'run'>
+export type Config = { scope: Binding; token: string; box: Sandbox; exec?: boolean }
+export function bindingKey(scope: Binding) {
+  return scopeKey({ ...scope, run: '_' })
+}
+export function bearer(token: string) {
+  if (!/^[A-Za-z0-9_-]{32,128}$/.test(token)) throw Error('INVALID_BODY_TOKEN')
+  return 'Bearer ' + token
+}
+type Entry = { fingerprint?: string; receipt: BodyStatus; stop?: AbortController }
+
+// A worker owns one session for its lifetime. Never evict an ambiguous write.
+export function createWorker({ scope, token, box, exec = false }: Config) {
+  const secret = Buffer.from(bearer(token))
+  const owner = bindingKey(scope)
+  const id = 'docker@1:' + crypto.randomUUID()
+  const tools = ['fs.read', 'fs.write']
+  if (exec) tools.push('sandbox.exec')
+  const ledger = new Map<string, Entry>()
+  let busy = false
+  function save(key: string, entry: Entry) {
+    if (ledger.size >= 256) throw Error('FULL')
+    ledger.set(key, entry)
+  }
+  function launch(req: BodyRequest) {
+    scopeKey(req.scope)
+    if (
+      req.version !== 1 ||
+      req.bodyId !== id ||
+      bindingKey(req.scope) !== owner ||
+      !tools.includes(req.action.name)
+    )
+      throw Error('DENIED')
+    const { operationId, attempt, executionId } = req
+    if (
+      !Number.isSafeInteger(attempt) ||
+      attempt < 1 ||
+      !/^[a-f0-9]{64}$/.test(req.manifestDigest) ||
+      !/^[a-f0-9]{64}$/.test(operationId) ||
+      executionId !== operationId + '/' + attempt
+    )
+      throw Error('INVALID_REQUEST')
+    command(req.action)
+    const fingerprint = digest(req)
+    const old = ledger.get(executionId)
+    if (old) {
+      if (old.fingerprint && old.fingerprint !== fingerprint) throw Error('CONFLICT')
+      return old.receipt
+    }
+    if (busy) throw Error('BUSY')
+    const stop = new AbortController()
+    const entry: Entry = { fingerprint, stop, receipt: { executionId, status: 'running' } }
+    save(executionId, entry)
+    busy = true
+    function settle(receipt: BodyStatus) {
+      busy = false
+      if (!stop.signal.aborted) entry.receipt = receipt
+    }
+    void box.run(req.action, stop.signal).then(
+      (result) => settle({ executionId, status: 'completed', result }),
+      () => settle({ executionId, status: 'failed' }),
+    )
+    return entry.receipt
+  }
+  return (key: string, input: unknown) => {
+    const provided = Buffer.from(key)
+    if (secret.length !== provided.length || !timingSafeEqual(secret, provided))
+      throw Error('DENIED')
+    const rpc = input as {
+      version: number
+      scope: Binding
+      method: string
+      id: string
+      data: unknown
+    }
+    if (rpc.version !== 1 || bindingKey(rpc.scope) !== owner) throw Error('DENIED')
+    if (rpc.method === 'connect') return { id, tools: [...tools] }
+    if (rpc.id !== id) throw Error('DENIED')
+    if (rpc.method === 'execute') return launch(rpc.data as BodyRequest)
+    const executionId = rpc.data
+    if (typeof executionId !== 'string' || !/^[a-f0-9]{64}\/[1-9][0-9]{0,15}$/.test(executionId))
+      throw Error('INVALID_REQUEST')
+    const entry = ledger.get(executionId)
+    if (rpc.method === 'inspect') return entry?.receipt ?? { executionId, status: 'unknown' }
+    if (rpc.method !== 'cancel') throw Error('INVALID_REQUEST')
+    const receipt = { executionId, status: 'cancelled' } as const
+    if (!entry) save(executionId, { receipt })
+    else if (entry.receipt.status === 'running') {
+      entry.receipt = receipt
+      entry.stop!.abort()
+    } else return entry.receipt
+    return receipt
+  }
+}

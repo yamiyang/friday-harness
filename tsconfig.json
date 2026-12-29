@@ -26,6 +26,9 @@
       "path": "packages/agent"
     },
     {
+      "path": "packages/body"
+    },
+    {
       "path": "packages/cli"
     }
   ]

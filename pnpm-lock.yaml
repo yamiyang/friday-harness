@@ -11,6 +11,9 @@ importers:
       '@friday/agent':
         specifier: workspace:*
         version: link:packages/agent
+      '@friday/body':
+        specifier: workspace:*
+        version: link:packages/body
       '@friday/cli':
         specifier: workspace:*
         version: link:packages/cli
@@ -60,11 +63,20 @@ importers:
         specifier: workspace:*
         version: link:../runtime
 
+  packages/body:
+    dependencies:
+      '@friday/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+
   packages/cli:
     dependencies:
       '@friday/agent':
         specifier: workspace:*
         version: link:../agent
+      '@friday/body':
+        specifier: workspace:*
+        version: link:../body
       '@friday/protocol':
         specifier: workspace:*
         version: link:../protocol
