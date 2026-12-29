@@ -55,3 +55,32 @@ test('default transport is replaceable and cancellation is propagated',async()=>
 test.each([{}, {choices:[]},{choices:[{message:{content:null},finish_reason:'stop'}]},{choices:[{message:{content:'part'},finish_reason:'length'}]}, {...json,usage:{completion_tokens:-1,prompt_tokens:0}}])('reject corrupt or truncated envelopes',async obj=>{
  expect(await collect({...config,transport:transport(obj)})).toEqual([{type:'error',code:'invalid_response',retryable:false}])
 })
+function sse(source:string){
+ const bytes=new TextEncoder().encode(source)
+ return new Response(new ReadableStream({start(c){
+ for(const b of bytes)c.enqueue(Uint8Array.of(b))
+ c.close()
+ }}),{headers:{'content-type':'text/event-stream; charset=utf-8'}})
+}
+const line=(obj:unknown)=>'data: '+JSON.stringify(obj)+'\r\n\r\n'
+const chunk=(delta:object,finish_reason:string|null=null)=>line({choices:[{delta,finish_reason}],usage:null})
+const end='data: [DONE]\n\n'
+test('SSE splits UTF-8, ignores comments, reports final empty-choice usage and settles once',async()=>{
+ const payload=': hello\n\n'+chunk({role:'assistant'})+chunk({content:'你'})+chunk({content:'好'})+chunk({},'stop')+line({choices:[],usage:json.usage})+end
+ const http=vi.fn<typeof fetch>(async()=>sse(payload))
+ const events=await collect({...config,stream:true,transport:http})
+ expect(events).toEqual([{type:'text.delta',text:'你'},{type:'text.delta',text:'好'},{type:'usage',input:5,output:2},{type:'completed',reply:{kind:'text',text:'你好'},usage:2}])
+ expect(JSON.parse(String(http.mock.calls[0]?.[1]?.body))).toMatchObject({stream:true,stream_options:{include_usage:true}})
+})
+test('stream without usage charges the reserved amount',async()=>{
+ const events=await collect({...config,stream:true,transport:async()=>sse(chunk({content:'hi'},'stop')+end)})
+ expect(events.at(-1)).toMatchObject({usage:32})
+})
+test.each([chunk({content:'x'},'stop'),chunk({content:'x'})+end,'data: {\n\n',end,chunk({},'length')+end,chunk({content:'bad'},'stop')+chunk({content:'again'})+end,chunk({content:5},'stop')+end,line({error:{message:'secret'}})+end])('never commit incomplete or ambiguous SSE %i',async data=>{
+ const events=await collect({...config,stream:true,transport:async()=>sse(data)})
+ expect(events.at(-1)).toEqual({type:'error',code:'invalid_response',retryable:false})
+})
+test('empty HTTP body fails closed',async()=>{
+ const events=await collect({...config,stream:true,transport:async()=>new Response(null,{headers:{'content-type':'text/event-stream'}})})
+ expect(events.at(-1)).toMatchObject({type:'error',code:'invalid_response'})
+})
