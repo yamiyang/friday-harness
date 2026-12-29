@@ -4,11 +4,11 @@
 
 **A headless TypeScript runtime for coding agents that can pause, recover, and explain what happened.**
 
-[Architecture](docs/architecture.md) · [Connect a model](docs/compatible.md) · [Engineering handbook](docs/README.md) · [Contributing](#contributing)
+[CLI guide](docs/cli.md) · [Architecture](docs/architecture.md) · [Connect a model](docs/compatible.md) · [Engineering handbook](docs/README.md) · [Contributing](#contributing)
 
 </div>
 
-**Phase 2 · OpenAI-compatible models with Mock Hands** &nbsp; | &nbsp; [CI](https://github.com/yamiyang/friday/actions/workflows/core.yml) · [Run the demo](examples/demo.mjs) · [Test evidence](docs/verification.md)
+**Phase 2 · Interactive CLI, OpenAI-compatible models and Mock Hands** &nbsp; | &nbsp; [CI](https://github.com/yamiyang/friday/actions/workflows/core.yml) · [Run the demo](examples/demo.mjs) · [Test evidence](docs/verification.md)
 
 ## Quick start
 
@@ -21,6 +21,24 @@ pnpm demo
 ```
 
 The demo pauses before a write, expires the first worker's lease, and resumes on a second worker. Look for `Mock tests passed. Workspace revision 1`. Once dependencies are installed, these commands need no credentials or external services.
+
+### Use Friday from the terminal
+
+The CLI runs locally on the same headless SDK. After the build, create a profile once.
+
+```sh
+pnpm exec friday init
+```
+
+Set your API root and model in `~/.friday/config.json`. Export the key as `FRIDAY_API_KEY`. The following commands contact your provider and may incur charges.
+
+```sh
+pnpm exec friday doctor
+pnpm exec friday run "Read VERSION using fs_read" --verbose
+pnpm exec friday chat
+```
+
+In chat, ask Friday to update VERSION, inspect the write request, and ask it to read the file again. Virtual files last for the session. Your working tree stays untouched. See the [CLI guide](docs/cli.md) for JSON output, model overrides, terminal approvals and the session API.
 
 ### Connect your own model
 
@@ -119,7 +137,7 @@ sequenceDiagram
 | **Hands** | What happened when the tool ran in the assigned workspace? |
 | **TestKit** | Can we reproduce the same failure offline, on demand? |
 
-The [architecture guide](docs/architecture.md) covers the eight TypeScript packages, their dependency rules, and the protocol between them.
+The [architecture guide](docs/architecture.md) covers the nine TypeScript packages, their dependency rules, and the protocol between them.
 
 ### Configure once, run on different workers
 

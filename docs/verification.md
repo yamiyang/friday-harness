@@ -7,7 +7,7 @@
 | Command | Purpose |
 | --- | --- |
 | `node scripts/controls.mjs` | Confirm rejection of empty tests, a missed branch, an unimported module, and an omitted coverage record. Verify a complete positive control |
-| `pnpm test` | Build eight workspace packages, type-check tests, run the per-file unit gate, then run independent checks |
+| `pnpm test` | Build nine workspace packages, type-check tests, run the per-file unit gate, then run independent checks |
 | `pnpm unit` | Run only unit tests and compare the V8 counters to an independent source inventory |
 | `pnpm checks` | Run acceptance, isolation, replay, architecture, and seeded property checks without collecting coverage |
 | `pnpm mutate` | Run a clean baseline and one isolated Vitest process per kernel mutation |
@@ -46,6 +46,19 @@ These counts include the Phase 1 baseline. Only the unit suite supplies coverage
 | A late reply or array-like object could be accepted | Recheck abort signals and enforce arrays while allowing empty tool lists on text | 138 |
 
 The independent checks include a streamed virtual write with exact approval and an interrupted stream that never reaches Hands. A separate local loopback exercise used a synthetic gateway, Node fetch and the compiled example for JSON and SSE. It did not use vendor credentials or measure model quality.
+
+## CLI and session checkpoints
+
+| First failing expectation | Behavior verified after the change | Unit tests |
+| --- | --- | ---: |
+| Overlapping turns succeeded and prior roles were lost | Bound chat history, reject concurrent sends and retain approved virtual data | 142 |
+| Help, profiles, probing and approval returned no observable result | Parse commands, isolate configuration, stream output and guard approvals | 187 |
+| The terminal entry point never opened the profile or handled EOF | Verify exclusive creation, terminal checks and exit codes | 195 |
+| Hidden display controls and incomplete profiles reached unsafe paths | Escape action details, reject placeholders and keep JSON errors structured | 200 |
+| An empty base run ID became a valid derived ID | Validate first and check separate approvals for sequential writes | 202 |
+| A review EOF reopened the prompt and traces lacked timing | End the session safely, show escaped read paths and report elapsed time | 205 |
+
+A separate pseudo-terminal exercise used a temporary home and a local synthetic HTTP gateway. It checked the compiled binary, private profile creation, a probe, JSON mode, streaming chat, write confirmation, read-back, denial and exit. No vendor credentials were used.
 
 ## Interpretation
 

@@ -12,7 +12,7 @@ The offline SDK simulates the following task. A user asks Friday to fix a file. 
 
 ```mermaid
 flowchart TD
-    Client[SDK caller] --> Runtime[Run coordinator]
+    Client[CLI or SDK caller] --> Runtime[Run coordinator]
     Runtime --> Resolver[Resource resolver]
     Resolver --> Registry[(Versioned resources)]
     Runtime --> Harness[Strategy and context compiler]
@@ -39,7 +39,10 @@ The control plane owns resource versions, identity, and worker assignment. The r
 | `@friday/memory` | In-memory implementations of the log, outbox, registry, leases, snapshots, and Mock Hands | protocol, runtime types only |
 | `@friday/testkit` | Composition root, scripted model, virtual clock, and worker simulation | All five packages above |
 | `@friday/provider-compatible` | HTTP requests, streaming decoder and tool correlation | protocol |
-| `@friday/agent` | Async composition root with per-run grants and virtual data | protocol, harness, runtime, memory, provider-compatible |
+| `@friday/agent` | Async single-run and session composition with virtual data | protocol, harness, runtime, memory, provider-compatible |
+| `@friday/cli` | Configuration, terminal I/O, prompts and output formatting | agent, protocol |
+
+The CLI delegates conversation state to the [session SDK](cli.md#session-api). The SDK reuses the virtual workspace within a session and creates a fresh run per turn. The [terminal decision](decisions/003-cli-sessions.md) defines how interactive approval differs from automated input.
 
 The [async SDK](compatible.md) and synchronous TestKit share dispatch, approval, replay and budget logic. Only the compatible provider may issue model HTTP requests. It converts one wire response into model events. The runtime settles a decision once and ignores late responses after cancellation. The [decision record](decisions/002-compatible-provider.md) describes the optional provider call ID.
 

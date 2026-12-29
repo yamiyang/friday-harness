@@ -1,0 +1,87 @@
+# Friday CLI
+
+[Handbook](README.md) / Command line
+
+The CLI runs the headless SDK in the same Node.js process. A model endpoint can receive real requests. Tools operate on a virtual workspace. Friday never gives the model access to the directory where you launched the CLI.
+
+## First session
+
+From the workspace root, use Node.js 22.23.2 and pnpm 11.20.0.
+
+```sh
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm build
+pnpm exec friday --help
+```
+
+Use `pnpm exec friday` for the local binary. For a shorter command in the current shell, add the workspace binaries to your temporary path.
+
+```bash
+export PATH="$PWD/node_modules/.bin:$PATH"
+friday init
+```
+
+Edit `~/.friday/config.json` and replace both placeholders. The API root should include the version prefix when your provider requires one. Friday appends `/chat/completions`.
+
+```json
+{
+  "provider": {
+    "type": "openai-compatible",
+    "baseURL": "https://gateway.example/v1",
+    "model": "your-model-id",
+    "apiKeyEnv": "FRIDAY_API_KEY",
+    "stream": true
+  },
+  "hands": { "type": "mock" }
+}
+```
+
+Load the named variable through your secret manager or use a hidden Bash prompt. The next commands can incur provider charges. Use a model that supports function calling for the virtual file example.
+
+```bash
+read -rs -p 'Gateway API key> ' FRIDAY_API_KEY
+export FRIDAY_API_KEY
+friday doctor
+friday run "Use fs_read to read VERSION" --verbose
+friday chat
+unset FRIDAY_API_KEY
+```
+
+In chat, ask Friday to change VERSION to 2.0.0. Inspect the virtual path and content before answering. Ask for the version again. Type `/exit` or press Ctrl+D to finish. A fresh process starts with VERSION set to `1.0.1` again. The offline `pnpm demo` works without a gateway.
+
+## Command reference
+
+| Command | Behavior |
+| --- | --- |
+| `friday init` | Create a profile using any supplied `FRIDAY_BASE_URL` and `FRIDAY_MODEL` or safe placeholders. Refuse to overwrite an existing file. Create a private directory and request file mode 0600. |
+| `friday doctor` | Send one tool-free model request with a 64-token output reservation. This checks authentication and model access. It does not validate tool support. |
+| `friday run "prompt"` | Run a single task. Use `--` before a prompt starting with a dash. |
+| `friday chat` | Start a multi-turn terminal session. Require a TTY for input, output and diagnostics. |
+| `friday --help` | Print offline help without opening a profile. |
+
+- `--model ID` overrides the selected model for this invocation. It never edits your profile.
+- `--verbose` adds tool requests, step count, charged output tokens and elapsed time on stderr. Chat shows this automatically. Elapsed time includes time spent reviewing a write.
+- `--json` on `run` and `doctor` emits one JSON record on stdout, suppresses streaming display and denies writes. It cannot be combined with `--verbose`.
+- Exit status 0 indicates a successful command or normal chat exit. Status 1 indicates a failed single task or probe. Status 2 indicates invalid arguments, configuration, terminal or local errors.
+
+For example, `friday run "Say hello" --json` could return the following record.
+
+```json
+{"model":"example-model","status":"completed","output":"Hello","steps":1,"used":3}
+```
+
+The `used` field is the charged output budget. Missing provider usage consumes the reserved amount. Text deltas are provisional until a response completes. Use JSON mode and check the exit status for automation.
+
+## Configuration and trust
+
+If no profile exists, set `FRIDAY_BASE_URL`, `FRIDAY_MODEL` and `FRIDAY_API_KEY` for an environment-only run. An existing profile selects the endpoint and the key variable together. Invalid profiles fail locally. The CLI accepts optional `provider.timeoutMs` and `provider.tokenParameter`. Use `max_tokens` for legacy gateways or `stream: false` for JSON-only endpoints. See the [wire protocol](compatible.md) for details.
+
+Keep profiles under your control. Never put a key in a prompt, command argument, URL or JSON file. The CLI rejects a literal `apiKey` property. Only the named environment variable supplies the authorization header. The gateway sees user messages, prior answers and current tool observations. Host variables and host files are unavailable to Mock Hands.
+
+Every write requires its own approval. Only `y` or `yes` at a live prompt allows it. Empty input, other replies, redirected streams and JSON mode deny the request. Ctrl+D at a review denies it and closes the chat. Earlier approved writes remain in the virtual workspace if a later step fails.
+
+## Session API
+
+The CLI calls `createFridaySession(options)` from `@friday/agent`. Each `await session.send(prompt, review)` starts a new budget and journal. The optional async `review(action)` callback receives a copy of the proposed action. Only a literal `true` approves it. Concurrent turns fail with `BUSY`.
+
+The session sends completed user and assistant pairs as separate roles, trimming the oldest whole pairs when necessary. Failed turns and raw prior tool traces stay out of subsequent messages. Each session has its own mock files. Conversation history and files are discarded when the process exits. Persistent replay and remote server connections remain future work.
