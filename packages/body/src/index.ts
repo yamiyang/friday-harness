@@ -49,8 +49,13 @@ export async function connectRemote({
       throw Error('REMOTE_UNAVAILABLE')
     }
   }
+  return protocol(owner, rpc)
+}
+
+type RPC = (method: string, id?: string, data?: unknown, signal?: AbortSignal) => Promise<unknown>
+async function protocol(owner: string, rpc: RPC): Promise<Body> {
   async function discover() {
-    const { id, tools } = await rpc('connect')
+    const { id, tools } = (await rpc('connect')) as { id: string; tools: string[] }
     if (
       !/^docker@1:[a-f0-9-]{36}$/.test(id) ||
       !Array.isArray(tools) ||
@@ -66,7 +71,7 @@ export async function connectRemote({
     data: unknown,
     signal?: AbortSignal,
   ): Promise<BodyStatus> {
-    const r = await rpc(method, id, data, signal)
+    const r = (await rpc(method, id, data, signal)) as BodyStatus
     if (
       r.executionId !== executionId ||
       !['unknown', 'running', 'failed', 'completed', 'cancelled'].includes(r.status) ||
@@ -108,3 +113,43 @@ export async function connectRemote({
   }
 }
 export { serveDocker, settings } from './host.js'
+
+export function sshTarget(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^(?:[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}@)?[A-Za-z0-9_][A-Za-z0-9_.-]{0,252}$/.test(value)
+  )
+}
+export type Managed = { body: Body; close(): Promise<void> }
+export type DockerOptions = { scope: Binding; image?: string; exec?: boolean }
+import { startSession } from './host.js'
+export async function connectDocker(options: DockerOptions): Promise<Managed> {
+  const scope = structuredClone(options.scope)
+  const { dispatch, close } = await startSession({ ...options, scope })
+  const body = await protocol(bindingKey(scope), async (method, id, data) =>
+    dispatch({ version: 1, scope, method, id, data }),
+  )
+  return { body, close }
+}
+export { serveStdio } from './stdio.js'
+import { pipe } from './ssh.js'
+export async function connectSSH({
+  scope: input,
+  target,
+  image,
+  exec = false,
+  agentSocket,
+}: DockerOptions & { target: string; agentSocket?: string }): Promise<Managed> {
+  if (!sshTarget(target)) throw Error('INVALID_SSH_TARGET')
+  const { tenant, principal, session, workspace } = input
+  const scope = { tenant, principal, session, workspace }
+  const owner = bindingKey(scope)
+  const { rpc, close } = pipe(target, scope, exec, image, agentSocket)
+  try {
+    const body = await protocol(owner, rpc)
+    return { body, close }
+  } catch {
+    await close()
+    throw Error('SSH_UNAVAILABLE')
+  }
+}

@@ -16,6 +16,8 @@ const host = vi.hoisted(() => ({
 const disk = vi.hoisted(() => ({
   readFileSync: vi.fn(),
   mkdirSync: vi.fn(),
+  renameSync: vi.fn(),
+  rmSync: vi.fn(),
   writeFileSync: vi.fn(),
 }))
 const prompt = vi.hoisted(() => ({ once: vi.fn(), question: vi.fn(), close: vi.fn() }))
@@ -25,6 +27,7 @@ vi.mock('node:fs', () => disk)
 vi.mock('node:readline', () => ({ createInterface: () => prompt }))
 beforeEach(() => {
   vi.resetAllMocks()
+  lifecycle.close.mockResolvedValue(undefined)
   host.exitCode = -1
   host.stdin.isTTY = host.stdout.isTTY = host.stderr.isTTY = true
   disk.readFileSync.mockImplementation(() => {
@@ -90,8 +93,18 @@ test.each(['stdin', 'stdout', 'stderr'] as const)(
   },
 )
 
-const lifecycle = vi.hoisted(() => ({ start: vi.fn(), close: vi.fn() }))
-vi.mock('@friday/body', () => ({ serveDocker: lifecycle.start }))
+const lifecycle = vi.hoisted(() => ({
+  start: vi.fn(),
+  close: vi.fn(),
+  local: vi.fn(),
+  ssh: vi.fn(),
+}))
+vi.mock('@friday/body', () => ({
+  serveDocker: lifecycle.start,
+  connectDocker: lifecycle.local,
+  connectSSH: lifecycle.ssh,
+  sshTarget: () => true,
+}))
 test.each(['SIGTERM', 'SIGINT', 'ttl'])(
   'standalone worker closes on %s without a model profile',
   async (reason) => {
@@ -125,3 +138,59 @@ test('worker startup failure is redacted', async () => {
   expect(host.stderr.write).toHaveBeenCalledWith('WORKER_ERROR\n')
   expect(host.exitCode).toBe(2)
 })
+test('store defaults separately by private atomic rename', async () => {
+  host.argv = ['node', 'friday', 'body', 'use', 'docker']
+  await main()
+  expect(host.exitCode).toBe(0)
+  expect(disk.readFileSync).toHaveBeenCalledWith('/fake-home/.friday/bodies.json', 'utf8')
+  const [path, value, opts] = disk.writeFileSync.mock.calls[0]!
+  expect(JSON.parse(value).selected).toBe('docker')
+  expect(opts).toEqual({ flag: 'wx', mode: 0o600 })
+  expect(disk.renameSync).toHaveBeenCalledWith(path, '/fake-home/.friday/bodies.json')
+})
+test('failed registry writes clean up the private temporary file', async () => {
+  host.argv = ['node', 'friday', 'body', 'use', 'docker']
+  disk.renameSync.mockImplementation(() => {
+    throw Error('private')
+  })
+  await main()
+  expect(host.exitCode).toBe(2)
+  expect(disk.rmSync).toHaveBeenCalledOnce()
+  expect(host.stderr.write).toHaveBeenCalledWith('REGISTRY_IO\n')
+})
+import { MockBody } from '@friday/agent'
+test.each(['docker', 'ssh'])(
+  'open a temporary %s workspace on the terminal host and dispose it on normal exit',
+  async (kind) => {
+    host.argv = ['node', 'friday', 'chat', ...(kind === 'ssh' ? ['--ssh', 'build'] : ['--docker'])]
+    const once = vi.fn(),
+      off = vi.fn()
+    Object.assign(host, { once, off })
+    prompt.question.mockImplementation((_q, cb) => cb('/exit'))
+    const launch = kind === 'ssh' ? lifecycle.ssh : lifecycle.local
+    launch.mockResolvedValue({ body: new MockBody(), close: lifecycle.close })
+    await main()
+    expect(host.exitCode).toBe(0)
+    expect(launch).toHaveBeenCalledOnce()
+    expect(lifecycle.close).toHaveBeenCalledOnce()
+    expect(off).toHaveBeenCalledTimes(2)
+  },
+)
+test.each(['SIGTERM', 'SIGINT'])(
+  '%s cleans up before exiting during an interactive prompt',
+  async (sig) => {
+    host.argv = ['node', 'friday', 'chat', '--docker']
+    const once = vi.fn(),
+      off = vi.fn(),
+      exit = vi.fn()
+    Object.assign(host, { once, off, exit })
+    lifecycle.local.mockResolvedValue({ body: new MockBody(), close: lifecycle.close })
+    prompt.question.mockImplementation((_q, cb) => {
+      once.mock.calls.find((c) => c[0] === sig)![1]()
+      cb('/exit')
+    })
+    await main()
+    expect(lifecycle.close).toHaveBeenCalledOnce()
+    expect(exit).toHaveBeenCalledWith(sig === 'SIGTERM' ? 143 : 130)
+  },
+)

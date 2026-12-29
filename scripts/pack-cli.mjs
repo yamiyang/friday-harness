@@ -26,7 +26,7 @@ try {
     type: 'module',
     engines,
     bin,
-    files: [bin.fridai],
+    files: [bin.fridai, 'bin/worker.mjs'],
     repository: { type: 'git', url: 'git+https://github.com/yamiyang/friday.git' },
     license: 'UNLICENSED',
   }
@@ -46,6 +46,7 @@ try {
   } finally {
     await bundle.close()
   }
+  copyFileSync('packages/body/dist/worker.mjs', join(stage, 'bin/worker.mjs'))
   chmodSync(file, 0o755)
   const packed = execFileSync(
     'npm',

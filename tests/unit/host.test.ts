@@ -99,3 +99,63 @@ test('Docker errors are opaque', async () => {
   await expect(serveDocker(env)).rejects.toThrow('DOCKER_ERROR')
   expect(http.listen).not.toHaveBeenCalled()
 })
+import { connectDocker } from '@friday/body'
+import { digest } from '@friday/protocol'
+const image = 'sha256:' + '9'.repeat(64)
+test('local Docker uses a pinned image and owns one worker without HTTP', async () => {
+  const managed = await connectDocker({ scope, image, exec: true })
+  try {
+    expect(await managed.body.capabilities({ ...scope, run: 'task' })).toEqual([
+      'fs.read',
+      'fs.write',
+      'sandbox.exec',
+    ])
+    expect(http.create).not.toHaveBeenCalled()
+    const operationId = digest('op')
+    const action = { name: 'fs.read', args: { path: 'src/info' } }
+    const executionId = operationId + '/1'
+    const stream = managed.body.execute(
+      {
+        version: 1,
+        scope: { ...scope, run: 'task' },
+        action,
+        bodyId: managed.body.id,
+        operationId,
+        executionId,
+        attempt: 1,
+        manifestDigest: digest('m'),
+      },
+      new AbortController().signal,
+    )
+    const iter = stream[Symbol.asyncIterator]()
+    expect((await iter.next()).value.type).toBe('progress')
+    expect((await managed.body.inspect(executionId)).status).toBe('completed')
+    expect(engine.mock.calls[1]![1]).toContain('src/info')
+  } finally {
+    await managed.close()
+  }
+  expect(engine.mock.calls.at(-1)![1]).toEqual(['rm', '-f', container])
+})
+test.each([false, true])(
+  'automatically resolve the pinned default Alpine image, cache miss %s',
+  async (missing) => {
+    if (missing) {
+      engine.mockImplementationOnce((_cmd, _args, _options, cb) => cb(Error()))
+      engine.mockImplementationOnce((_cmd, _args, _options, cb) => cb(null, 'pulled'))
+    }
+    engine.mockImplementationOnce((_cmd, _args, _options, cb) => cb(null, image + '\n'))
+    const managed = await connectDocker({ scope })
+    const args = engine.mock.calls.map((c) => c[1])
+    expect(args[0].at(-1)).toMatch(/^alpine@sha256:[0-9a-f]{64}$/)
+    expect(args.filter((a) => a[0] === 'pull')).toHaveLength(missing ? 1 : 0)
+    expect(args.at(-1)).toContain(image)
+    expect(await managed.body.capabilities({ ...scope, run: 'r' })).not.toContain('sandbox.exec')
+    await managed.close()
+  },
+)
+test('invalid binding never spins up a container', async () => {
+  await expect(connectDocker({ scope: { ...scope, session: '' }, image })).rejects.toThrow(
+    'INVALID_SCOPE',
+  )
+  expect(engine).not.toHaveBeenCalled()
+})

@@ -1,5 +1,13 @@
-import { connectRemote, settings, serveDocker, type RemoteOptions } from '@friday/body'
-import { parseArgs } from 'node:util'
+import {
+  connectRemote,
+  settings,
+  serveDocker,
+  type Managed,
+  type Binding,
+  type RemoteOptions,
+} from '@friday/body'
+import { parse } from './syntax.js'
+import { registry, BodyError, type Target } from './registry.js'
 import { createFridaySession, type FridayOptions } from '@friday/agent'
 import type { Action } from '@friday/protocol'
 
@@ -7,30 +15,19 @@ export interface ConsoleIO {
   env: Record<string, string | undefined>
   now(): number
   interactive: boolean
+  readBodies?(): string | undefined
+  saveBodies?(data: string): void
   readConfig(): string | undefined
   saveConfig(value: string): void
   write(text: string): void
   error(text: string): void
   ask(prompt: string): Promise<string | undefined>
+  openBody?(options: Target & { scope: Binding; exec: boolean }): Promise<Managed>
   waitForStop?(): Promise<void>
   bodyTransport?: RemoteOptions['transport']
   transport?: FridayOptions['transport']
 }
 
-const help = `FridAI  ·  Mock Body by default
-
-  fridai init                         Create a local profile without a key
-  fridai doctor [--json]              Send one live model probe
-  fridai run "prompt" [--json]        Run a single task
-  fridai chat                         Start an interactive session
-
-  fridai worker                       Serve one Docker workspace on loopback
-
-Add --remote to run or chat to use a configured Docker worker.
-The friday alias supports every command, including friday run and friday chat.
-Use --model ID to override the model or --verbose for diagnostics.
-Model calls can incur charges. Only an interactive reviewer can approve writes.
-`
 const clean = (value: string) =>
   value.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, '')
 
@@ -39,31 +36,6 @@ function visible(value: unknown) {
     /[\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g,
     (ch) => '\\u' + ch.charCodeAt(0).toString(16).padStart(4, '0'),
   )
-}
-
-function parse(argv: string[]) {
-  const { values, positionals } = parseArgs({
-    args: argv,
-    allowPositionals: true,
-    options: {
-      help: { type: 'boolean', short: 'h' },
-      model: { type: 'string' },
-      remote: { type: 'boolean' },
-      verbose: { type: 'boolean' },
-      json: { type: 'boolean' },
-    },
-  })
-  const [command = 'help', prompt] = positionals
-  if (values.help || command === 'help') return
-  if (
-    !['init', 'run', 'doctor', 'chat', 'worker'].includes(command) ||
-    (command === 'run' ? positionals.length !== 2 || !prompt!.trim() : positionals.length !== 1) ||
-    ((command === 'init' || command === 'worker') && Object.keys(values).length) ||
-    (command === 'doctor' && values.remote) ||
-    (values.json && (values.verbose || command === 'chat'))
-  )
-    throw Error()
-  return { command, prompt, ...values }
 }
 
 function template(env: ConsoleIO['env']) {
@@ -103,7 +75,9 @@ function profile(raw: string) {
 
 export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
   let diagnostic = 'USAGE'
-  let machine = false
+  let machine = argv
+    .slice(0, argv.includes('--') ? argv.indexOf('--') : argv.length)
+    .includes('--json')
   function fail(code: string, message: string) {
     if (machine) io.write(JSON.stringify({ status: 'failed', output: code }) + '\n')
     else io.error(message + '\n')
@@ -111,11 +85,16 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
   }
   try {
     const args = parse(argv)
-    if (!args) {
-      io.write(help)
+    if (args.helpText !== undefined) {
+      io.write(args.helpText)
       return 0
     }
-    const { command, json, verbose, remote } = args
+    const { command, json, verbose } = args
+    if (command === 'body') {
+      diagnostic = 'REGISTRY_IO'
+      registry(io, args).manage()
+      return 0
+    }
     if (command === 'worker') {
       diagnostic = 'WORKER_ERROR'
       const host = await serveDocker(io.env)
@@ -165,121 +144,141 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
     if (!apiKey)
       return fail('MISSING_API_KEY', 'Set ' + provider.apiKeyEnv + ' before calling the model.')
     if (apiKey === io.env.FRIDAY_BODY_TOKEN) throw Error()
-    let adapter: Partial<FridayOptions> = {}
-    if (remote) {
-      diagnostic = 'BODY_UNAVAILABLE'
-      const auth = settings(io.env)
-      const body = await connectRemote({
-        ...auth,
-        url: io.env.FRIDAY_BODY_URL!,
-        transport: io.bodyTransport,
-      })
-      adapter = {
-        body,
-        scope: { ...auth.scope, run: crypto.randomUUID() },
-        tools: [{ name: 'sandbox.exec', fields: ['command'], write: true, approval: true }],
-        grants: ['fs.read', 'fs.write', 'sandbox.exec'],
-        prompt: {
-          projectRules:
-            'Remote Docker workspace at /workspace. Use relative file paths. Commands run in the container with no external network. Writes and commands need explicit approval.',
+    let managed: Managed | undefined
+    try {
+      let adapter: Partial<FridayOptions> = {}
+      let label = 'Mock Body',
+        destination = 'virtual'
+      const target = probe ? undefined : registry(io, args).resolve()
+      if (target && target.type !== 'mock') {
+        const remote = target.type === 'remote'
+        label = remote
+          ? 'Remote Docker'
+          : target.type === 'ssh'
+            ? 'SSH ' + target.target
+            : 'Local Docker'
+        destination = remote ? 'remote' : label
+        diagnostic = 'BODY_UNAVAILABLE'
+        let scope: Binding
+        let body
+        if (remote) {
+          const auth = settings(io.env)
+          scope = auth.scope
+          body = await connectRemote({
+            ...auth,
+            url: io.env.FRIDAY_BODY_URL!,
+            transport: io.bodyTransport,
+          })
+        } else {
+          scope = {
+            tenant: 'local',
+            workspace: 'workspace',
+            principal: 'user',
+            session: crypto.randomUUID(),
+          }
+          managed = await io.openBody!({ ...target, scope, exec: io.env.FRIDAY_BODY_EXEC === '1' })
+          body = managed.body
+        }
+        adapter = {
+          body,
+          scope: { ...scope, run: crypto.randomUUID() },
+          tools: [{ name: 'sandbox.exec', fields: ['command'], write: true, approval: true }],
+          grants: ['fs.read', 'fs.write', 'sandbox.exec'],
+          prompt: {
+            projectRules:
+              label +
+              ' workspace at /workspace. Use relative file paths. Commands run in the container with no external network. Writes and commands need explicit approval.',
+          },
+        }
+      }
+      const session = createFridaySession({
+        ...provider,
+        apiKey,
+        model,
+        transport: io.transport,
+        prompt: probe ? undefined : {},
+        grants: probe ? [] : ['fs.write', 'fs.read'],
+        files: { VERSION: '1.0.1' },
+        limits: probe ? { steps: 1, reserve: 64 } : {},
+        ...adapter,
+        onEvent(event) {
+          if (!json && !probe && event.type === 'text.delta') io.write(clean(event.text))
+          if ((chat || verbose) && event.type === 'completed' && event.reply.kind === 'tool') {
+            const { name, args } = event.reply.action
+            const detail =
+              name === 'fs.read' && typeof args.path === 'string'
+                ? '(' + visible(args.path) + ')'
+                : ''
+            io.error('Requested ' + name + detail + '\n')
+          }
         },
-      }
-    }
-    const session = createFridaySession({
-      ...provider,
-      apiKey,
-      model,
-      transport: io.transport,
-      prompt: probe ? undefined : {},
-      grants: probe ? [] : ['fs.write', 'fs.read'],
-      files: { VERSION: '1.0.1' },
-      limits: probe ? { steps: 1, reserve: 64 } : {},
-      ...adapter,
-      onEvent(event) {
-        if (!json && !probe && event.type === 'text.delta') io.write(clean(event.text))
-        if ((chat || verbose) && event.type === 'completed' && event.reply.kind === 'tool') {
-          const { name, args } = event.reply.action
-          const detail =
-            name === 'fs.read' && typeof args.path === 'string'
-              ? '(' + visible(args.path) + ')'
-              : ''
-          io.error('Requested ' + name + detail + '\n')
+      })
+      diagnostic = 'CLI_ERROR'
+      let closed = false
+      let uncertain = false
+      const hint =
+        'Write outcome unknown. Use /reconcile to check the original receipt or /exit to stop.\n'
+      async function review(action: Action) {
+        if (!io.interactive || json) return false
+        const reply = await io.ask(
+          'Approve ' + destination + ' ' + action.name + ' ' + visible(action.args) + '? [y/N] ',
+        )
+        if (reply === undefined) {
+          closed = true
+          return false
         }
-      },
-    })
-    diagnostic = 'CLI_ERROR'
-    let closed = false
-    let uncertain = false
-    const hint =
-      'Write outcome unknown. Use /reconcile to check the original receipt or /exit to stop.\n'
-    async function review(action: Action) {
-      if (!io.interactive || json) return false
-      const reply = await io.ask(
-        (remote ? 'Approve remote ' : 'Approve virtual ') +
-          action.name +
-          ' ' +
-          visible(action.args) +
-          '? [y/N] ',
-      )
-      if (reply === undefined) {
-        closed = true
-        return false
+        return /^(y|yes)$/i.test(reply.trim())
       }
-      return /^(y|yes)$/i.test(reply.trim())
-    }
-    if (chat)
-      io.write(
-        'FridAI  ·  ' +
-          clean(model) +
-          '  ·  ' +
-          (remote ? 'Remote Docker' : 'Mock Body') +
-          '  ·  /exit to quit\n',
-      )
-    do {
-      let input = probe ? 'Reply with OK.' : args.prompt!
-      if (chat) {
-        const line = await io.ask('❯ ')
-        if (line === undefined || line.trim() === '/exit') return 0
-        if (!line.trim()) continue
-        input = line
-      }
-      const start = io.now()
-      if (uncertain && input.trim() !== '/reconcile') {
-        io.error(hint)
-        continue
-      }
-      const state = uncertain
-        ? await session.reconcileBody(review).catch(() => undefined)
-        : await session.send(input, review)
-      if (!state || (chat && state.status === 'needs_reconciliation')) {
-        uncertain = true
-        io.error(hint)
-        continue
-      }
-      uncertain = false
-      const { status, output, step: steps, used } = state
-      const ok = status === 'completed'
-      if (json) io.write(JSON.stringify({ model, status, output, steps, used }) + '\n')
-      else {
-        if (!ok) io.error('FridAI failed · ' + output + '\n')
-        else io.write(probe ? 'Connected · ' + clean(model) + '\n' : '\n')
-        if (chat || verbose) {
-          const elapsed = Math.round(io.now() - start)
-          io.error(
-            steps +
-              (steps === 1 ? ' step' : ' steps') +
-              ' · ' +
-              used +
-              ' output tokens · ' +
-              elapsed +
-              ' ms\n',
-          )
+      if (chat) io.write('FridAI  ·  ' + clean(model) + '  ·  ' + label + '  ·  /exit to quit\n')
+      do {
+        let input = probe ? 'Reply with OK.' : args.prompt!
+        if (chat) {
+          const line = await io.ask('❯ ')
+          if (line === undefined || line.trim() === '/exit') return 0
+          if (!line.trim()) continue
+          input = line
         }
-      }
-      if (!chat) return ok ? 0 : 1
-      if (closed) return 0
-    } while (true)
-  } catch {
+        const start = io.now()
+        if (uncertain && input.trim() !== '/reconcile') {
+          io.error(hint)
+          continue
+        }
+        const state = uncertain
+          ? await session.reconcileBody(review).catch(() => undefined)
+          : await session.send(input, review)
+        if (!state || (chat && state.status === 'needs_reconciliation')) {
+          uncertain = true
+          io.error(hint)
+          continue
+        }
+        uncertain = false
+        const { status, output, step: steps, used } = state
+        const ok = status === 'completed'
+        if (json) io.write(JSON.stringify({ model, status, output, steps, used }) + '\n')
+        else {
+          if (!ok) io.error('FridAI failed · ' + output + '\n')
+          else io.write(probe ? 'Connected · ' + clean(model) + '\n' : '\n')
+          if (chat || verbose) {
+            const elapsed = Math.round(io.now() - start)
+            io.error(
+              steps +
+                (steps === 1 ? ' step' : ' steps') +
+                ' · ' +
+                used +
+                ' output tokens · ' +
+                elapsed +
+                ' ms\n',
+            )
+          }
+        }
+        if (!chat) return ok ? 0 : 1
+        if (closed) return 0
+      } while (true)
+    } finally {
+      await managed?.close()
+    }
+  } catch (error) {
+    if (error instanceof BodyError) diagnostic = error.message
     return fail(diagnostic, diagnostic)
   }
 }

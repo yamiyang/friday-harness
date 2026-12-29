@@ -77,8 +77,11 @@ test.each([
 ])('usage errors redact arguments %#', async (...args) => {
   const t = setup(args)
   expect(await t.run()).toBe(2)
-  expect(t.errors()).toContain('USAGE')
-  expect(t.errors()).not.toContain('private')
+  if (args.includes('--json')) {
+    expect(t.errors()).toBe('')
+    expect(JSON.parse(t.output())).toEqual({ status: 'failed', output: 'USAGE' })
+  } else expect(t.errors()).toContain('USAGE')
+  expect(t.errors() + t.output()).not.toContain('private')
   expect(t.wire).not.toHaveBeenCalled()
 })
 test('init writes a mock-only template with a variable name and no secret', async () => {
@@ -500,4 +503,64 @@ test('chat never redispatches an uncertain write and recovers through /reconcile
   expect(t.output()).toContain('recovered')
   expect(calls.filter((c) => c.method === 'execute')).toHaveLength(1)
   expect(t.wire).toHaveBeenCalledTimes(2)
+})
+test('option terminator protects prompts that look like switches', async () => {
+  const t = setup(['run', '--', '--json'], settings)
+  expect(await t.run()).toBe(0)
+  expect(t.body().messages.at(-1).content).toBe('--json')
+  expect(t.output()).toBe('hello\n')
+})
+test('a named target is honored and an explicit mock overrides it for just one turn', async () => {
+  const t = setup(['run', 'hi'], settings)
+  const stored = JSON.stringify({ version: 1, selected: 'docker', entries: [] })
+  t.io.readBodies = () => stored
+  const close = vi.fn()
+  const body = new MockBody()
+  t.io.openBody = vi.fn(async () => ({ body, close }))
+  expect(await t.run()).toBe(0)
+  expect(t.io.openBody).toHaveBeenCalledWith(expect.objectContaining({ type: 'docker' }))
+  expect(close).toHaveBeenCalledOnce()
+  expect(await runCLI(['run', 'hi', '--body', 'mock'], t.io)).toBe(0)
+  expect(t.io.openBody).toHaveBeenCalledOnce()
+  expect(await runCLI(['run', 'hi', '--body', 'absent'], t.io)).toBe(2)
+  expect(t.errors()).toContain('BODY_NOT_FOUND')
+})
+import { MockBody } from '@friday/agent'
+test.each([['--docker'], ['--ssh', 'dev@linux'], ['--body', 'build']])(
+  'temporary selection %# cleans up on provider failure',
+  async (...args) => {
+    const t = setup(['run', 'hi', ...args], settings)
+    t.io.readBodies = () =>
+      JSON.stringify({
+        version: 1,
+        selected: 'mock',
+        entries: [{ name: 'build', type: 'ssh', target: 'box' }],
+      })
+    const close = vi.fn()
+    t.io.openBody = vi.fn(async () => ({ body: new MockBody(), close }))
+    t.wire.mockRejectedValueOnce(Error('offline'))
+    expect(await t.run()).toBe(1)
+    expect(t.io.openBody).toHaveBeenCalledWith(
+      expect.objectContaining({ type: args[0] === '--docker' ? 'docker' : 'ssh' }),
+    )
+    expect(close).toHaveBeenCalledOnce()
+  },
+)
+test('bad direct SSH input cannot reach an opener or model', async () => {
+  const t = setup(['run', 'x', '--ssh', 'bad host'], settings)
+  t.io.openBody = vi.fn()
+  expect(await t.run()).toBe(2)
+  expect(t.io.openBody).not.toHaveBeenCalled()
+  expect(t.wire).not.toHaveBeenCalled()
+})
+test('managed chat identifies the actual destination and cleans up on EOF', async () => {
+  const t = setup(['chat', '--ssh', 'dest'], settings, tool())
+  t.io.interactive = true
+  const close = vi.fn()
+  t.io.openBody = async () => ({ body: new MockBody(), close })
+  vi.mocked(t.io.ask).mockResolvedValueOnce('write')
+  expect(await t.run()).toBe(0)
+  expect(t.output()).toContain('SSH dest')
+  expect(vi.mocked(t.io.ask).mock.calls[1]![0]).toContain('SSH dest')
+  expect(close).toHaveBeenCalledOnce()
 })

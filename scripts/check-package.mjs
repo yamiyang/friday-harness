@@ -26,6 +26,7 @@ try {
   assert.deepEqual(run('tar', ['-tzf', file]).trim().split('\n').sort(), [
     'package/README.md',
     'package/bin/friday.mjs',
+    'package/bin/worker.mjs',
     'package/package.json',
   ])
   run('npm', [
@@ -43,6 +44,12 @@ try {
   const alias = join(prefix, 'bin', 'friday')
   const help = run(primary, ['--help'])
   assert.match(help, /fridai chat/)
+  assert.equal(run(alias, ['--version']).trim(), manifest.version)
+  run(primary, ['body', 'add', 'dev', '--ssh', 'user@build'])
+  run(alias, ['body', 'use', 'dev'])
+  assert.equal(JSON.parse(run(primary, ['body', 'show', '--json'])).target, 'user@build')
+  run(primary, ['body', 'use', 'mock'])
+  run(alias, ['body', 'remove', 'dev'])
   assert.equal(run(alias, ['--help']), help)
   run(primary, ['init'])
   const config = join(home, '.friday', 'config.json')

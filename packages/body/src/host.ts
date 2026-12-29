@@ -81,3 +81,29 @@ export async function serveDocker(env: Env) {
     },
   }
 }
+
+const alpine = 'alpine@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f'
+async function defaultImage() {
+  const inspect = () => docker(['image', 'inspect', '--format', '{{.Id}}', alpine])
+  try {
+    return (await inspect()).trim()
+  } catch {
+    await docker(['pull', '--quiet', alpine])
+    return (await inspect()).trim()
+  }
+}
+export async function startSession({
+  scope,
+  image,
+  exec,
+}: {
+  scope: Binding
+  image?: string
+  exec?: boolean
+}) {
+  bindingKey(scope)
+  const token = crypto.randomUUID()
+  const box = await startDocker(image ?? (await defaultImage()), docker)
+  const worker = createWorker({ box, token, scope, exec })
+  return { dispatch: (msg: unknown) => worker(bearer(token), msg), close: box.close }
+}
