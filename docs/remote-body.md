@@ -4,7 +4,7 @@
 
 For automatic local or SSH deployment, see [managed workspaces](commands.md). This guide covers the standalone HTTP service.
 
-One worker owns one disposable Linux container and one session. The Brain runs the model loop and asks the reviewer for approval. The worker needs a separate Body token and Docker access. Keep the model key on the Brain. The default CLI still uses the virtual workspace.
+One worker owns one disposable Linux container and one session. The Brain runs the model loop and asks the reviewer for approval. The worker needs a separate Body token and Docker access. Keep the model key on the Brain. The default CLI uses the [current project](local-body.md). Select the HTTP worker explicitly.
 
 ## Try it on one Linux host
 

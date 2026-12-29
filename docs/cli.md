@@ -35,7 +35,7 @@ friday --help
 
 If you already have the archive, install it with `npm install -g` and the path to the file. Check for conflicting commands before installing globally. The archive includes the bundled runtime and needs no private workspace packages. The pack command verifies both names with an offline install in a temporary prefix. It does not publish anything.
 
-New profiles contain `"body": { "type": "local" }`. Keep the generated `body` field unchanged. Existing profiles using `hands` continue to work unchanged. Do not specify both. The selected Body lives separately in `~/.friday/bodies.json`. Model profiles never load executable adapters. The [SDK guide](body.md) covers programmatic Body selection and system instructions.
+New profiles contain `"body": { "type": "local" }`. Keep the generated `body` field unchanged. Older profiles using `hands` remain readable. [Review the default change](local-body.md#sdk-and-upgrades) before using an older profile. Do not specify both. The selected Body lives separately in `~/.friday/bodies.json`. Model profiles never load executable adapters. The [SDK guide](body.md) covers programmatic Body selection and system instructions.
 
 ## First session
 

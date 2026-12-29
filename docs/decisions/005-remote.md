@@ -1,6 +1,6 @@
 # ADR 005 · A session-bound Docker worker
 
-**Accepted for Phase 3**
+**Accepted for Phase 3** · [ADR 007](007-local.md) supersedes the earlier workspace default.
 
 ## Decision
 

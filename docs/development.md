@@ -38,9 +38,9 @@ Keep command IDs, logical operation keys, and attempt IDs distinct. A retry gets
 - Fail closed on a missing permission, unknown tool, mismatched resource version, or stale lease. A previous approval cannot authorize different arguments.
 - Never record credentials in prompts, fixtures, logs, exception messages, snapshots, or repository files. Do not copy the host environment into a sandbox.
 - Phase 1 uses scripted model responses only. Prohibit vendor SDKs, model endpoint configuration, live fallback requests, shell execution, and network-dependent tests.
-- Phase 2 permits model HTTP only in `@friday/provider-compatible`. Keep provider options explicit, use a synthetic transport in tests and keep the live example outside automated verification. Use the Mock Body or an injected offline fixture in tests. Keep authorization in the host and kernel.
+- Phase 2 permits model HTTP only in `@friday/provider-compatible`. Keep provider options explicit, use a synthetic transport in tests and keep the live example outside automated verification. Use a synthetic model in every automated test. Keep MockBody in TestKit for unit tests only. Exercise real local adapters inside disposable test directories. Keep authorization in the host and kernel.
 - Phase 3 permits remote Body HTTP in `@friday/body`. Only its host adapter may listen on loopback and invoke the Docker CLI. Keep the unit suite independent of Docker and the network. The separate Docker acceptance test uses synthetic model responses.
-- Add every CLI route to the [command reference](commands.md) and its parser. Keep Docker and SSH host I/O behind the Body adapter. Use test doubles in unit tests and an isolated OpenSSH service in CI.
+- Add every CLI route to the [command reference](commands.md) and its parser. Keep host file, shell, Docker and SSH I/O behind their Body adapters. Local commands require a separate explicit opt-in and approval. Use test doubles in unit tests and an isolated OpenSSH service in CI.
 - Keep profile and terminal access in the CLI host adapter. Inject console I/O, time and transport for command tests. A command may request review but cannot grant itself write access.
 
 ## 5. Change review

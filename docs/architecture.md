@@ -36,18 +36,18 @@ The control plane owns resource versions, identity, and worker assignment. The r
 | `@friday/kernel` | State transitions, admission rules, budget reservations, and approval binding | protocol |
 | `@friday/harness` | Strategy, context assembly, plugin lifecycle, skill activation, and manifest resolution | protocol, kernel |
 | `@friday/runtime` | Run coordination, effect dispatch, snapshots, recovery, and adapter interfaces | protocol, kernel, harness |
-| `@friday/memory` | In-memory implementations of the log, outbox, registry, leases, snapshots, and Mock Body | protocol, runtime types only |
-| `@friday/testkit` | Composition root, scripted model, virtual clock, and worker simulation | All five packages above |
+| `@friday/memory` | In-memory implementations of the log, outbox, registry, leases and snapshots | protocol, runtime types only |
+| `@friday/testkit` | Test fixtures, scripted model, MockBody, virtual clock and worker simulation | All five packages above |
 | `@friday/provider-compatible` | HTTP requests, streaming decoder and tool correlation | protocol |
-| `@friday/agent` | Async single-run and session composition with virtual data | protocol, harness, runtime, memory, provider-compatible |
-| `@friday/body` | Local adapter, SSH channel, HTTP worker, receipt ledger and Docker driver | protocol, Node built-ins |
+| `@friday/agent` | Async single-run and session composition | protocol, harness, runtime, memory, provider-compatible, body |
+| `@friday/body` | Local project files, opt-in host commands, SSH channel, HTTP worker, receipt ledger and Docker driver | protocol, Node built-ins |
 | `@friday/cli` | Configuration, worker lifetime, terminal I/O, prompts and output formatting | agent, body, protocol |
 
-The CLI delegates conversation state to the [session SDK](cli.md#session-api). The SDK reuses the virtual workspace within a session and creates a fresh run per turn. The [terminal decision](decisions/003-cli-sessions.md) defines how interactive approval differs from automated input.
+The CLI delegates conversation state to the [session SDK](cli.md#session-api). The SDK reuses the selected workspace within a session and creates a fresh run per turn. The [terminal decision](decisions/003-cli-sessions.md) defines how interactive approval differs from automated input.
 
 The [async SDK](compatible.md) and synchronous TestKit share dispatch, approval, replay and budget logic. Only the compatible provider may issue model HTTP requests. It converts one wire response into model events. The runtime settles a decision once and ignores late responses after cancellation. The [decision record](decisions/002-compatible-provider.md) describes the optional provider call ID.
 
-The [Body Protocol](body.md) lets an SDK caller bind one adapter per run or session. The [decision record](decisions/004-body.md) covers receipt correlation and backward compatibility. The CLI selects the virtual adapter by default. The [Docker worker](remote-body.md) provides opt-in remote execution. [ADR 005](decisions/005-remote.md) describes the session boundary and its limits. [ADR 006](decisions/006-managed.md) adds automatic workspace lifetime management and SSH deployment.
+The [Body Protocol](body.md) lets an SDK caller bind one adapter per run or session. The [decision record](decisions/004-body.md) covers receipt correlation and backward compatibility. The CLI defaults to [LocalBody](local-body.md) for trusted personal projects. [ADR 007](decisions/007-local.md) describes how explicit grants and tenant scopes protect SDK users. The [Docker worker](remote-body.md) provides opt-in remote execution. [ADR 005](decisions/005-remote.md) describes the session boundary and its limits. [ADR 006](decisions/006-managed.md) adds automatic workspace lifetime management and SSH deployment.
 
 ## 2. Identity and resource selection
 
@@ -116,7 +116,7 @@ For example, if a worker disappears immediately after writing a patch, its repla
 - **Context.** Stabilize the prompt prefix and sort tools by ID. Record fragment origins, estimated cost, and trimming decisions. Preserve tool requests with their results. Fail explicitly if required content exceeds the budget.
 - **Skills.** Discover metadata first, load instructions on activation, and fetch references on demand. Scripts go through the tool policy. A Skill cannot grant itself permissions.
 - **MCP.** Mock tool discovery and invocation. Namespace tools by server and isolate credentials and stateful connections by identity. Shared configuration never implies shared access.
-- **Sandbox.** Give each run its own simulated working copy, temporary files, and allowlisted environment. Do not inherit host variables. Only approved outputs may enter a workspace snapshot. Simulated isolation provides no operating-system security guarantee. Phase 3 adds a separate ephemeral container per remote worker session. A real container still shares the host kernel.
+- **Sandbox.** LocalBody operates on the trusted project and offers no OS sandbox. TestKit gives each run its own simulated working copy, temporary files and allowlisted environment. Do not inherit host variables. Only approved outputs may enter a workspace snapshot. Simulated isolation provides no operating-system security guarantee. Phase 3 adds a separate ephemeral container per remote worker session. A real container still shares the host kernel.
 
 ## 7. Deployment boundary
 

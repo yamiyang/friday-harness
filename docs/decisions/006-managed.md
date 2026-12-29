@@ -1,6 +1,6 @@
 # ADR 006 · Managed local and SSH sessions
 
-**Accepted**
+**Accepted** · [ADR 007](007-local.md) supersedes the earlier workspace default.
 
 ## Context
 

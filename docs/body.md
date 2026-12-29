@@ -4,7 +4,7 @@
 
 The Brain proposes a tool call. The kernel validates arguments, applies the budget and checks approval. The runtime records a claim and rechecks authority. Only then can a Body perform an operation.
 
-FridAI ships an in-memory `MockBody` and accepts a host-supplied async adapter through the SDK. The CLI uses a virtual workspace by default. Phase 3 adds a [remote Docker worker](remote-body.md) with a session-scoped adapter, optional approved shell commands and in-memory receipts.
+The CLI defaults to [LocalBody](local-body.md) in the current project. The SDK accepts a host-supplied async adapter. Phase 3 adds a [remote Docker worker](remote-body.md) with a session-scoped adapter, optional approved shell commands and in-memory receipts.
 
 ## Managed sessions
 
@@ -54,7 +54,7 @@ console.log(state.status, state.output)
 
 Only registered tools that the Body advertises and the host grants are visible. The host owns schemas and write policy. Capabilities can narrow access. An adapter cannot add tools by returning extra names. Custom tools cannot override the built-in catalog. Custom writes require approval. The model never selects a Body. Choose another adapter by creating a new run or session.
 
-The default Mock Body accepts virtual `files` and `env` maps. To seed an explicitly supplied mock, construct `new MockBody(files, env)`. The synchronous TestKit continues to use the same virtual workspace implementation.
+For unit tests, import `MockBody` from `@friday/testkit` and inject `body: new MockBody(files, env)`. The production SDK rejects the former top-level `files` and `env` fixture options. The command line never offers a test destination.
 
 ## Dispatch and recovery
 
@@ -68,7 +68,7 @@ The default Mock Body accepts virtual `files` and `env` maps. To seed an explici
 | Cancellation | `agent.cancel()` aborts local consumption and requests cancellation by execution ID. A late reply cannot settle a cancelled operation. Cancellation alone cannot prove that a write never reached a worker. |
 | Reconciliation | Call `await agent.reconcileBody()` or `await session.reconcileBody(review)` after an uncertain write. The runtime accepts a completed receipt for the matching execution from the pinned adapter. An unknown outcome leaves the session blocked. A previously cancelled run stays cancelled after reconciliation. |
 
-The [wire acceptance check](../tests/checks/compatible.test.ts) round-trips requests and receipts through JSON, duplicates delivery, loses a reply and reconciles a single virtual write. Mock receipts live in memory. A network adapter must implement its own authentication, scope authorization, durable idempotency, deadlines, cancellation and receipt retention. These guarantees cannot be inferred from an ID or digest alone.
+The [wire acceptance check](../tests/checks/compatible.test.ts) round-trips requests and receipts through JSON, duplicates delivery, loses a reply and reconciles a single write in a temporary local project. Local receipts live in memory. A network adapter must implement its own authentication, scope authorization, durable idempotency, deadlines, cancellation and receipt retention. These guarantees cannot be inferred from an ID or digest alone.
 
 ## System instructions
 

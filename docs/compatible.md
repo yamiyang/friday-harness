@@ -2,11 +2,11 @@
 
 [Handbook](README.md) / Phase 2
 
-The async SDK sends Chat Completions requests to a gateway you configure. The gateway can see your prompt and any tool observations returned to it. The default Mock Body operates on virtual data inside one instance. The default configuration exposes no real file, shell, MCP server, or host environment. See [Body Protocol](body.md) for adapter injection and the optional system prompt.
+The async SDK sends Chat Completions requests to a gateway you configure. The gateway can see your prompt and any tool observations returned to it. The SDK defaults to text only. Giving a personal session file grants binds [LocalBody](local-body.md) to the selected project unless you supply an adapter. See [Body Protocol](body.md) for adapter injection and the optional system prompt.
 
 ## Run the example
 
-Install the [pinned toolchain](../README.md#quick-start). Set the URL and model to values supplied by your gateway. The example needs a model with function calling. Requests may incur charges.
+Install the [pinned toolchain](../README.md#verify-the-offline-core). Set the URL and model to values supplied by your gateway. The example sends a text-only request. Requests may incur charges.
 
 ```bash
 export FRIDAY_BASE_URL='https://gateway.example/v1'
@@ -17,7 +17,7 @@ pnpm example:compatible
 unset FRIDAY_API_KEY
 ```
 
-The [example](../examples/compatible.mjs) grants only `fs.read` and sets a three-step limit. The expected answer is `1.0.1` if the model follows the instruction. For streaming, set `FRIDAY_STREAM=1`. For a gateway that requires the older token field, set `FRIDAY_TOKEN_PARAMETER=max_tokens`. Without credentials, use `pnpm demo` after building.
+The [example](../examples/compatible.mjs) requests a short explanation with a three-step limit and no file or command grants. For streaming, set `FRIDAY_STREAM=1`. For a gateway that requires the older token field, set `FRIDAY_TOKEN_PARAMETER=max_tokens`. Without credentials, use `pnpm demo` after building.
 
 ## Embed the SDK
 
@@ -32,17 +32,17 @@ const agent = createFriday({
   model: process.env.FRIDAY_MODEL,
   stream: true,
   grants: ['fs.read'],
-  files: { VERSION: '1.0.1' },
+  root: '.',
   onEvent(event) {
     if (event.type === 'text.delta') process.stdout.write(event.text)
   },
 })
 
-const state = await agent.run('Read VERSION using fs_read.')
+const state = await agent.run('Read README.md using fs_read and summarize the setup instructions.')
 if (state.status === 'failed') console.error(state.output)
 ```
 
-Omit `grants` for a text-only request. Only grant `fs.read`, `fs.write`, `env.read`, or `test.run` when needed. The last tool returns a simulated result. Pass synthetic values through `files` and `env`. Never copy the host environment into `env`.
+Omit `grants` for a text-only request. Grant `fs.read` only for a trusted project whose files may be sent to the model. Grant `fs.write` only with a reviewer. Use a separate isolated Body per tenant for hosted services.
 
 | Setting | Contract |
 | --- | --- |
@@ -59,7 +59,7 @@ For hosted deployments, select the endpoint and its key together from trusted co
 
 ## Approvals and events
 
-The kernel checks the tool name, exact argument fields and string values before dispatch. A virtual write also requires approval. When `state.approval` exists, present the complete action to the authorized reviewer. After their decision, call one of the following with the unchanged action.
+The kernel checks the tool name, exact argument fields and string values before dispatch. A file write also requires approval. When `state.approval` exists, present the complete action to the authorized reviewer. After their decision, call one of the following with the unchanged action.
 
 ```js
 const id = 'tool-' + state.step
@@ -72,7 +72,7 @@ Wait for the active call to return before approving, denying or resuming. A conc
 
 - `onEvent` observes tentative text, tool argument fragments, usage, and provider results. Never execute fragments. A malformed or incomplete response can still fail.
 - `agent.subscribe` observes committed run events. `agent.events()` returns their history. `agent.replay()` reconstructs state without another provider call.
-- `agent.body` returns a copy of the call trace and the current virtual revision. The async SDK keeps all state in memory.
+- `agent.body` returns a copy of the call trace and an optional adapter revision. The SDK journal lives in memory. Approved local changes persist on disk.
 
 ## Compatibility and limits
 

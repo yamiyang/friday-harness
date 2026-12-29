@@ -86,6 +86,6 @@ The workspace starts empty. Ask the agent to create a file, inspect the approval
 
 - `USAGE` indicates invalid options, conflicting selectors or missing arguments. Check `friday help run` or `friday help body add`.
 - `INVALID_REGISTRY` stops selection before dispatch. Check the registry version, selected name, unique entries and allowed fields.
-- `BODY_UNAVAILABLE` means the workspace could not start. Check Docker daemon access, the image, the known host key, noninteractive SSH access and the remote Node.js version.
+- `BODY_UNAVAILABLE` means the workspace could not start. For local work, start in an accessible project directory below the filesystem root. For container destinations, check Docker daemon access, the image, the known host key, noninteractive SSH access and the remote Node.js version.
 - `CLEANUP_FAILED` means shutdown reported an error. Inspect the execution host before repeating any work.
 - Use `/reconcile` to inspect the original execution after an uncertain write. A severed SSH session cannot recover a lost in-memory receipt. A new connection starts a fresh workspace.

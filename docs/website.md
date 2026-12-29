@@ -25,10 +25,10 @@ npm install --prefix "$tools" --no-audit --no-fund --ignore-scripts playwright@1
 NODE_PATH="$tools/node_modules" node tests/site.browser.cjs
 ```
 
-For WebKit, install `webkit` with the same Playwright executable and pass `webkit` to the test script. Set `SITE_URL` to verify a deployed copy. The suite checks six viewport sizes, menu navigation, the Local Docker and SSH examples, approval, denial, replay and copying with clipboard access both granted and denied.
+For WebKit, install `webkit` with the same Playwright executable and pass `webkit` to the test script. Set `SITE_URL` to verify a deployed copy. The suite checks six viewport sizes, menu navigation, the local project, Docker and SSH examples, approval, denial, replay and copying with clipboard access both granted and denied.
 
 ## Publish
 
-The [website workflow](../.github/workflows/website.yml) checks site changes on pull requests and pushes to main. Only main can publish. The deployment contains the contents of `website/`. The release badge, build link and install command must all refer to the same published CLI build. Update them together after verifying the new release asset and its checksum.
+The [website workflow](../.github/workflows/website.yml) checks site changes on pull requests and pushes to main. Only main can publish. The deployment contains the contents of `website/`. The release badge, build link and install command must all refer to the same published CLI build. Update them together after verifying the new release asset and its checksum. Keep the current project as the initial example. Explain that a saved destination overrides the default and a local write persists.
 
 Keep the preview image at 1200 × 630 pixels. The pixel illustrations are original artwork for Friday. The Latin variable fonts are Geist and Geist Mono from Fontsource. Keep both SIL Open Font License files next to the fonts when distributing the site.

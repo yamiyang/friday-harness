@@ -1,6 +1,6 @@
 # ADR 002 · Model transport and tool correlation
 
-**Accepted for Phase 2**
+**Accepted for Phase 2** · [ADR 007](007-local.md) supersedes the earlier workspace default.
 
 ## Context
 

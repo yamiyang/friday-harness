@@ -2,6 +2,7 @@ const { chromium, webkit } = require('playwright'),
   assert = require('node:assert/strict')
 ;(async () => {
   const commands = {
+    local: 'friday chat',
     docker: 'friday chat --docker',
     ssh: 'friday chat --ssh dev-server',
   }
@@ -53,17 +54,21 @@ const { chromium, webkit } = require('playwright'),
       await page.locator('a[href="#demo"]').first().click()
       for (const area of ['#demo', '#quickstart']) {
         const choices = page.locator(area + ' [data-mode]')
-        assert.deepEqual(await choices.allTextContents(), ['Local Docker', 'SSH'])
+        assert.deepEqual(await choices.allTextContents(), ['Local', 'Docker', 'SSH'])
         assert.equal(await choices.first().getAttribute('aria-pressed'), 'true')
       }
-      assert.equal(await page.locator('#arg').textContent(), '--docker')
-      assert.equal(await page.locator('#target').textContent(), 'Local Docker')
-      assert.equal(await page.locator('[data-example]:visible').textContent(), commands.docker)
-      for (const key of ['ssh', 'docker']) {
+      assert.equal(await page.locator('#arg').textContent(), '')
+      assert.equal(await page.locator('#target').textContent(), 'LocalBody')
+      assert.equal(await page.locator('[data-example]:visible').textContent(), commands.local)
+      for (const key of ['ssh', 'docker', 'local']) {
         await page.locator('#demo [data-mode=' + key + ']').click()
         assert.equal(
           (await page.locator('.cmd').textContent()).trim().replace(/\s+/g, ' '),
           '$ ' + commands[key],
+        )
+        assert.equal(
+          await page.locator('#where').textContent(),
+          { local: 'LocalBody', docker: 'Local Docker', ssh: 'SSH dev-server' }[key],
         )
         await page.locator('[data-answer=deny]').click()
         assert.match(await page.locator('#outcome').innerText(), /denied/i)
@@ -72,7 +77,7 @@ const { chromium, webkit } = require('playwright'),
         assert.match(await page.locator('#outcome').innerText(), /written/i)
       }
       await page.locator('.intro a[href="#quickstart"]').first().click()
-      for (const key of ['ssh', 'docker']) {
+      for (const key of ['ssh', 'docker', 'local']) {
         await page.locator('#quickstart [data-mode=' + key + ']').click()
         await page.locator('#quickstart [data-copy]').last().click()
         assert.equal(await page.evaluate(() => window.result), commands[key])

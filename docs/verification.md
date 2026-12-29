@@ -99,7 +99,20 @@ The [remote acceptance test](../tests/checks/remote.test.ts) simulates a duplica
 | The package lacked the SSH worker file | Ship the worker bundle and verify saved selections across installed aliases |
 | A destination appeared in a provider request and failed cleanup emitted two JSON values | Keep SSH identity in the terminal and defer machine output until shutdown |
 
-The final unit gate measures 427 tests across 18 executable source files. [Managed acceptance](../tests/managed.mjs) runs separately with live Docker and OpenSSH and an isolated loopback mock model. [The fixture](../tests/managed-linux.sh) provisions disposable SSH keys and a private SSH daemon inside isolated mount and network namespaces. It keeps host key verification enabled. This verifies local SSH interoperability on Linux. No separate physical machine or model account participates.
+The managed Docker and SSH checkpoint measured 427 tests across 18 executable source files. [Managed acceptance](../tests/managed.mjs) runs separately with live Docker and OpenSSH and an isolated loopback mock model. [The fixture](../tests/managed-linux.sh) provisions disposable SSH keys and a private SSH daemon inside isolated mount and network namespaces. It keeps host key verification enabled. This verifies local SSH interoperability on Linux. No separate physical machine or model account participates.
+
+## LocalBody checkpoints
+
+| First observed failure | Verified behavior |
+| --- | --- |
+| The default target and SDK instance were virtual | Local CLI selection, named overrides, tool-free probes and a scoped SDK root |
+| Approval produced no file | A temporary project retains the approved write across invocations |
+| A directory swap redirected a staged write | Check parent and staging identities before publishing or removing a file |
+| An option with a truthy string enabled execution | Require literal opt-in and independently filter command grants |
+| A capable adapter advertised a host command without opt-in | Withhold the grant, require explicit approval and identify unsandboxed execution |
+| An installed archive still contained test tools | Move the mock implementation and catalog into TestKit and inspect the tarball |
+
+The alpha.5 unit gate measured 450 unit tests and 20 executable files. V8 recorded 1,588 statements, 1,154 branches, 323 functions and 1,369 lines with no misses. Twelve independent checks ran outside the coverage job. The [local tests](../tests/unit/local.test.ts) use temporary projects and a synthetic model. The [shell tests](../tests/unit/local-shell.test.ts) also simulate launch failure, cancellation, timeout and output overflow.
 
 ## CI distribution
 

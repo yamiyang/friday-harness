@@ -7,7 +7,7 @@
     <title>Friday — One agent. Any machine.</title>
     <meta
       name="description"
-      content="Friday is a headless coding agent for Node.js. Run tools in local Docker containers or on remote machines over SSH, with approval before each write."
+      content="Friday is a headless coding agent for Node.js. Work in your current project by default or choose Docker or SSH. Review every write before it happens."
     />
     <link rel="canonical" href="https://yamiyang.github.io/friday/" />
     <meta property="og:title" content="Friday — One agent. Any machine." />
@@ -85,13 +85,13 @@
         </button>
       </header>
       <div class="container intro" id="main">
-        <a class="version" href="https://github.com/yamiyang/friday/releases/tag/ci-52517429196"
-          ><span></span>v0.1.0-alpha.4<svg><use href="#up-right" /></svg
+        <a class="version" href="https://github.com/yamiyang/friday/releases/tag/ci-52526043165"
+          ><span></span>v0.1.0-alpha.5<svg><use href="#up-right" /></svg
         ></a>
         <h1>One agent.<br />Any machine<span>.</span></h1>
         <p>
-          Friday is a headless coding agent for Node.js. Run tools locally in Docker or on remote
-          machines over SSH.
+          Friday is a headless coding agent for Node.js. Work in your project, in Docker or on a
+          remote host over SSH.
         </p>
         <div class="actions">
           <a class="button primary" href="#quickstart"
@@ -121,17 +121,17 @@
         <div class="screen">
           <div class="cmd">
             <span class="orange">$</span> <strong>friday</strong> chat
-            <span id="arg">--docker</span>
+            <span id="arg"></span>
           </div>
           <div class="log">
             <img src="assets/mark.svg" alt="" width="22" height="22" /> FridAI <b>·</b>
-            <span id="target">Local Docker</span>
+            <span id="target">LocalBody</span>
           </div>
           <div class="prompt">
             <span class="orange">❯</span> Create hello.txt with the text “Hello, world!”
           </div>
           <div class="auth">
-            Approve <span id="where">Local Docker</span> <em>fs.write</em> → hello.txt?
+            Approve <span id="where">LocalBody</span> <em>fs.write</em> → hello.txt?
           </div>
           <div class="answer">
             <div id="review">
@@ -144,7 +144,8 @@
         </div>
         <div class="tray">
           <div class="switches" role="group" aria-label="Demo workspace">
-            <button data-mode="docker" aria-pressed="true">Local Docker</button
+            <button data-mode="local" aria-pressed="true">Local</button
+            ><button data-mode="docker" aria-pressed="false">Docker</button
             ><button data-mode="ssh" aria-pressed="false">SSH</button>
           </div>
           <span>Simulated session · No commands run</span>
@@ -168,8 +169,8 @@
             </svg>
             <h3>One CLI, multiple hosts</h3>
             <p>
-              Run tools in Docker on your machine or on a remote host over SSH. Save a destination
-              by name and reuse it across sessions.
+              Start in your current project. Switch to a disposable Docker container or a remote SSH
+              host with one flag.
             </p>
             <a href="https://github.com/yamiyang/friday/blob/main/docs/commands.md"
               >Explore commands <svg><use href="#up-right" /></svg
@@ -189,8 +190,8 @@
               Inspect each proposed write before it happens. Shell access stays off until you enable
               it, and each command needs your approval.
             </p>
-            <a href="https://github.com/yamiyang/friday/blob/main/docs/remote-body.md"
-              >See sandbox limits <svg><use href="#up-right" /></svg
+            <a href="https://github.com/yamiyang/friday/blob/main/docs/local-body.md"
+              >Review local permissions <svg><use href="#up-right" /></svg
             ></a>
           </article>
           <article>
@@ -221,8 +222,8 @@
               Friday<span>.</span>
             </h2>
             <p>
-              Requires Node.js 22.18+ and npm. Both <code>friday</code> and <code>fridai</code> use
-              the same profile.
+              Use Node.js 22.18+ and npm on macOS or Linux. Both <code>friday</code> and
+              <code>fridai</code> use the same profile.
             </p>
             <a href="https://github.com/yamiyang/friday/blob/main/docs/cli.md"
               >Full installation guide <svg><use href="#up-right" /></svg
@@ -233,13 +234,13 @@
               <h3>Install the CLI</h3>
               <p>
                 This pre-release comes from a
-                <a href="https://github.com/yamiyang/friday/actions/runs/52517429196"
+                <a href="https://github.com/yamiyang/friday/actions/runs/52526043165"
                   >verified GitHub build</a
                 >.
               </p>
               <div class="snippet">
                 <!-- prettier-ignore -->
-                <code>npm install -g --ignore-scripts https://github.com/yamiyang/friday/releases/download/ci-52517429196/fridai.tgz</code
+                <code>npm install -g --ignore-scripts https://github.com/yamiyang/friday/releases/download/ci-52526043165/fridai.tgz</code
                 ><button data-copy aria-label="Copy install command">
                   <svg><use href="#copy" /></svg>
                 </button>
@@ -262,10 +263,16 @@
             <article>
               <h3>Pick a workspace</h3>
               <div class="switches" role="group" aria-label="Choose a workspace">
-                <button data-mode="docker" aria-pressed="true">Local Docker</button
+                <button data-mode="local" aria-pressed="true">Local</button
+                ><button data-mode="docker" aria-pressed="false">Docker</button
                 ><button data-mode="ssh" aria-pressed="false">SSH</button>
               </div>
-              <p data-note="docker">
+              <p data-note="local">
+                Start in a trusted project. LocalBody uses the current directory by default. Reads
+                can send file contents to your provider. Approved edits persist on disk. If you
+                saved another destination, use <code>friday chat --local</code>.
+              </p>
+              <p data-note="docker" hidden>
                 Start your local Docker Engine in Linux container mode. Friday opens an empty
                 container without mounting your project.
               </p>
@@ -275,7 +282,8 @@
                 Docker.
               </p>
               <div class="snippet">
-                <code data-example="docker">friday chat --docker</code
+                <code data-example="local">friday chat</code
+                ><code data-example="docker" hidden>friday chat --docker</code
                 ><code data-example="ssh" hidden>friday chat --ssh dev-server</code
                 ><button data-copy aria-label="Copy chat command">
                   <svg><use href="#copy" /></svg>

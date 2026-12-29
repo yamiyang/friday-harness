@@ -41,6 +41,7 @@ for (const button of review.querySelectorAll('button')) {
 }
 
 const targets = {
+  local: 'LocalBody',
   docker: 'Local Docker',
   ssh: 'SSH dev-server',
 }

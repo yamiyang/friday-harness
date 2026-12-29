@@ -8,40 +8,28 @@
 
 </div>
 
-**Local Docker and SSH · Disposable workspaces for headless agents** &nbsp; | &nbsp; [CI](https://github.com/yamiyang/friday/actions/workflows/core.yml) · [Run the demo](examples/demo.mjs) · [Test evidence](docs/verification.md)
+**[LocalBody](docs/local-body.md) by default · Docker and SSH on demand** &nbsp; | &nbsp; [CI](https://github.com/yamiyang/friday/actions/workflows/core.yml) · [Run the demo](examples/demo.mjs) · [Test evidence](docs/verification.md)
 
 ## Quick start
 
-Use Node.js 22.23.2 and pnpm 11.20.0. From the repository root, run the following commands.
+Use Node.js 22.18+ and npm on macOS or Linux. Install both CLI aliases from the [verified GitHub build](https://github.com/yamiyang/friday/releases/tag/ci-52526043165).
 
 ```sh
-pnpm install --frozen-lockfile --ignore-scripts
-pnpm test
-pnpm demo
+npm install -g --ignore-scripts https://github.com/yamiyang/friday/releases/download/ci-52526043165/fridai.tgz
+friday init
 ```
 
-The demo pauses before a write, expires the first worker's lease, and resumes on a second worker. Look for `Mock tests passed. Workspace revision 1`. Once dependencies are installed, these commands need no credentials or external services.
-
-### Install from a CI build
-
-Open [GitHub pre-releases](https://github.com/yamiyang/friday/releases), choose a **FridAI CI build**, and copy its install command. Each link targets the exact tarball tested by GitHub Actions. No npm login is needed. Both `fridai` and `friday` are installed. See the [CI installation guide](docs/cli.md#install-from-github-actions) for verification.
-
-### Use FridAI from the terminal
-
-The `fridai` package installs two commands, `fridai` and `friday`. They share a single executable, `~/.friday/config.json`, and the same `FRIDAY_*` environment variables. [Build and install a local tarball](docs/cli.md#install-the-package) or use the workspace binary after the build.
+Already configured? Skip initialization. Set the OpenAI-compatible API root and model in `~/.friday/config.json`. Export `FRIDAY_API_KEY` through your secret manager or shell. Run the following from a **trusted project directory**. Model requests can incur charges.
 
 ```sh
-pnpm exec fridai init
+friday doctor
+friday body show
+friday chat
 ```
 
-Set your API root and model in `~/.friday/config.json`. Export the key as `FRIDAY_API_KEY`. The following commands contact your provider and may incur charges.
+**Upgrading from a virtual workspace?** The new default uses your current directory. File reads may send contents to your provider. Approved edits persist after exit. A saved Docker, SSH or remote selection still wins. Use `friday chat --local` to select the project for one session. See [LocalBody boundaries](docs/local-body.md) and [installation and verification](docs/cli.md#install-from-github-actions).
 
-```sh
-pnpm exec friday doctor
-pnpm exec friday chat --docker
-```
-
-Start Docker before opening the chat. Ask Friday to create hello.txt, inspect the write request, and ask it to read the file back in the same session. The container is temporary. Your working tree stays untouched. See the [CLI guide](docs/cli.md) for JSON output, model overrides, terminal approvals and the session API.
+Try asking Friday to create a new `hello.txt` containing `Hello, world!`. Review the path and contents, then ask Friday to read it back. Type `/exit` and inspect the file yourself. Host shell access stays off by default. `FRIDAY_LOCAL_EXEC=1 friday chat --local` enables requests for unsandboxed commands. Each command still needs approval.
 
 ### Choose where tools run
 
@@ -59,18 +47,18 @@ friday body add build --ssh dev-server
 friday body use build
 friday body list
 friday chat
-friday body use docker
+friday body use local
 ```
 
-The model stays on the Brain side of the protocol. Each managed invocation starts with an empty workspace and removes it on normal exit. FridAI does not mount your host project. File writes require interactive approval. Shell commands also require explicit opt-in. See the [command conventions](docs/commands.md) for selection, image pinning and SSH prerequisites. To reuse an existing worker, follow the [HTTP worker guide](docs/remote-body.md).
+The model stays on the Brain side of the protocol. Each managed Docker or SSH session starts with an empty workspace and removes it on normal exit. Neither mode mounts your project. File writes require interactive approval. Shell commands also require explicit opt-in. See the [command conventions](docs/commands.md) for selection, image pinning and SSH prerequisites. To reuse an existing worker, follow the [HTTP worker guide](docs/remote-body.md).
 
 The SDK can [connect a custom Body](docs/body.md#connect-an-adapter) to the same runtime. Each operation carries a run scope and execution ID. A lost write response can be checked against a receipt before work resumes.
 
 ### Connect your own model
 
-Friday can call an OpenAI-compatible Chat Completions endpoint. You supply the gateway, key and model ID. The default tool set is empty. This example uses virtual files and explicit mock data.
+Friday can call an OpenAI-compatible Chat Completions endpoint. You supply the gateway, key and model ID. The SDK grants no tools by default. This example only sends text.
 
-After building, run this ES module from the workspace root with the three environment variables set. This sends the prompt to your gateway and may incur charges.
+After [building from source](#verify-the-offline-core), run this ES module from the workspace root with the three environment variables set. This sends the prompt to your gateway and may incur charges.
 
 ```js
 import { createFriday } from '@friday/agent'
@@ -87,7 +75,19 @@ console.log(result.status, result.output)
 
 Use the API root including any version prefix. Friday appends `/chat/completions`. See the [connection guide](docs/compatible.md) for the runnable `pnpm example:compatible` command, streaming, approvals and gateway options.
 
-### Run a scripted task
+### Verify the offline core
+
+Use Node.js 22.23.2 and pnpm 11.20.0. From the repository root, run the following commands.
+
+```sh
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm test
+pnpm demo
+```
+
+The demo pauses before a write, expires the first worker's lease, and resumes on a second worker. Look for `Mock tests passed. Workspace revision 1`. Once dependencies are installed, these commands need no credentials or external services.
+
+### Run a scripted test
 
 After `pnpm build`, save this example as an ES module in the repository root.
 
@@ -163,7 +163,7 @@ sequenceDiagram
 | **Body** | What happened when the tool ran in the assigned workspace? |
 | **TestKit** | Can we reproduce the same failure offline, on demand? |
 
-The [architecture guide](docs/architecture.md) covers the nine TypeScript packages, their dependency rules, and the protocol between them.
+The [architecture guide](docs/architecture.md) covers the ten TypeScript packages, their dependency rules, and the protocol between them.
 
 ### Configure once, run on different workers
 

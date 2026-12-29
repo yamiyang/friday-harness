@@ -13,12 +13,10 @@ const friday = createFriday({
   model,
   stream: process.env.FRIDAY_STREAM === '1',
   tokenParameter: process.env.FRIDAY_TOKEN_PARAMETER,
-  grants: ['fs.read'],
-  files: { VERSION: '1.0.1' },
   limits: { steps: 3 },
 })
 
-const result = await friday.run('Read VERSION with fs_read and return only the version number.')
+const result = await friday.run('Explain what a write-ahead log protects against in one sentence.')
 if (result.status === 'completed') console.log(result.output)
 else {
   console.error('Friday failed', result.output)
