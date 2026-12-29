@@ -50,3 +50,11 @@ test('social previews, fonts and handbook links have matching files', () => {
   assert.ok(docs.includes('docs/architecture.md'))
   for (const doc of docs) assert.ok(existsSync(doc), doc)
 })
+test('the tutorial distinguishes ordinary edits from sensitive actions and trust', () => {
+  const html = page().replace(/\s+/g, ' ')
+  assert.ok(html.includes('friday chat --trust'))
+  assert.match(html, /ordinary edits run automatically/i)
+  assert.match(html, /local terminal/i)
+  assert.doesNotMatch(html, /review every write|review the write|approve [^?]*hello\.txt\?/i)
+  assert.match(html, /fs\.write<\/em> → package\.json\?/)
+})

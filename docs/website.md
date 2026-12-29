@@ -2,7 +2,7 @@
 
 [Handbook](README.md) / [Live site](https://yamiyang.github.io/friday/)
 
-The public site lives in `website/`. It uses plain HTML, CSS and JavaScript. The terminal plays a scripted approval flow in the browser. It has no model client, shell or connection to a worker. Keep API keys, profiles and real tool output out of the site.
+The public site lives in `website/`. It uses plain HTML, CSS and JavaScript. The terminal plays a scripted review for a sensitive package manifest change in the browser. It has no model client, shell or connection to a worker. Keep API keys, profiles and real tool output out of the site.
 
 ## Preview and verify
 

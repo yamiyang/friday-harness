@@ -74,7 +74,7 @@ const { chromium, webkit } = require('playwright'),
         assert.match(await page.locator('#outcome').innerText(), /denied/i)
         await page.locator('#replay').click()
         await page.locator('[data-answer=approve]').click()
-        assert.match(await page.locator('#outcome').innerText(), /written/i)
+        assert.match(await page.locator('#outcome').innerText(), /package\.json written/i)
       }
       await page.locator('.intro a[href="#quickstart"]').first().click()
       for (const key of ['ssh', 'docker', 'local']) {

@@ -12,10 +12,10 @@
 
 ## Quick start
 
-Use Node.js 22.18+ and npm on macOS or Linux. Install both CLI aliases from the [verified GitHub build](https://github.com/yamiyang/friday/releases/tag/ci-52526043165).
+Use Node.js 22.18+ and npm on macOS or Linux. Install both CLI aliases from the [verified GitHub build](https://github.com/yamiyang/friday/releases/tag/ci-52529501433).
 
 ```sh
-npm install -g --ignore-scripts https://github.com/yamiyang/friday/releases/download/ci-52526043165/fridai.tgz
+npm install -g --ignore-scripts https://github.com/yamiyang/friday/releases/download/ci-52529501433/fridai.tgz
 friday init
 ```
 
@@ -27,9 +27,17 @@ friday body show
 friday chat
 ```
 
-**Upgrading from a virtual workspace?** The new default uses your current directory. File reads may send contents to your provider. Approved edits persist after exit. A saved Docker, SSH or remote selection still wins. Use `friday chat --local` to select the project for one session. See [LocalBody boundaries](docs/local-body.md) and [installation and verification](docs/cli.md#install-from-github-actions).
+**Upgrading from a virtual workspace?** The new default uses your current directory. File reads may send contents to your provider. Edits persist after exit. A saved Docker, SSH or remote selection still wins. Use `friday chat --local` to select the project for one session. See [LocalBody boundaries](docs/local-body.md) and [installation and verification](docs/cli.md#install-from-github-actions).
 
-Try asking Friday to create a new `hello.txt` containing `Hello, world!`. Review the path and contents, then ask Friday to read it back. Type `/exit` and inspect the file yourself. Host shell access stays off by default. `FRIDAY_LOCAL_EXEC=1 friday chat --local` enables requests for unsandboxed commands. Each command still needs approval.
+Try asking Friday to create a new `hello.txt` containing `Hello, world!`. Ask Friday to read it back. Type `/exit` and inspect the file yourself.
+
+### Choose when Friday asks
+
+**Ordinary reads and edits run automatically**, including in JSON mode. Friday asks before working with likely credentials, changing key files such as `package.json`, clearing a file or running a terminal command. Without a live terminal, sensitive actions are denied by default.
+
+The local terminal is available immediately. Commands run in a fresh `/bin/sh` with your account permissions and can reach other directories and the network. Set `FRIDAY_LOCAL_EXEC=0` to remove this tool.
+
+Use **`friday chat --trust`** for a fully trusted chat or **`friday run --trust "Run the tests"`** for one task. This skips every confirmation, including shell commands. It expires on exit. Only use it with a trusted model, project and inputs. Read the [review policy and limits](docs/cli.md#when-friday-asks) before automating changes.
 
 ### Choose where tools run
 
@@ -50,7 +58,7 @@ friday chat
 friday body use local
 ```
 
-The model stays on the Brain side of the protocol. Each managed Docker or SSH session starts with an empty workspace and removes it on normal exit. Neither mode mounts your project. File writes require interactive approval. Shell commands also require explicit opt-in. See the [command conventions](docs/commands.md) for selection, image pinning and SSH prerequisites. To reuse an existing worker, follow the [HTTP worker guide](docs/remote-body.md).
+The model stays on the Brain side of the protocol. Each managed Docker or SSH session starts with an empty workspace and removes it on normal exit. Neither mode mounts your project. The same file review rules apply. Container shell access requires explicit opt-in. See the [command conventions](docs/commands.md) for selection, image pinning and SSH prerequisites. To reuse an existing worker, follow the [HTTP worker guide](docs/remote-body.md).
 
 The SDK can [connect a custom Body](docs/body.md#connect-an-adapter) to the same runtime. Each operation carries a run scope and execution ID. A lost write response can be checked against a receipt before work resumes.
 
