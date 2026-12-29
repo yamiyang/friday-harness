@@ -4,7 +4,7 @@
 
 **A headless TypeScript runtime for coding agents that can pause, recover, and explain what happened.**
 
-[Command reference](docs/commands.md) · [CLI guide](docs/cli.md) · [Docker worker](docs/remote-body.md) · [Body protocol](docs/body.md) · [Architecture](docs/architecture.md) · [Connect a model](docs/compatible.md) · [Engineering handbook](docs/README.md) · [Contributing](#contributing)
+[Website](https://yamiyang.github.io/friday/) · [Command reference](docs/commands.md) · [CLI guide](docs/cli.md) · [Docker worker](docs/remote-body.md) · [Body protocol](docs/body.md) · [Architecture](docs/architecture.md) · [Connect a model](docs/compatible.md) · [Engineering handbook](docs/README.md) · [Contributing](#contributing)
 
 </div>
 

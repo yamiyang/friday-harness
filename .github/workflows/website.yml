@@ -1,0 +1,59 @@
+name: Friday website
+on:
+  push:
+    branches: [main]
+    paths: &site-paths
+      - 'website/**'
+      - 'tests/site.mjs'
+      - 'tests/site.browser.cjs'
+      - '.github/workflows/website.yml'
+  pull_request:
+    paths: *site-paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check local references, handbook links and CLI examples
+        run: |
+          node --check website/app.js
+          node --test tests/site.mjs
+      - name: Exercise the site under a subpath
+        run: |
+          tools="$RUNNER_TEMP/site-tools"
+          npm install --prefix "$tools" --no-audit --no-fund --ignore-scripts playwright@1.60.0
+          "$tools/node_modules/.bin/playwright" install chromium --only-shell
+          python3 -m http.server 7846 --bind 127.0.0.1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          NODE_PATH="$tools/node_modules" node tests/site.browser.cjs
+      - name: Package public files only
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: website
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    concurrency: friday-pages
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish Friday
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

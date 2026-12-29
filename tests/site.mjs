@@ -1,0 +1,51 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync, existsSync } from 'node:fs'
+const page = () => readFileSync('website/index.html', 'utf8')
+test('the site works under the repository subpath without runtime dependencies', () => {
+  const html = page()
+  const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1])
+  assert.equal(new Set(ids).size, ids.length)
+  for (const [, ref] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
+    if (ref.startsWith('#')) assert.ok(ids.includes(ref.slice(1)), ref)
+    else if (!ref.startsWith('https://')) {
+      assert.ok(!ref.startsWith('/') && existsSync('website/' + ref), ref)
+    }
+  }
+  assert.match(html, /href="#quickstart"/)
+  assert.match(html, /href="#demo"/)
+  assert.doesNotMatch(html, /<(?:script|img)[^>]+src="https?:/)
+})
+test('the install guide uses a single verified pre-release and supported CLI commands', () => {
+  const html = page()
+  const match = html.match(
+    /npm install -g --ignore-scripts https:\/\/github.com\/yamiyang\/friday\/releases\/download\/(ci-\d+)\/fridai.tgz/,
+  )
+  assert.ok(match)
+  assert.ok(html.includes('releases/tag/' + match[1]))
+  for (const cmd of [
+    'friday init',
+    'friday chat --body mock',
+    'friday chat --ssh dev-server',
+    'friday chat --docker',
+  ])
+    assert.ok(html.includes(cmd), cmd)
+  assert.match(html, /FRIDAY_API_KEY/)
+  assert.doesNotMatch(html, /npm (?:install|i) -g frida[iy]\b/)
+})
+test('social previews, fonts and handbook links have matching files', () => {
+  const html = page()
+  const image = html.match(
+    /property="og:image"\s+content="https:\/\/yamiyang\.github\.io\/friday\/([^"]+)"/,
+  )
+  assert.ok(image)
+  const png = readFileSync('website/' + image[1])
+  assert.equal(png.readUInt32BE(16), 1200)
+  assert.equal(png.readUInt32BE(20), 630)
+  const css = readFileSync('website/style.css', 'utf8')
+  for (const [, asset] of css.matchAll(/url\(["']?([^"')]+)["']?\)/g))
+    assert.ok(existsSync('website/' + asset), asset)
+  const docs = [...html.matchAll(/blob\/main\/(docs\/[^"#]+)/g)].map((m) => m[1])
+  assert.ok(docs.includes('docs/architecture.md'))
+  for (const doc of docs) assert.ok(existsSync(doc), doc)
+})

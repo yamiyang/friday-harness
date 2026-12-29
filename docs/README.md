@@ -5,6 +5,7 @@ These documents define the V2 design and the engineering requirements for the of
 | If you are working on | Start with | What to check |
 | --- | --- | --- |
 | Command design and selection | [CLI conventions](commands.md) | Options, resource names, saved defaults, Docker and SSH |
+| Public website | [Website guide](website.md) | Preview, verify and deploy the static site |
 | Terminal usage | [CLI guide](cli.md) | Setup, automation, multi-turn chat and explicit approvals |
 | Remote execution | [Docker worker](remote-body.md) | Private connectivity, session binding, limits and receipt recovery |
 | Execution adapters | [Body Protocol](body.md) | Capabilities, streaming, cancellation and receipts |
