@@ -63,7 +63,13 @@ function catalog(input: ChatInput) {
   return { tools, names }
 }
 function messages(input: ChatInput) {
-  const result: object[] = [{ role: 'user', content: input.user }]
+  const result: object[] = []
+  for (const turn of input.previous ?? [])
+    result.push(
+      { role: 'user', content: turn.user },
+      { role: 'assistant', content: turn.assistant },
+    )
+  result.push({ role: 'user', content: input.user })
   for (const { action, result: content } of input.history) {
     const id = action.providerCallId
     const fn = { name: alias(action.name), arguments: JSON.stringify(action.args) }

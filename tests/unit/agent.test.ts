@@ -1,6 +1,6 @@
 import { mockTools } from '@friday/memory'
 import { expect, test, vi } from 'vitest'
-import { createFriday } from '@friday/agent'
+import { createFriday, createFridaySession } from '@friday/agent'
 import type { ModelEvent } from '@friday/protocol'
 
 const options = {
@@ -132,4 +132,61 @@ test('a busy approval cannot silently change state from a subscriber', async () 
   await expect(nested).rejects.toThrow('BUSY')
   expect(state.approval?.name).toBe('fs.write')
   expect(app.hands.calls).toHaveLength(0)
+})
+
+test('a session sends distinct user and assistant roles and rejects overlapping turns', async () => {
+  const http = mock(text, text)
+  const session = createFridaySession({ ...options, transport: http })
+  const pending = session.send('first')
+  await expect(session.send('race')).rejects.toThrow('BUSY')
+  expect((await pending).output).toBe('result')
+  await session.send('second')
+  expect(JSON.parse(String(http.mock.calls[1]![1]!.body)).messages).toEqual([
+    { role: 'user', content: 'first' },
+    { role: 'assistant', content: 'result' },
+    { role: 'user', content: 'second' },
+  ])
+})
+test('the session retains approved virtual writes and isolates new sessions', async () => {
+  const write = ask('fs_write', { path: 'VERSION', content: 'v2' })
+  const read = ask('fs_read', { path: 'VERSION' })
+  const http = mock(write, text, read, text, read, text)
+  const opts = {
+    ...options,
+    scope: { tenant: 'a', workspace: 'w', principal: 'p', session: 's', run: 'b' },
+    grants: ['fs.read', 'fs.write'],
+    transport: http,
+  }
+  const session = createFridaySession(opts)
+  const review = vi.fn(async () => true)
+  const result = await session.send('write', review)
+  expect(review).toHaveBeenCalledWith({
+    name: 'fs.write',
+    providerCallId: 'external-1',
+    args: { path: 'VERSION', content: 'v2' },
+  })
+  expect(result.history[0]!.result).toBe('written:1')
+  expect((await session.send('read')).history[0]!.result).toBe('v2')
+  expect((await createFridaySession(opts).send('read')).history[0]!.result).toBe('NOT_FOUND')
+})
+test('unapproved actions and failed runs never become chat history', async () => {
+  const write = ask('fs_write', { path: 'x', content: 'secret' })
+  const http = mock(write, write, text)
+  const session = createFridaySession({ ...options, grants: ['fs.write'], transport: http })
+  expect((await session.send('first')).output).toBe('denied')
+  expect((await session.send('second', async () => false)).output).toBe('denied')
+  await session.send('third')
+  expect(JSON.parse(String(http.mock.calls[2]![1]!.body)).messages).toEqual([
+    { role: 'user', content: 'third' },
+  ])
+})
+test('a context limit discards whole pairs and a failed input releases the session', async () => {
+  const http = mock(text, text, text)
+  const session = createFridaySession({ ...options, transport: http, limits: { context: 170 } })
+  await expect(session.send(' ')).rejects.toThrow('INVALID_INPUT')
+  await session.send('a'.repeat(92))
+  await session.send('short')
+  await session.send('last')
+  expect(JSON.parse(String(http.mock.calls[1]![1]!.body)).messages).toHaveLength(1)
+  expect(JSON.parse(String(http.mock.calls[2]![1]!.body)).messages).toHaveLength(3)
 })

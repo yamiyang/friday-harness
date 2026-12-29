@@ -99,7 +99,8 @@ export function digest(value: unknown) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex')
 }
 
-export type ChatInput = ModelInput & { definitions: Tool[] }
+export type Turn = { user: string; assistant: string }
+export type ChatInput = ModelInput & { definitions: Tool[]; previous?: Turn[] }
 export type ModelEvent =
   | { type: 'text.delta'; text: string }
   | { type: 'tool.delta'; fragment: string }
