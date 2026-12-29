@@ -1,6 +1,9 @@
 import {
   digest,
   type State,
+  type Reply,
+  type ModelEvent,
+  type ModelProvider,
   scopeKey,
   type Scope,
   type RunEvent,
@@ -120,7 +123,9 @@ export interface Ports {
   allowed: (name: string) => boolean
   execute: (action: Action) => string
 }
-export function coordinator(log: ReturnType<typeof journal>, ports: Ports) {
+type Journal = ReturnType<typeof journal>
+type CommonPorts = Omit<Ports, 'model' | 'onSettled'>
+function driver(log: Journal, ports: CommonPorts) {
   function recover() {
     const p = log.effect()
     if (p?.started && log.state().status === 'running')
@@ -131,7 +136,7 @@ export function coordinator(log: ReturnType<typeof journal>, ports: Ports) {
         reason: 'interrupted',
       })
   }
-  function tick() {
+  function prepare() {
     const p = log.effect()
     if (!p || p.started || log.state().status !== 'running') return false
     if (p.kind === 'tool' && !ports.allowed(p.action.name)) {
@@ -167,20 +172,16 @@ export function coordinator(log: ReturnType<typeof journal>, ports: Ports) {
       log.send('failure:' + token, { type: 'blocked', reason: (e as Error).message })
       return false
     }
-    const response = ports.model.call({ ...context, id: p.id, maxOutput: s.reserved })
-    log.send(
-      'finish:' + token,
-      'error' in response
-        ? { type: 'error', ...ref, reason: response.error }
-        : { type: 'result', ...ref, usage: response.usage, reply: ports.strategy(response.reply) },
-    )
-    return true
-  }
-  function drain() {
-    while (tick()) {}
-    const state = log.state()
-    if (['completed', 'failed'].includes(state.status)) ports.onSettled()
-    return state
+    return {
+      input: { ...context, id: p.id, maxOutput: s.reserved, definitions: s.manifest.tools },
+      settle(result: Command) {
+        log.send('finish:' + token, result)
+      },
+      complete(reply: Reply, usage: number) {
+        log.send('finish:' + token, { type: 'result', ...ref, usage, reply: ports.strategy(reply) })
+      },
+      ref,
+    }
   }
 
   function start(user: string, manifest: Manifest, limits: Limits) {
@@ -195,21 +196,118 @@ export function coordinator(log: ReturnType<typeof journal>, ports: Ports) {
         ? { type: 'blocked', reason: 'revoked' }
         : command
     log.send('control:' + log.history().length, input)
-    return drain()
+    return log.state()
   }
   return {
     start,
-    drain,
-    tick,
+    prepare,
     recover,
     events: log.history,
     replay: log.state,
     subscribe: log.subscribe,
-    reconcile: (id: string, result: string) => control({ type: 'reconcile', id, result }),
-    approve: (id: string, action: Action) => control({ type: 'approve', id, action }),
-    deny: (id: string, action: Action) => control({ type: 'deny', id, action }),
+    control,
+  }
+}
+
+function controls<T>(input: (c: Command) => T) {
+  return {
+    reconcile: (id: string, result: string) => input({ type: 'reconcile', id, result }),
+    approve: (id: string, action: Action) => input({ type: 'approve', id, action }),
+    deny: (id: string, action: Action) => input({ type: 'deny', id, action }),
+    resume: () => input({ type: 'resume' }),
+  }
+}
+
+export function coordinator(log: Journal, ports: Ports) {
+  const { prepare, control, ...api } = driver(log, ports)
+  function tick() {
+    const step = prepare()
+    if (typeof step === 'boolean') return step
+    const result = ports.model.call(step.input)
+    if ('error' in result) step.settle({ type: 'error', ...step.ref, reason: result.error })
+    else step.complete(result.reply, result.usage)
+    return true
+  }
+  function drain() {
+    while (tick()) {}
+    const state = log.state()
+    if (['completed', 'failed'].includes(state.status)) ports.onSettled()
+    return state
+  }
+  const act = (cmd: Command) => {
+    control(cmd)
+    return drain()
+  }
+  return {
+    ...api,
+    tick,
+    drain,
+    ...controls(act),
+    pause: () => act({ type: 'pause' }),
+    cancel: () => act({ type: 'cancel' }),
+  }
+}
+
+export interface AsyncPorts extends CommonPorts {
+  model: ModelProvider
+  onEvent?: (event: ModelEvent) => void
+}
+export function asyncCoordinator(log: Journal, ports: AsyncPorts) {
+  const { prepare, control, ...api } = driver(log, ports)
+  let busy = false
+  let current: AbortController | undefined
+  async function infer(
+    step: Exclude<ReturnType<typeof prepare>, boolean>,
+    signal: AbortSignal,
+  ): Promise<ModelEvent> {
+    try {
+      for await (const event of ports.model.generate(step.input, { signal })) {
+        if (signal.aborted) break
+        ports.onEvent?.(structuredClone(event))
+        if (event.type === 'completed' || event.type === 'error') return event
+      }
+      return { type: 'error', code: 'incomplete_response', retryable: false }
+    } catch {
+      return { type: 'error', code: 'provider_error', retryable: false }
+    }
+  }
+  async function drain() {
+    if (busy) throw Error('BUSY')
+    busy = true
+    try {
+      for (;;) {
+        const step = prepare()
+        if (step === false) break
+        if (step === true) continue
+        current = new AbortController()
+        const result = await infer(step, current.signal)
+        if (current.signal.aborted) break
+        current = undefined
+        if (result.type === 'completed') step.complete(result.reply, result.usage)
+        if (result.type === 'error')
+          step.settle(
+            result.retryable
+              ? { type: 'error', ...step.ref, reason: result.code }
+              : { type: 'blocked', reason: result.code },
+          )
+      }
+      return log.state()
+    } finally {
+      current = undefined
+      busy = false
+    }
+  }
+  return {
+    ...api,
+    drain,
+    ...controls((cmd) => {
+      control(cmd)
+      return drain()
+    }),
     pause: () => control({ type: 'pause' }),
-    resume: () => control({ type: 'resume' }),
-    cancel: () => control({ type: 'cancel' }),
+    cancel() {
+      current?.abort()
+      return control({ type: 'cancel' })
+    },
   }
 }

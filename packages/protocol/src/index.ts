@@ -98,3 +98,15 @@ export type Layer = { tenant?: string; workspace?: string }
 export function digest(value: unknown) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex')
 }
+
+export type ChatInput = ModelInput & { definitions: Tool[] }
+export type ModelEvent =
+  | { type: 'text.delta'; text: string }
+  | { type: 'tool.delta'; fragment: string }
+  | { type: 'usage'; input: number; output: number }
+  | { type: 'completed'; reply: Reply; usage: number }
+  | { type: 'error'; code: string; retryable: boolean }
+
+export interface ModelProvider {
+  generate(input: ChatInput, options: { signal: AbortSignal }): AsyncIterable<ModelEvent>
+}
