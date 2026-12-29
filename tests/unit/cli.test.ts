@@ -564,3 +564,21 @@ test('managed chat identifies the actual destination and cleans up on EOF', asyn
   expect(vi.mocked(t.io.ask).mock.calls[1]![0]).toContain('SSH dest')
   expect(close).toHaveBeenCalledOnce()
 })
+test('SSH host and username stay out of the model request', async () => {
+  const t = setup(['run', '--ssh', 'private-user@internal-build', 'read'], settings)
+  t.io.openBody = async () => ({ body: new MockBody(), close: vi.fn() })
+  expect(await t.run()).toBe(0)
+  expect(JSON.stringify(t.body())).not.toMatch(/private-user|internal-build/)
+})
+test('a cleanup failure returns exactly one JSON failure', async () => {
+  const t = setup(['run', '--json', '--docker', 'go'], settings)
+  t.io.openBody = async () => ({
+    body: new MockBody(),
+    close: async () => {
+      throw Error('private')
+    },
+  })
+  expect(await t.run()).toBe(2)
+  expect(JSON.parse(t.output())).toEqual({ status: 'failed', output: 'CLEANUP_FAILED' })
+  expect(t.errors()).toBe('')
+})

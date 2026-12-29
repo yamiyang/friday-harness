@@ -144,6 +144,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
     if (!apiKey)
       return fail('MISSING_API_KEY', 'Set ' + provider.apiKeyEnv + ' before calling the model.')
     if (apiKey === io.env.FRIDAY_BODY_TOKEN) throw Error()
+    let record: string | undefined
     let managed: Managed | undefined
     try {
       let adapter: Partial<FridayOptions> = {}
@@ -186,7 +187,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
           grants: ['fs.read', 'fs.write', 'sandbox.exec'],
           prompt: {
             projectRules:
-              label +
+              (remote ? 'Remote Docker' : 'Docker') +
               ' workspace at /workspace. Use relative file paths. Commands run in the container with no external network. Writes and commands need explicit approval.',
           },
         }
@@ -254,7 +255,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
         uncertain = false
         const { status, output, step: steps, used } = state
         const ok = status === 'completed'
-        if (json) io.write(JSON.stringify({ model, status, output, steps, used }) + '\n')
+        if (json) record = JSON.stringify({ model, status, output, steps, used }) + '\n'
         else {
           if (!ok) io.error('FridAI failed · ' + output + '\n')
           else io.write(probe ? 'Connected · ' + clean(model) + '\n' : '\n')
@@ -275,7 +276,12 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
         if (closed) return 0
       } while (true)
     } finally {
-      await managed?.close()
+      try {
+        await managed?.close()
+      } catch {
+        throw new BodyError('CLEANUP_FAILED')
+      }
+      if (record) io.write(record)
     }
   } catch (error) {
     if (error instanceof BodyError) diagnostic = error.message
