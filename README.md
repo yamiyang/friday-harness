@@ -12,10 +12,10 @@
 
 ## Quick start
 
-Use Node.js 22.18+ and npm on macOS or Linux. Install both CLI aliases from the [verified GitHub build](https://github.com/yamiyang/friday/releases/tag/ci-52532274497).
+Use Node.js 22.18+ and npm on macOS or Linux. Install both CLI aliases from the [verified GitHub build](https://github.com/yamiyang/friday/releases/tag/ci-52534448887).
 
 ```sh
-npm install -g --ignore-scripts https://github.com/yamiyang/friday/releases/download/ci-52532274497/fridai.tgz
+npm install -g --ignore-scripts https://github.com/yamiyang/friday/releases/download/ci-52534448887/fridai.tgz
 friday init
 ```
 
@@ -44,12 +44,18 @@ Use **`friday chat --trust`** for a fully trusted chat or **`friday run --trust 
 ```text
 ❯ Show the working tree status
 ✦ Thinking…
+  │ Checking the working tree.
 ↳ Tool  sandbox.exec("git status -sb")
+↳ Result  exit=0
+  │ ## main
+  │ ?? notes.txt
 ✦ Thinking…
-● Friday  The working tree is clean.
+● Friday  On main. One untracked file, notes.txt.
 ```
 
-Purple marks model activity, cyan marks tools and green introduces the reply. Approval prompts are yellow and errors are red. Set `NO_COLOR=1` for plain labels. See [terminal colors](docs/cli.md#terminal-colors) and [supported inspections](docs/cli.md#automatic-terminal-inspections).
+When your provider sends `reasoning_content` or `reasoning`, its text appears in purple as it arrives. Otherwise the activity label stays visible. Each completed tool shows a separate result. Use `friday chat --verbose` to see more output. JSON and redirected output omit these previews.
+
+Cyan marks tools and green introduces the reply. Approval prompts are yellow and errors are red. Set `NO_COLOR=1` for plain labels. See [terminal colors](docs/cli.md#terminal-colors) and [supported inspections](docs/cli.md#automatic-terminal-inspections).
 
 ### Choose where tools run
 

@@ -57,6 +57,9 @@ const { chromium, webkit } = require('playwright'),
         assert.deepEqual(await choices.allTextContents(), ['Local', 'Docker', 'SSH'])
         assert.equal(await choices.first().getAttribute('aria-pressed'), 'true')
       }
+      const status = page.locator('.thinking .progress')
+      assert.match(await page.locator('.thinking').innerText(), /Preparing the manifest[.]/)
+      assert.equal(await status.evaluate((node) => node.getAnimations().length), 0)
       const colors = await page
         .locator('.thinking, .tool-label, .auth')
         .evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).color))
@@ -74,11 +77,39 @@ const { chromium, webkit } = require('playwright'),
           await page.locator('#where').textContent(),
           { local: 'LocalBody', docker: 'Local Docker', ssh: 'SSH dev-server' }[key],
         )
+        const outcome = page.locator('#outcome')
+        assert.equal(await outcome.textContent(), '')
         await page.locator('[data-answer=deny]').click()
-        assert.match(await page.locator('#outcome').innerText(), /denied/i)
+        assert.match(await outcome.innerText(), /denied/i)
+        assert.doesNotMatch(await outcome.textContent(), /Result|written|● Friday/)
         await page.locator('#replay').click()
+        assert.equal(await outcome.textContent(), '')
         await page.locator('[data-answer=approve]').click()
-        assert.match(await page.locator('#outcome').innerText(), /● Friday.*package\.json written/i)
+        assert.match(
+          await outcome.innerText(),
+          /↳ Result\s+written\s+● Friday.*package\.json written/i,
+        )
+        const resultColor = await outcome
+          .locator('.result')
+          .evaluate((node) => getComputedStyle(node).color)
+        assert.notEqual(resultColor, await outcome.evaluate((node) => getComputedStyle(node).color))
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width)
+      }
+      if (width === 1440) {
+        await page.emulateMedia({ reducedMotion: 'no-preference' })
+        await page.locator('#replay').click()
+        const frames = await status.evaluate((node) => {
+          const [animation] = node.getAnimations()
+          animation.pause()
+          const { delay, duration } = animation.effect.getComputedTiming()
+          return [0, 0.5, 1].map((progress) => {
+            animation.currentTime = delay + progress * duration
+            return getComputedStyle(node).clipPath
+          })
+        })
+        assert.equal(new Set(frames).size, 3)
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+        assert.equal(await page.locator('#outcome').textContent(), '')
       }
       await page.locator('.intro a[href="#quickstart"]').first().click()
       for (const key of ['ssh', 'docker', 'local']) {

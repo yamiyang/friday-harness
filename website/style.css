@@ -439,6 +439,10 @@ main {
   color: #cfabff;
   margin-top: 15px;
 }
+.progress {
+  display: inline-block;
+  color: #e3ceff;
+}
 .tool-label {
   color: #79deec;
   margin-right: 0.6em;
@@ -485,6 +489,14 @@ button[data-answer]:hover {
   font-size: 0.9em;
   color: #a7e8c3;
 }
+.result {
+  color: #70dfd2;
+  margin-bottom: 8px;
+}
+.result span {
+  color: #faf4e9;
+  margin-left: 0.6em;
+}
 #outcome.denied {
   color: #ffbc91;
 }
@@ -526,17 +538,29 @@ button[data-answer]:hover {
 .running .screen > :nth-child(4) {
   animation-delay: 1s;
 }
+.running .progress {
+  animation: stream 0.8s steps(23) 1.2s both;
+}
 .running .screen > :nth-child(5) {
-  animation-delay: 1.25s;
+  animation-delay: 2.1s;
 }
 .running .screen > :nth-child(6) {
-  animation-delay: 1.45s;
+  animation-delay: 2.3s;
 }
 .running .screen > :nth-child(7) {
-  animation-delay: 1.6s;
+  animation-delay: 2.45s;
+}
+@keyframes stream {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
 }
 @keyframes appear {
   from {
+    visibility: hidden;
     opacity: 0;
     transform: translateY(4px);
   }

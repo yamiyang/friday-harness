@@ -66,3 +66,12 @@ test('the demo distinguishes model activity from a tool and describes automatic 
     assert.ok(html.includes('<code>' + cmd + '</code>'))
   assert.ok(html.includes('docs/cli.md#terminal-colors'))
 })
+
+test('the simulated session includes a progress update and an approval-only result', () => {
+  const html = page()
+  assert.ok(html.includes('Preparing the manifest.'))
+  const success = html.match(/<template id="approved">([\s\S]+?)<\/template>/)
+  assert.ok(success)
+  assert.match(success[1], /↳ Result.+written[\s\S]+● Friday/)
+  assert.match(html, /id="outcome" aria-live="polite"/)
+})

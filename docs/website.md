@@ -2,7 +2,9 @@
 
 [Handbook](README.md) / [Live site](https://yamiyang.github.io/friday/)
 
-The public site lives in `website/`. It uses plain HTML, CSS and JavaScript. The terminal plays a scripted terminal session with separate thinking, tool, approval and response labels for a sensitive package manifest change in the browser. It has no model client, shell or connection to a worker. Keep API keys, profiles and real tool output out of the site.
+The public site lives in `website/`. It uses plain HTML, CSS and JavaScript. The browser simulates a package manifest change. It has no model client, shell or connection to a worker. Keep API keys, profiles and real tool output out of the site.
+
+**Try demo** and **Replay** reveal a sample provider update in purple, then show the tool request. With reduced motion enabled, the transcript appears immediately. Approval displays the tool result in teal and the reply in green. Denial shows only the cancellation message. Replay and destination changes clear the previous outcome.
 
 ## Preview and verify
 
@@ -25,7 +27,7 @@ npm install --prefix "$tools" --no-audit --no-fund --ignore-scripts playwright@1
 NODE_PATH="$tools/node_modules" node tests/site.browser.cjs
 ```
 
-For WebKit, install `webkit` with the same Playwright executable and pass `webkit` to the test script. Set `SITE_URL` to verify a deployed copy. The suite checks six viewport sizes, menu navigation, the local project, Docker and SSH examples, approval, denial, replay and copying with clipboard access both granted and denied.
+For WebKit, install `webkit` with the same Playwright executable and pass `webkit` to the test script. Set `SITE_URL` to verify a deployed copy. The suite checks six viewport sizes, menu navigation, the local project, Docker and SSH examples, progress animation, reduced motion, approval, denial, result visibility, replay and copying with clipboard access both granted and denied.
 
 ## Publish
 

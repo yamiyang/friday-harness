@@ -85,8 +85,8 @@
         </button>
       </header>
       <div class="container intro" id="main">
-        <a class="version" href="https://github.com/yamiyang/friday/releases/tag/ci-52532274497"
-          ><span></span>v0.1.0-alpha.7<svg><use href="#up-right" /></svg
+        <a class="version" href="https://github.com/yamiyang/friday/releases/tag/ci-52534448887"
+          ><span></span>v0.1.0-alpha.8<svg><use href="#up-right" /></svg
         ></a>
         <h1>One agent.<br />Any machine<span>.</span></h1>
         <p>
@@ -130,7 +130,9 @@
           <div class="prompt">
             <span class="orange">❯</span> Create package.json with {"private":true}
           </div>
-          <div class="thinking">✦ Thinking…</div>
+          <div class="thinking">
+            ✦ Thinking… <span class="progress">Preparing the manifest.</span>
+          </div>
           <div class="call"><span class="tool-label">↳ Tool</span> fs.write("package.json")</div>
           <div class="auth">
             Approve <span id="where">LocalBody</span> <em>fs.write</em> → package.json?
@@ -141,7 +143,11 @@
                 <svg><use href="#tick" /></svg>Approve</button
               ><button data-answer="deny">Deny</button>
             </div>
-            <span id="outcome" aria-live="polite"></span>
+            <div id="outcome" aria-live="polite"></div>
+            <template id="approved">
+              <div class="result">↳ Result <span>written</span></div>
+              <div>● Friday &nbsp;package.json written · 16 bytes</div>
+            </template>
           </div>
         </div>
         <div class="tray">
@@ -236,13 +242,13 @@
               <h3>Install the CLI</h3>
               <p>
                 This pre-release comes from a
-                <a href="https://github.com/yamiyang/friday/actions/runs/52532274497"
+                <a href="https://github.com/yamiyang/friday/actions/runs/52534448887"
                   >verified GitHub build</a
                 >.
               </p>
               <div class="snippet">
                 <!-- prettier-ignore -->
-                <code>npm install -g --ignore-scripts https://github.com/yamiyang/friday/releases/download/ci-52532274497/fridai.tgz</code
+                <code>npm install -g --ignore-scripts https://github.com/yamiyang/friday/releases/download/ci-52534448887/fridai.tgz</code
                 ><button data-copy aria-label="Copy install command">
                   <svg><use href="#copy" /></svg>
                 </button>

@@ -17,6 +17,7 @@ document.addEventListener('keydown', (event) => {
 const demo = document.querySelector('#demo')
 const review = document.querySelector('#review')
 const outcome = document.querySelector('#outcome')
+const approved = document.querySelector('#approved')
 const replay = document.querySelector('#replay')
 function restart() {
   review.hidden = false
@@ -33,9 +34,8 @@ for (const button of review.querySelectorAll('button')) {
     const denied = button.dataset.answer === 'deny'
     review.hidden = true
     outcome.classList.toggle('denied', denied)
-    outcome.textContent = denied
-      ? 'Write denied. No files changed.'
-      : '● Friday  package.json written · 16 bytes'
+    if (denied) outcome.textContent = 'Write denied. No files changed.'
+    else outcome.replaceChildren(approved.content.cloneNode(true))
     replay.focus({ preventScroll: true })
   })
 }
