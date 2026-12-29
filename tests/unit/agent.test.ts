@@ -158,7 +158,7 @@ test('the session retains approved virtual writes and isolates new sessions', as
     transport: http,
   }
   const session = createFridaySession(opts)
-  const review = vi.fn(async () => true)
+  const review = vi.fn(async () => false).mockResolvedValueOnce(true)
   const result = await session.send('write', review)
   expect(review).toHaveBeenCalledWith({
     name: 'fs.write',
@@ -189,4 +189,24 @@ test('a context limit discards whole pairs and a failed input releases the sessi
   await session.send('last')
   expect(JSON.parse(String(http.mock.calls[1]![1]!.body)).messages).toHaveLength(1)
   expect(JSON.parse(String(http.mock.calls[2]![1]!.body)).messages).toHaveLength(3)
+})
+test('session scope is validated before deriving per-turn run names', () => {
+  expect(() =>
+    createFridaySession({
+      ...options,
+      scope: { tenant: 'a', workspace: 'w', principal: 'p', session: 's', run: ' ' },
+    }),
+  ).toThrow('INVALID_SCOPE')
+})
+test('a write approval never authorizes the next tool call', async () => {
+  const http = mock(
+    ask('fs_write', { path: 'a', content: 'A' }),
+    ask('fs_write', { path: 'b', content: 'B' }),
+  )
+  const session = createFridaySession({ ...options, grants: ['fs.write'], transport: http })
+  const review = vi.fn(async () => false).mockResolvedValueOnce(true)
+  const state = await session.send('write both', review)
+  expect(review).toHaveBeenCalledTimes(2)
+  expect(state.output).toBe('denied')
+  expect(state.history.map((entry) => entry.result)).toEqual(['written:1'])
 })

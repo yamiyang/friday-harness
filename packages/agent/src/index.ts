@@ -2,6 +2,7 @@ import { compileContext, resolveManifest } from '@friday/harness'
 import { MemoryStore, MockHands, mockTools } from '@friday/memory'
 import {
   digest,
+  scopeKey,
   type Limits,
   type Scope,
   type ModelEvent,
@@ -108,6 +109,7 @@ export function createFriday(options: FridayOptions) {
 // Completed turns share a virtual workspace. Each decision loop has its own journal and budget.
 export function createFridaySession(options: FridayOptions) {
   const { start, base, remember } = configure(options)
+  scopeKey(base)
   let busy = false
   let seq = 0
   return {
