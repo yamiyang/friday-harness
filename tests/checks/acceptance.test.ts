@@ -30,7 +30,7 @@ test('F6: transfer an approval, preserve the old skill, execute once and replay 
   })
   const pending = first.run('Fix the answer')
   expect(pending.approval).toEqual(patch)
-  expect(first.hands.revision).toBe(0)
+  expect(first.body.revision).toBe(0)
   const snap = first.checkpoint()
   cluster.registry.publish({}, skill('2'))
   cluster.clock.advance(100)
@@ -44,7 +44,7 @@ test('F6: transfer an approval, preserve the old skill, execute once and replay 
     'Guide 1',
     '1 passed',
   ])
-  expect(replacement.hands.revision).toBe(1)
+  expect(replacement.body.revision).toBe(1)
   const second = cluster.open(
     { ...scope, run: 'new' },
     { model: scriptedModel([{ chunks: ['ok'] }]), grants },
@@ -55,7 +55,7 @@ test('F6: transfer an approval, preserve the old skill, execute once and replay 
   expect(replay(scope, events)).toEqual(final)
   expect(replacement.events()).toEqual(events)
   expect(model.calls).toHaveLength(5)
-  expect(replacement.hands.calls).toHaveLength(2)
+  expect(replacement.body.calls).toHaveLength(2)
   model.assertConsumed()
 })
 

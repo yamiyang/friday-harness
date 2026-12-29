@@ -14,7 +14,7 @@ export interface ConsoleIO {
   transport?: FridayOptions['transport']
 }
 
-const help = `FridAI  ·  Mock Hands
+const help = `FridAI  ·  Mock Body
 
   fridai init                         Create a local profile without a key
   fridai doctor [--json]              Send one live model probe
@@ -67,18 +67,19 @@ function template(env: ConsoleIO['env']) {
       apiKeyEnv: 'FRIDAY_API_KEY',
       stream: true,
     },
-    hands: { type: 'mock' },
+    body: { type: 'mock' },
   }
 }
 function profile(raw: string) {
   const config = JSON.parse(raw)
-  const { provider, hands } = config
+  const { provider } = config
+  const body = config.body ?? config.hands
   const fields = ['type', 'baseURL', 'apiKeyEnv', 'model', 'stream', 'tokenParameter', 'timeoutMs']
   if (
     provider.type !== 'openai-compatible' ||
-    hands.type !== 'mock' ||
+    body.type !== 'mock' ||
     Object.keys(config).length !== 2 ||
-    Object.keys(hands).length !== 1 ||
+    Object.keys(body).length !== 1 ||
     Object.keys(provider).some((k) => !fields.includes(k)) ||
     typeof provider.apiKeyEnv !== 'string' ||
     !/^[A-Za-z_][A-Za-z_0-9]*$/.test(provider.apiKeyEnv) ||
@@ -177,7 +178,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
       }
       return /^(y|yes)$/i.test(reply.trim())
     }
-    if (chat) io.write('FridAI  ·  ' + clean(model) + '  ·  Mock Hands  ·  /exit to quit\n')
+    if (chat) io.write('FridAI  ·  ' + clean(model) + '  ·  Mock Body  ·  /exit to quit\n')
     do {
       let input = probe ? 'Reply with OK.' : args.prompt!
       if (chat) {

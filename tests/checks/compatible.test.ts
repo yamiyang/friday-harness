@@ -51,9 +51,9 @@ test('a completed stream needs exact approval, a correlated receipt and one mock
     args: { path: 'VERSION', content: '2' },
   })
   await expect(app.approve(id, { ...approval, providerCallId: 'wrong' })).rejects.toThrow()
-  expect(app.hands.calls).toHaveLength(0)
+  expect(app.body.calls).toHaveLength(0)
   const result = await app.approve(id, approval)
-  expect(app.hands.calls).toEqual([approval])
+  expect(app.body.calls).toEqual([approval])
   expect(JSON.parse(String(transport.mock.calls[1]![1]!.body)).messages.at(-1)).toEqual({
     role: 'tool',
     tool_call_id: 'call_s',
@@ -64,7 +64,7 @@ test('a completed stream needs exact approval, a correlated receipt and one mock
   expect(transport).toHaveBeenCalledTimes(2)
   expect(JSON.stringify(app.events())).not.toContain(options.apiKey)
 })
-test('an interrupted stream never reaches approval, a retry or Mock Hands', async () => {
+test('an interrupted stream never reaches approval, a retry or Mock Body', async () => {
   const transport = vi.fn<typeof fetch>(async () => stream(write, false))
   const app = createFriday({ ...options, transport })
   expect(await app.run('set VERSION to 2')).toMatchObject({
@@ -72,6 +72,6 @@ test('an interrupted stream never reaches approval, a retry or Mock Hands', asyn
     approval: null,
     output: 'invalid_response',
   })
-  expect(app.hands.calls).toHaveLength(0)
+  expect(app.body.calls).toHaveLength(0)
   expect(transport).toHaveBeenCalledOnce()
 })

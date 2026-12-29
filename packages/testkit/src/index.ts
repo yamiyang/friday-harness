@@ -39,8 +39,8 @@ export function scriptedModel(frames: Frame[], clock = new VirtualClock()) {
 import { MemoryStore, Registry } from '@friday/memory'
 import { journal, coordinator } from '@friday/runtime'
 import type { Action, Limits } from '@friday/protocol'
-import { MockHands, mockTools as builtins } from '@friday/memory'
-export { MockHands }
+import { VirtualWorkspace, mockTools as builtins } from '@friday/memory'
+export { MockBody, VirtualWorkspace as MockHands } from '@friday/memory'
 import { boot, compileContext, resolveManifest, type Plugin } from '@friday/harness'
 export type Options = {
   plugins?: Plugin[]
@@ -57,7 +57,7 @@ import { scopeKey, type Scope } from '@friday/protocol'
 function session(scope: Scope, options: Options, registry: Registry) {
   const { model, grants = [], files = {}, env = {}, limits = {}, plugins = [], mcp = {} } = options
   const active = new Set(grants)
-  const hands = new MockHands(files, env)
+  const workspace = new VirtualWorkspace(files, env)
   let snapshot: Snapshot | undefined
   return function attach(db: Store) {
     let drop = false
@@ -88,7 +88,7 @@ function session(scope: Scope, options: Options, registry: Registry) {
             return Object.hasOwn(r.refs, a.args.path!) ? r.refs[a.args.path!]! : 'NOT_FOUND'
         }
       }
-      const result = hands.execute(a)
+      const result = workspace.execute(a)
       if (drop) {
         drop = false
         throw Error('WORKER_LOST')
@@ -133,9 +133,13 @@ function session(scope: Scope, options: Options, registry: Registry) {
         log.state()
         return model
       },
-      get hands() {
+      get body() {
         log.state()
-        return { calls: structuredClone(hands.calls), revision: hands.revision }
+        return { calls: structuredClone(workspace.calls), revision: workspace.revision }
+      },
+      /** @deprecated Use body. */
+      get hands(): { calls: Action[]; revision: number } {
+        return this.body
       },
       checkpoint() {
         snapshot = checkpoint(scope, log.history())

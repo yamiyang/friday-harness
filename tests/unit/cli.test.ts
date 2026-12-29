@@ -94,7 +94,7 @@ test('init writes a mock-only template with a variable name and no secret', asyn
       apiKeyEnv: 'FRIDAY_API_KEY',
       stream: true,
     },
-    hands,
+    body: { type: 'mock' },
   })
   expect(t.output()).toContain('FRIDAY_API_KEY')
   expect(t.wire).not.toHaveBeenCalled()
@@ -360,4 +360,28 @@ test('FridAI help lists the primary command and its Friday compatibility alias',
   for (const command of ['init', 'doctor', 'run', 'chat'])
     expect(t.output()).toContain('fridai ' + command)
   expect(t.output()).toContain('friday run')
+})
+
+test('the new profile and the previous profile select the same virtual Body', async () => {
+  for (const profile of [
+    { provider, body: { type: 'mock' } },
+    { provider, hands: { type: 'mock' } },
+  ]) {
+    const t = setup(['run', 'check'], JSON.stringify(profile), tool('fs_read', { path: 'VERSION' }))
+    expect(await t.run()).toBe(0)
+    expect(t.body(1).messages.at(-1).content).toBe('1.0.1')
+  }
+  const t = setup(['--help'])
+  await t.run()
+  expect(t.output()).toContain('Mock Body')
+  expect(t.output()).not.toContain('Hands')
+})
+test.each([
+  { body: { type: 'mock' }, hands },
+  { body: { type: 'remote' } },
+  { body: { type: 'mock', url: 'file' } },
+])('CLI rejects ambiguous or unimplemented Body options %#', async (extra) => {
+  const t = setup(['run', 'hi'], JSON.stringify({ provider, ...extra }))
+  expect(await t.run()).toBe(2)
+  expect(t.wire).not.toHaveBeenCalled()
 })

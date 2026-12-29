@@ -23,7 +23,7 @@ test('snapshot transfer, stale worker and scope validation', () => {
   const b = cluster.recover(scope)
   expect(() => a.approve('tool-1', write)).toThrow('LEASE')
   expect(b.approve('tool-1', write).manifest.versions['skill.fix']).toBe('1')
-  expect(b.hands.revision).toBe(1)
+  expect(b.body.revision).toBe(1)
   const next = cluster.open(
     { ...scope, run: '2' },
     { model: scriptedModel([{ chunks: ['ok'] }]), grants: ['skill.fix'] },
@@ -45,7 +45,7 @@ test('a lost write receipt requires verification, replay does not dispatch', () 
   expect(b.tick()).toBe(false)
   expect(() => b.reconcile('bad', 'verified')).toThrow('INVALID_STATE')
   expect(b.reconcile('tool-1', 'verified').output).toBe('verified')
-  expect(b.hands.revision).toBe(1)
+  expect(b.body.revision).toBe(1)
   expect(b.replay().history).toEqual([{ action: write, result: 'verified' }])
 })
 test('lost reads may be retried once', () => {
@@ -62,7 +62,7 @@ test('lost reads may be retried once', () => {
   cluster.clock.advance(100)
   const b = cluster.recover(scope)
   expect(b.drain().output).toBe('done')
-  expect(b.hands.calls).toHaveLength(2)
+  expect(b.body.calls).toHaveLength(2)
 })
 test('snapshot serialization preserves a queued effect and standalone event observation', () => {
   const c = virtualCluster()

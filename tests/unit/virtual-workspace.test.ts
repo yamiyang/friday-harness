@@ -61,3 +61,13 @@ test('missing file is a tool observation', () => {
   })
   expect(app.run('inspect').history[0]?.result).toBe('NOT_FOUND')
 })
+test('TestKit exposes the Body trace under both names without granting execution', () => {
+  const app = createTestFriday({
+    model: scriptedModel([{ tool: read }, { chunks: ['ok'] }]),
+    grants: ['fs.read'],
+  })
+  app.run('go')
+  expect(app.body).toEqual(app.hands)
+  expect(app.body).not.toHaveProperty('execute')
+  expect(app.body.calls).toEqual([read])
+})
