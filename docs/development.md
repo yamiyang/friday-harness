@@ -38,7 +38,7 @@ Keep command IDs, logical operation keys, and attempt IDs distinct. A retry gets
 - Fail closed on a missing permission, unknown tool, mismatched resource version, or stale lease. A previous approval cannot authorize different arguments.
 - Never record credentials in prompts, fixtures, logs, exception messages, snapshots, or repository files. Do not copy the host environment into a sandbox.
 - Phase 1 uses scripted model responses only. Prohibit vendor SDKs, model endpoint configuration, live fallback requests, shell execution, and network-dependent tests.
-- Phase 2 permits model HTTP only in `@friday/provider-compatible`. Keep provider options explicit, use a synthetic transport in tests and keep the live example outside automated verification. Both SDKs use Mock Hands.
+- Phase 2 permits model HTTP only in `@friday/provider-compatible`. Keep provider options explicit, use a synthetic transport in tests and keep the live example outside automated verification. Use the Mock Body or an injected offline fixture in tests. Keep authorization in the host and kernel.
 - Keep profile and terminal access in the CLI host adapter. Inject console I/O, time and transport for command tests. A command may request review but cannot grant itself write access.
 
 ## 5. Change review
@@ -54,4 +54,4 @@ Every implementation review must answer these questions.
 - Can the new event stream be replayed without calling a port?
 - Did all four coverage counters reach 100% for every executable source file using unit tests alone?
 
-**Enforcement status.** These are project requirements. The offline-core workflow runs coverage controls, compilation, unit and independent suites, the demo, and mutation tests on pushes and pull requests. The current private repository does not have server-enforced branch protection. Until required checks are available, reviewers must verify the results before accepting an implementation change.
+**Enforcement status.** These are project requirements. The offline-core workflow runs coverage controls, compilation, unit and independent suites, the demo, and mutation tests on pushes and pull requests. Check the repository settings for server-enforced branch protection. Until required checks are available, reviewers must verify the results before accepting an implementation change.

@@ -8,7 +8,7 @@ An async model may send partial output, delay a reply past cancellation, or prop
 
 ## Decision
 
-Use an asynchronous provider port and a shared dispatch path for both coordinators. The provider translates wire messages into transient deltas and a terminal result. The runtime commits only settled decisions. A tool still goes through grant checks, validation, approval and the outbox. The new SDK composes Mock Hands from the memory package. TestKit retains its synchronous entry point.
+Use an asynchronous provider port and a shared dispatch path for both coordinators. The provider translates wire messages into transient deltas and a terminal result. The runtime commits only settled decisions. A tool still goes through grant checks, validation, approval and the outbox. The new SDK composes Mock Body from the memory package. TestKit retains its synchronous entry point.
 
 An optional string `providerCallId` on an action binds the wire ID to its observation and participates in exact approval comparison. It cannot replace the kernel's operation key or attempt ID. The manifest captures provider, model, template and endpoint digest. Authentication stays in the transport boundary.
 

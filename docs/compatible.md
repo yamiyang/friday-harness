@@ -2,7 +2,7 @@
 
 [Handbook](README.md) / Phase 2
 
-The async SDK sends Chat Completions requests to a gateway you configure. The gateway can see your prompt and any tool observations returned to it. Hands operates entirely on virtual data inside one instance. No real file, shell, MCP server, or host environment is available to the model.
+The async SDK sends Chat Completions requests to a gateway you configure. The gateway can see your prompt and any tool observations returned to it. The default Mock Body operates on virtual data inside one instance. The default configuration exposes no real file, shell, MCP server, or host environment. See [Body Protocol](body.md) for adapter injection and the optional system prompt.
 
 ## Run the example
 
@@ -72,7 +72,7 @@ Wait for the active call to return before approving, denying or resuming. A conc
 
 - `onEvent` observes tentative text, tool argument fragments, usage, and provider results. Never execute fragments. A malformed or incomplete response can still fail.
 - `agent.subscribe` observes committed run events. `agent.events()` returns their history. `agent.replay()` reconstructs state without another provider call.
-- `agent.hands` returns a copy of the call trace and the current virtual revision. The async SDK keeps all state in memory.
+- `agent.body` returns a copy of the call trace and the current virtual revision. The async SDK keeps all state in memory.
 
 ## Compatibility and limits
 

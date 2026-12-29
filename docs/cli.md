@@ -28,12 +28,14 @@ To build an installable archive from this checkout on macOS or Linux, run the fo
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm pack:cli
-npm install -g ./dist/fridai-0.1.0-alpha.1.tgz
+npm install -g ./dist/fridai-0.1.0-alpha.2.tgz
 fridai --help
 friday --help
 ```
 
 If you already have the archive, install it with `npm install -g` and the path to the file. Check for conflicting commands before installing globally. The archive includes the bundled runtime and needs no private workspace packages. The pack command verifies both names with an offline install in a temporary prefix. It does not publish anything.
+
+New profiles use `body.type` set to `mock`. Existing profiles using `hands.type` continue to work unchanged. Do not specify both. The CLI does not load custom execution adapters from JSON. The [SDK guide](body.md) covers programmatic Body selection and system instructions.
 
 ## First session
 
@@ -63,7 +65,7 @@ Edit `~/.friday/config.json` and replace both placeholders. The API root should 
     "apiKeyEnv": "FRIDAY_API_KEY",
     "stream": true
   },
-  "hands": { "type": "mock" }
+  "body": { "type": "mock" }
 }
 ```
 
@@ -107,7 +109,7 @@ The `used` field is the charged output budget. Missing provider usage consumes t
 
 If no profile exists, set `FRIDAY_BASE_URL`, `FRIDAY_MODEL` and `FRIDAY_API_KEY` for an environment-only run. An existing profile selects the endpoint and the key variable together. Invalid profiles fail locally. The CLI accepts optional `provider.timeoutMs` and `provider.tokenParameter`. Use `max_tokens` for legacy gateways or `stream: false` for JSON-only endpoints. See the [wire protocol](compatible.md) for details.
 
-Keep profiles under your control. Never put a key in a prompt, command argument, URL or JSON file. The CLI rejects a literal `apiKey` property. Only the named environment variable supplies the authorization header. The gateway sees user messages, prior answers and current tool observations. Host variables and host files are unavailable to Mock Hands.
+Keep profiles under your control. Never put a key in a prompt, command argument, URL or JSON file. The CLI rejects a literal `apiKey` property. Only the named environment variable supplies the authorization header. The gateway sees user messages, prior answers and current tool observations. Host variables and host files are unavailable to Mock Body.
 
 Every write requires its own approval. Only `y` or `yes` at a live prompt allows it. Empty input, other replies, redirected streams and JSON mode deny the request. Ctrl+D at a review denies it and closes the chat. Earlier approved writes remain in the virtual workspace if a later step fails.
 

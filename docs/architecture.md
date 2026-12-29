@@ -2,7 +2,7 @@
 
 [Handbook](README.md) / Architecture
 
-**V2 design · Phase 2 · Async model adapter and offline core**
+**V2 design · Phase 2 · Async models and pluggable Body execution**
 
 Friday separates model decisions from the authority to execute them. A strategy may propose an action. The kernel decides whether to admit it. Only an execution adapter may touch the target environment.
 
@@ -22,13 +22,13 @@ flowchart TD
     Runtime -->|Atomic commit| Store[(Event log, receipts and outbox)]
     Store -->|Committed work| Dispatcher[Effect dispatcher]
     Dispatcher -->|Model request| Model[Scripted model or compatible provider]
-    Dispatcher -->|Authorized tool call| Hands[Mock Hands and MCP]
+    Dispatcher -->|Authorized tool call| Body[Body adapter]
     Model -->|Response| Runtime
-    Hands -->|Observation| Runtime
+    Body -->|Observation| Runtime
     Store -->|Read only| Replay[Replay projection]
 ```
 
-The control plane owns resource versions, identity, and worker assignment. The runtime owns the progress of one run. Hands owns the working copy and execution environment. Phase 1 represents all three in a single process using distinct interfaces.
+The control plane owns resource versions, identity, and worker assignment. The runtime owns the progress of one run. The Body owns the working copy and execution environment. Phase 1 represents all three in a single process using distinct interfaces.
 
 | Workspace package | Responsibility | Allowed internal dependencies |
 | --- | --- | --- |
@@ -36,7 +36,7 @@ The control plane owns resource versions, identity, and worker assignment. The r
 | `@friday/kernel` | State transitions, admission rules, budget reservations, and approval binding | protocol |
 | `@friday/harness` | Strategy, context assembly, plugin lifecycle, skill activation, and manifest resolution | protocol, kernel |
 | `@friday/runtime` | Run coordination, effect dispatch, snapshots, recovery, and adapter interfaces | protocol, kernel, harness |
-| `@friday/memory` | In-memory implementations of the log, outbox, registry, leases, snapshots, and Mock Hands | protocol, runtime types only |
+| `@friday/memory` | In-memory implementations of the log, outbox, registry, leases, snapshots, and Mock Body | protocol, runtime types only |
 | `@friday/testkit` | Composition root, scripted model, virtual clock, and worker simulation | All five packages above |
 | `@friday/provider-compatible` | HTTP requests, streaming decoder and tool correlation | protocol |
 | `@friday/agent` | Async single-run and session composition with virtual data | protocol, harness, runtime, memory, provider-compatible |
@@ -45,6 +45,8 @@ The control plane owns resource versions, identity, and worker assignment. The r
 The CLI delegates conversation state to the [session SDK](cli.md#session-api). The SDK reuses the virtual workspace within a session and creates a fresh run per turn. The [terminal decision](decisions/003-cli-sessions.md) defines how interactive approval differs from automated input.
 
 The [async SDK](compatible.md) and synchronous TestKit share dispatch, approval, replay and budget logic. Only the compatible provider may issue model HTTP requests. It converts one wire response into model events. The runtime settles a decision once and ignores late responses after cancellation. The [decision record](decisions/002-compatible-provider.md) describes the optional provider call ID.
+
+The [Body Protocol](body.md) lets an SDK caller bind one adapter per run or session. The [decision record](decisions/004-body.md) covers receipt correlation and backward compatibility. The CLI ships only the virtual adapter.
 
 ## 2. Identity and resource selection
 

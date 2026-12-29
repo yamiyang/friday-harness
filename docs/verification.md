@@ -42,11 +42,11 @@ These counts include the Phase 1 baseline. Only the unit suite supplies coverage
 | No wire request or normalized result | Validate configuration, send JSON and map transport failures | 91 |
 | Fragmented text never completed | Reassemble UTF-8 SSE records and reject missing termination | 102 |
 | The provider could not return a correlated action | Translate schemas, assemble fragments and round-trip call IDs | 115 |
-| The SDK returned no run result or approval | Compose per-instance Mock Hands and replay the completed task | 120 |
+| The SDK returned no run result or approval | Compose per-instance Mock Body and replay the completed task | 120 |
 | A rejected nested approval could still write | Guard reentry, freeze shared policies and reject unsafe wire values | 134 |
 | A late reply or array-like object could be accepted | Recheck abort signals and enforce arrays while allowing empty tool lists on text | 138 |
 
-The independent checks include a streamed virtual write with exact approval and an interrupted stream that never reaches Hands. A separate local loopback exercise used a synthetic gateway, Node fetch and the compiled example for JSON and SSE. It did not use vendor credentials or measure model quality.
+The independent checks include a streamed virtual write with exact approval and an interrupted stream that never reaches the Body. A separate local loopback exercise used a synthetic gateway, Node fetch and the compiled example for JSON and SSE. It did not use vendor credentials or measure model quality.
 
 ## CLI and session checkpoints
 
@@ -61,6 +61,19 @@ The independent checks include a streamed virtual write with exact approval and 
 | The CLI exposed only `friday` and the original tarball identified a private workspace | Bundle `fridai`, preserve the `friday` alias and verify shared configuration | 206 |
 
 A separate pseudo-terminal exercise used a temporary home and a local synthetic HTTP gateway. It checked the compiled binary, private profile creation, a probe, JSON mode, streaming chat, write confirmation, read-back, denial and exit. No vendor credentials were used.
+
+## Body protocol checkpoints
+
+| First failing expectation | Behavior verified after the change | Unit tests |
+| --- | --- | ---: |
+| Duplicate requests and foreign sessions were accepted | Bind the virtual workspace and retain per-execution receipts | 210 |
+| Tool execution used the legacy callback and lost progress | Await correlated results, cancel blocked work and reconcile uncertain writes | 228 |
+| Injected adapters were ignored or retained access after revocation | Intersect capability names, host definitions and grants at admission and dispatch | 243 |
+| Newly initialized profiles used the previous field | Emit `body`, accept legacy profiles and reject ambiguous declarations | 248 |
+| System instructions were missing from model requests | Compose trusted instructions, account for context and update visible tools | 251 |
+| Replaced adapters could settle work and early cancellation could strand a write | Fence receipt and stream identity and prove non-dispatch on cancellation | 254 |
+
+The independent JSON boundary test verifies duplicate delivery and recovery after a lost response. It uses an in-process fixture and provides no evidence of network or operating-system isolation.
 
 ## CI distribution
 

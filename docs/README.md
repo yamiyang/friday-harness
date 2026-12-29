@@ -1,10 +1,11 @@
 # Friday engineering handbook
 
-These documents define the V2 design and the engineering requirements for the offline core and the Phase 2 model adapter. The [verification record](verification.md) lists the offline core checks and their limitations. See [ADR 001](decisions/001-recovery.md) for the recovery and authorization boundaries. [ADR 002](decisions/002-compatible-provider.md) explains streaming and tool correlation. [ADR 003](decisions/003-cli-sessions.md) describes session lifetime and approval authority.
+These documents define the V2 design and the engineering requirements for the offline core and the Phase 2 model adapter. The [verification record](verification.md) lists the offline core checks and their limitations. See [ADR 001](decisions/001-recovery.md) for the recovery and authorization boundaries. [ADR 002](decisions/002-compatible-provider.md) explains streaming and tool correlation. [ADR 003](decisions/003-cli-sessions.md) describes session lifetime and approval authority. [ADR 004](decisions/004-body.md) records the Body execution contract.
 
 | If you are working on | Start with | What to check |
 | --- | --- | --- |
 | Terminal usage | [CLI guide](cli.md) | Setup, automation, multi-turn chat and explicit approvals |
+| Execution adapters | [Body Protocol](body.md) | Capabilities, streaming, cancellation and receipts |
 | Model integration | [Connection guide](compatible.md) | Endpoint, authentication, streaming and tool authority |
 | A run, tool, or worker | [Architecture](architecture.md) | Ownership, state transitions, and recovery |
 | A change to the repository | [Development standards](development.md) | Dependency rules, test-first workflow, and review |

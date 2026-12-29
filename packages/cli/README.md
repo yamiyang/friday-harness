@@ -16,6 +16,6 @@ fridai run "Read VERSION using fs_read" --verbose
 friday chat
 ```
 
-The model receives real requests that may incur charges. Tools use Mock Hands. Each new session starts with a virtual VERSION file containing `1.0.1`. Writes require explicit terminal approval. Type `/exit` to leave chat.
+The model receives real requests that may incur charges. Tools use Mock Body. Each new session starts with a virtual VERSION file containing `1.0.1`. Writes require explicit terminal approval. Type `/exit` to leave chat.
 
 Use `fridai --help` for options or `friday run "Say hello" --json` for automation. The two commands share the same profile.
