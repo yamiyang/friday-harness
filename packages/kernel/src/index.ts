@@ -1,21 +1,31 @@
-import type {State,Fact,Command} from '@friday/protocol'
+import type {State,Fact,Command,Action} from '@friday/protocol'
 export function canStart(used:number,limit:number){return used < limit}
 export function initial():State{
- return {status:'queued',user:'',step:0,used:0,reserved:0,pending:null,output:'',history:[],
+ return {approval:null,status:'queued',user:'',step:0,used:0,reserved:0,pending:null,output:'',history:[],
  manifest:{digest:'',versions:{},tools:[],skills:[]},limits:{steps:0,tokens:0,reserve:0,retries:0,context:0}}
 }
 export function evolve(state:State,fact:Fact):State{return {...state,...structuredClone(fact.changes)}}
-function stop(reason:string):Fact{return {name:reason,changes:{status:'failed',output:reason,pending:null,reserved:0}}}
+function stop(reason:string):Fact{return {name:reason,changes:{status:'failed',approval:null,output:reason,pending:null,reserved:0}}}
 function request(s:State,changes:Partial<State>):Fact{
  const {limits,step}=s
  if(!canStart(step,limits.steps)||limits.reserve===0||s.used+limits.reserve>limits.tokens)return stop('budget_exhausted')
- return {name:'model_requested',changes:{...changes,status:'running',step:step+1,reserved:limits.reserve,
+ return {name:'model_requested',changes:{...changes,status:s.status==='paused'?'paused':'running',step:step+1,reserved:limits.reserve,
  pending:{id:'model-'+(step+1),kind:'model',started:false,attempt:1}}}
 }
 function requireState(valid:unknown):asserts valid{if(!valid)throw Error('INVALID_STATE')}
+function tool(s:State,action:Action,approved:boolean,used:number):Fact{
+ const spec=s.manifest.tools.find(t=>t.name===action?.name)
+ const args=action?.args
+ if(!spec||!args||Object.keys(args).length!==spec.fields.length||
+ !spec.fields.every(k=>Object.hasOwn(args,k)&&typeof args[k]==='string'))return stop('invalid_tool')
+ const changes={used,reserved:0}
+ if(spec.approval&&!approved)return {name:'approval_requested',changes:{...changes,approval:action,pending:null}}
+ return {name:'tool_requested',changes:{...changes,approval:null,pending:{kind:'tool',action,id:'tool-'+s.step,attempt:1,started:false,write:spec.write}}}
+}
+function unknownWrite():Fact{return {name:'outcome_unknown',changes:{status:'needs_reconciliation'}}}
 export function decide(s:State,c:Command):Fact{
  const p=s.pending
- if(['completed','failed'].includes(s.status)) throw Error('TERMINAL')
+ if(['completed','failed','cancelled'].includes(s.status)) throw Error('TERMINAL')
  switch(c.type){
  case 'start':{
  requireState(s.status==='queued')
@@ -24,14 +34,38 @@ export function decide(s:State,c:Command):Fact{
  const changes={user:c.user,limits:c.limits,manifest:c.manifest}
  return request({...s,...changes},changes)
  }
+ case 'pause':
+ requireState(s.status==='running')
+ return {name:'paused',changes:{status:'paused'}}
+ case 'resume':
+ requireState(s.status==='paused')
+ return {name:'resumed',changes:{status:'running'}}
+ case 'cancel':
+ if(p?.started&&p.kind==='tool'&&p.write)return unknownWrite()
+ return {name:'cancelled',changes:{status:'cancelled',pending:null,reserved:0,approval:null}}
+ case 'approve':
+ case 'deny':
+ requireState(s.status==='running'&&s.approval&&c.id==='tool-'+s.step&&JSON.stringify(c.action)===JSON.stringify(s.approval))
+ return c.type==='deny'?stop('denied'):tool(s,s.approval,true,s.used)
+ case 'blocked':return stop(c.reason)
  case 'claim':
- requireState(p&&!p.started)
+ requireState(s.status==='running'&&p&&!p.started)
  return {name:'started',changes:{pending:{...p,started:true}}}
+ case 'observed':
  case 'error':
  case 'result':
  if(!p?.started||p.id!==c.id||p.attempt!==c.attempt)throw Error('STALE')
+ if(c.type==='observed'){
+ requireState(p.kind==='tool')
+ const changes={history:[...s.history,{action:p.action,result:c.result}]}
+ const next=request(s,changes)
+ return next.name==='model_requested'?{...next,name:'tool_observed'}:{...next,changes:{...next.changes,...changes}}
+ }
+ if(c.type==='error'&&p.kind==='tool'&&p.write)return unknownWrite()
  if(c.type==='error')return p.attempt>s.limits.retries?stop(c.reason):{name:'retry',changes:{pending:{...p,attempt:p.attempt+1,started:false}}}
+ requireState(p.kind==='model')
  if(!Number.isSafeInteger(c.usage)||c.usage<0||c.usage>s.reserved)return stop('invalid_usage')
+ if(c.reply.kind==='tool')return tool(s,c.reply.action,false,s.used+c.usage)
  return {name:'completed',changes:{status:'completed',used:s.used+c.usage,reserved:0,pending:null,output:c.reply.text}}
  }
 }

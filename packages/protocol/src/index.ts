@@ -9,17 +9,21 @@ export type Tool={name:string; fields:string[]; write:boolean; approval:boolean}
 export type Skill={name:string;description:string}
 export type Manifest={digest:string;versions:Record<string,string>;tools:Tool[];skills:Skill[]}
 export type Action={name:string;args:Record<string,string>}
-export type Reply={kind:'text';text:string}
-export type Effect={kind:'model';id:string;attempt:number;started:boolean}
+export type Reply={kind:'tool';action:Action}|{kind:'text';text:string}
+export type Effect={id:string;attempt:number;started:boolean}&({kind:'model'}|{kind:'tool';action:Action;write:boolean})
 export type Command=
+ |{type:'approve'|'deny';id:string;action:Action}
+ |{type:'pause'|'resume'|'cancel'}
+ |{type:'blocked';reason:string}
+ |{type:'observed';id:string;attempt:number;result:string}
  |{type:'start'; user:string;manifest:Manifest;limits:Limits}
  |{type:'error';id:string;attempt:number;reason:string}
  |{type:'claim'}
  |{type:'result';id:string;attempt:number;reply:Reply;usage:number}
-export type Status='queued'|'running'|'completed'|'failed'
+export type Status='paused'|'cancelled'|'needs_reconciliation'|'queued'|'running'|'completed'|'failed'
 export type History={action:Action;result:string}
 export interface State {
- status:Status;user:string;limits:Limits;manifest:Manifest;step:number;used:number;reserved:number;
+ approval:Action|null;status:Status;user:string;limits:Limits;manifest:Manifest;step:number;used:number;reserved:number;
  pending:Effect|null;output:string;history:History[]
 }
 export interface Fact {name:string;changes:Partial<State>}

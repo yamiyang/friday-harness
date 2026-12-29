@@ -35,24 +35,41 @@ export function journal(db:Store,identity:Scope){
  }
  return {history,send,state:()=>replay(scope,history()),effect:()=>db.read(key).outbox}
 }
-import type {Limits,Manifest} from '@friday/protocol'
-export interface Ports{model:ModelPort}
+import type {Limits,Manifest,Action} from '@friday/protocol'
+export interface Ports{model:ModelPort;allowed:(name:string)=>boolean;execute:(action:Action)=>string}
 export function coordinator(log:ReturnType<typeof journal>,ports:Ports){
  function tick(){
  const p=log.effect()
- if(!p)return false
+ if(!p||log.state().status!=='running')return false
+ if(p.kind==='tool'&&!ports.allowed(p.action.name)){
+ log.send('block:'+p.id,{type:'blocked',reason:'revoked'})
+ return false
+ }
  const token=p.id+'/'+p.attempt
  log.send('claim:'+token,{type:'claim'})
  const s=log.state()
- const response=ports.model.call({id:p.id,user:s.user,history:s.history,tools:[],maxOutput:s.reserved,prompt:s.user})
  const ref={id:p.id,attempt:p.attempt}
+ if(p.kind==='tool'){
+ const result=ports.execute(p.action)
+ log.send('finish:'+token,{type:'observed',...ref,result})
+ return true
+ }
+ const response=ports.model.call({id:p.id,user:s.user,history:s.history,tools:s.manifest.tools.map(t=>t.name),maxOutput:s.reserved,prompt:s.user})
  log.send('finish:'+token,'error' in response?{type:'error',...ref,reason:response.error}:{type:'result',...ref,...response})
  return true
  }
  function drain(){while(tick()){}return log.state()}
- function run(user:string,manifest:Manifest,limits:Limits){
+
+ function start(user:string,manifest:Manifest,limits:Limits){
  log.send('begin',{type:'start',user,manifest,limits})
+ return log.state()
+ }
+ function control(command:Command){
+ log.send('control:'+log.history().length,command)
  return drain()
  }
- return {run,drain,tick,events:log.history,replay:log.state}
+ return {start,drain,tick,events:log.history,replay:log.state,
+ approve:(id:string,action:Action)=>control({type:'approve',id,action}),
+ deny:(id:string,action:Action)=>control({type:'deny',id,action}),
+ pause:()=>control({type:'pause'}),resume:()=>control({type:'resume'}),cancel:()=>control({type:'cancel'})}
 }
