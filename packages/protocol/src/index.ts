@@ -26,7 +26,7 @@ export type Manifest = {
   tools: Tool[]
   skills: Skill[]
 }
-export type Action = { name: string; args: Record<string, string> }
+export type Action = { providerCallId?: string; name: string; args: Record<string, string> }
 export type Reply = { kind: 'tool'; action: Action } | { kind: 'text'; text: string }
 export type Effect = { id: string; attempt: number; started: boolean } & (
   | { kind: 'model' }

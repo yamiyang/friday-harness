@@ -2,7 +2,7 @@ import { test, expect } from 'vitest'
 import { globSync, readFileSync } from 'node:fs'
 import ts from 'typescript'
 const policy: Record<string, string[]> = {
-  'provider-compatible':['protocol'],
+  'provider-compatible': ['protocol'],
   protocol: ['node:crypto'],
   kernel: ['protocol'],
   harness: ['protocol', 'kernel'],
@@ -28,7 +28,7 @@ test('workspace graph and offline imports are closed', () => {
       expect(source).not.toMatch(
         /\b(?:WebSocket|process|require|XMLHttpRequest|eval)\b|import\s*\(/,
       )
-      if(group!=='provider-compatible')expect(source).not.toMatch(/\bfetch\b/)
+      if (group !== 'provider-compatible') expect(source).not.toMatch(/\bfetch\b/)
       if (group === 'kernel') expect(source).not.toMatch(/\bDate\b|Math\.random/)
       for (const stmt of ast.statements)
         if (
