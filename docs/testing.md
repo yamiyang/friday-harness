@@ -33,7 +33,9 @@ Run each control in an isolated fixture. Use the same configuration as the unit 
 
 ## 2. Offline test environment
 
-The only model implementation is a scripted mock. It validates each request against expected messages, tool visibility, order, and call correlation. A mismatch, an exhausted script, or an unused response fails the test. No fallback is allowed.
+The offline SDK uses a scripted mock. It validates each request against expected messages, tool visibility, order, and call correlation. A mismatch, an exhausted script, or an unused response fails the test. No fallback is allowed.
+
+The async SDK uses an injected transport with synthetic JSON and SSE responses. Stub global fetch when testing the default transport. Check the request path, headers, serialized model, tool schemas and follow-up messages. Require exact approval, single execution, no credentials in events, and replay without network activity. The opt-in provider example must never run in CI.
 
 Exercise text chunks, malformed calls, rate limits, interrupted streams, timeouts, late responses, and token accounting. Advance a virtual clock instead of sleeping. Preserve script position across simulated worker replacement. Use fixed token estimates for context tests.
 

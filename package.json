@@ -13,6 +13,7 @@
     "checks": "vitest run --config vitest.checks.ts",
     "test": "pnpm build && pnpm typecheck && pnpm unit && pnpm checks",
     "demo": "node examples/demo.mjs",
+    "example:compatible": "pnpm build && node examples/compatible.mjs",
     "mutate": "node scripts/mutate.mjs"
   },
   "devDependencies": {

@@ -38,6 +38,7 @@ Keep command IDs, logical operation keys, and attempt IDs distinct. A retry gets
 - Fail closed on a missing permission, unknown tool, mismatched resource version, or stale lease. A previous approval cannot authorize different arguments.
 - Never record credentials in prompts, fixtures, logs, exception messages, snapshots, or repository files. Do not copy the host environment into a sandbox.
 - Phase 1 uses scripted model responses only. Prohibit vendor SDKs, model endpoint configuration, live fallback requests, shell execution, and network-dependent tests.
+- Phase 2 permits model HTTP only in `@friday/provider-compatible`. Keep provider options explicit, use a synthetic transport in tests and keep the live example outside automated verification. Both SDKs use Mock Hands.
 
 ## 5. Change review
 

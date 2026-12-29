@@ -4,11 +4,11 @@
 
 **A headless TypeScript runtime for coding agents that can pause, recover, and explain what happened.**
 
-[Architecture](docs/architecture.md) · [First milestone](#first-milestone) · [Engineering handbook](docs/README.md) · [Contributing](#contributing)
+[Architecture](docs/architecture.md) · [Connect a model](docs/compatible.md) · [Engineering handbook](docs/README.md) · [Contributing](#contributing)
 
 </div>
 
-**Phase 1 · Offline SDK** &nbsp; | &nbsp; [CI](https://github.com/yamiyang/friday/actions/workflows/core.yml) · [Run the demo](examples/demo.mjs) · [Test evidence](docs/verification.md)
+**Phase 2 · OpenAI-compatible models with Mock Hands** &nbsp; | &nbsp; [CI](https://github.com/yamiyang/friday/actions/workflows/core.yml) · [Run the demo](examples/demo.mjs) · [Test evidence](docs/verification.md)
 
 ## Quick start
 
@@ -21,6 +21,27 @@ pnpm demo
 ```
 
 The demo pauses before a write, expires the first worker's lease, and resumes on a second worker. Look for `Mock tests passed. Workspace revision 1`. Once dependencies are installed, these commands need no credentials or external services.
+
+### Connect your own model
+
+Friday can call an OpenAI-compatible Chat Completions endpoint. You supply the gateway, key and model ID. The default tool set is empty. When enabled, tools work on virtual files and explicit mock data only.
+
+After building, run this ES module from the workspace root with the three environment variables set. This sends the prompt to your gateway and may incur charges.
+
+```js
+import { createFriday } from '@friday/agent'
+
+const friday = createFriday({
+  baseURL: process.env.FRIDAY_BASE_URL,
+  apiKey: process.env.FRIDAY_API_KEY,
+  model: process.env.FRIDAY_MODEL,
+})
+
+const result = await friday.run('Explain what a write-ahead log protects against.')
+console.log(result.status, result.output)
+```
+
+Use the API root including any version prefix. Friday appends `/chat/completions`. See the [connection guide](docs/compatible.md) for the runnable `pnpm example:compatible` command, streaming, approvals and gateway options.
 
 ### Run a scripted task
 
@@ -91,13 +112,14 @@ sequenceDiagram
 
 | Component | Question it answers |
 | --- | --- |
+| **Provider** | How do prompts, tool observations and streaming replies cross the model boundary? |
 | **Harness** | What context does the model need, and what action does it propose? |
 | **Kernel** | Is that action allowed in the current state, with this approval and budget? |
 | **Runtime** | Has the decision been recorded, and which worker may act on it? |
 | **Hands** | What happened when the tool ran in the assigned workspace? |
 | **TestKit** | Can we reproduce the same failure offline, on demand? |
 
-The [architecture guide](docs/architecture.md) covers the six TypeScript packages, their dependency rules, and the protocol between them.
+The [architecture guide](docs/architecture.md) covers the eight TypeScript packages, their dependency rules, and the protocol between them.
 
 ### Configure once, run on different workers
 
@@ -111,9 +133,9 @@ The same core is intended to support a personal deployment and a multi-tenant cl
 
 Phase 1 provides an **offline Node.js SDK**. The goal is to make a complete run reproducible on a laptop without model credentials, network access, or a container runtime.
 
-| Included in the offline core | Reserved for later releases |
+| Included in the offline core | Outside the offline core |
 | --- | --- |
-| Scripted model responses and a virtual clock | Live model providers |
+| Scripted model responses and a virtual clock | [OpenAI-compatible adapter in Phase 2](docs/compatible.md) |
 | Skill loading and simulated MCP discovery and calls | Remote MCP connections and authentication |
 | In-memory event log, snapshots, and two simulated workers | Durable storage and multi-machine scheduling |
 | Scoped virtual files and environment variables | OS-enforced sandboxes and real shell commands |

@@ -1,9 +1,10 @@
 # Friday engineering handbook
 
-These documents define the V2 design and the engineering requirements for Phase 1. The [verification record](verification.md) lists the offline core checks and their limitations. See [ADR 001](decisions/001-recovery.md) for the recovery and authorization boundaries.
+These documents define the V2 design and the engineering requirements for the offline core and the Phase 2 model adapter. The [verification record](verification.md) lists the offline core checks and their limitations. See [ADR 001](decisions/001-recovery.md) for the recovery and authorization boundaries. [ADR 002](decisions/002-compatible-provider.md) explains streaming and tool correlation.
 
 | If you are working on | Start with | What to check |
 | --- | --- | --- |
+| Model integration | [Connection guide](compatible.md) | Endpoint, authentication, streaming and tool authority |
 | A run, tool, or worker | [Architecture](architecture.md) | Ownership, state transitions, and recovery |
 | A change to the repository | [Development standards](development.md) | Dependency rules, test-first workflow, and review |
 | A test or a release | [Testing and acceptance](testing.md) | Coverage scope, negative controls, and end-to-end outcomes |
