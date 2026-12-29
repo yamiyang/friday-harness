@@ -38,6 +38,10 @@ jobs:
             ip link set lo up
             exec sudo -u "$1" env -i PATH="$2" FRIDAY_BODY_IMAGE="$3" node tests/docker.mjs "$4"
           ' _ "$(id -un)" "$PATH" "$FRIDAY_BODY_IMAGE" "$RUNNER_TEMP/worker/package/bin/friday.mjs"
+      - name: Verify direct Docker and SSH in private network and mount namespaces
+        run: |
+          sudo unshare --net --mount --propagation private -- bash tests/managed-linux.sh \
+            "$(id -un)" "$PATH" "$FRIDAY_BODY_IMAGE" "$RUNNER_TEMP/worker/package/bin/friday.mjs"
       - name: Verify kernel mutations offline
         run: |
           sudo unshare --net -- sudo -u "$(id -un)" env -i HOME="$HOME" PATH="$PATH" CI=true bash -ec '
