@@ -1,15 +1,101 @@
+<div align="center">
+
 # Friday Agent
 
-Friday is a headless agent runtime for Node.js and TypeScript. Its first milestone is an offline SDK that can pause for approval, resume on another simulated worker, and reconstruct a run without repeating its actions.
+**A headless TypeScript runtime for coding agents that can pause, recover, and explain what happened.**
 
-**Project status** — Design and engineering standards. This repository has no runnable release yet.
+[Architecture](docs/architecture.md) · [First milestone](#first-milestone) · [Engineering handbook](docs/README.md) · [Contributing](#contributing)
 
-## Start here
+</div>
 
-- [Architecture](docs/architecture.md) explains how a run moves from a user request to a verified result and how Friday handles an uncertain write.
-- [Development standards](docs/development.md) define the package boundaries, test-first workflow, and review requirements.
-- [Testing and acceptance](docs/testing.md) defines the per-file coverage gate, failure cases, and Phase 1 release criteria.
+> [!NOTE]
+> **Design stage.** The architecture and acceptance criteria are ready for review. There is no installable SDK or running service yet.
 
-Phase 1 uses scripted models, in-memory storage, and simulated tools only. It requires no model credentials. The design targets both personal deployments and multi-tenant clusters. Real process isolation, durable storage, and production scheduling are later milestones.
+## Why Friday?
 
-[Documentation index](docs/README.md)
+A coding agent applies a patch. The worker crashes before it can record the result. A new worker picks up the task. **Should it apply the patch again?**
+
+The log alone cannot tell us whether the patch reached the file. Friday's design keeps the approved patch, the execution attempt, and the observed result as separate facts. The next worker can check the workspace before deciding what to do.
+
+Friday is for developers embedding coding agents in a CLI, an IDE, a CI job, or a hosted service. You bring the interface. Friday's job is to track what the agent proposed, what the user authorized, and what the tools actually did.
+
+## One run, two workers
+
+This recovery scenario follows a small bug fix through a worker failure. All files, workers, and model responses in this scenario are simulated.
+
+```mermaid
+sequenceDiagram
+    actor User
+    participant A as Worker A
+    participant Log as Run log
+    participant B as Worker B
+    participant Files as Workspace
+
+    User->>A: Fix the failing test
+    A->>Files: Read the source file
+    A->>Log: Record the proposed patch
+    A-->>User: Request approval for this diff
+    User->>A: Approve
+    A->>Log: Commit approval and write intent
+    A->>Files: Apply the patch
+    Note over A,Log: Worker A stops before recording the result
+    B->>Log: Acquire a new lease and restore the run
+    B->>Files: Check the file against the approved patch
+    alt Patch is present
+        B->>Log: Record the verified outcome
+        B->>Files: Run the simulated tests
+        B-->>User: Report the test result
+    else Outcome is still unclear
+        B->>Log: Mark the write for reconciliation
+        B-->>User: Request a decision before retrying
+    end
+```
+
+**Replay** reconstructs the run from recorded events without calling a model or a tool. **Recovery** resumes unfinished work after checking current permissions and resolving any uncertain writes. Keeping these paths separate makes it possible to investigate a failure without repeating it.
+
+## How Friday fits together
+
+| Component | Question it answers |
+| --- | --- |
+| **Harness** | What context does the model need, and what action does it propose? |
+| **Kernel** | Is that action allowed in the current state, with this approval and budget? |
+| **Runtime** | Has the decision been recorded, and which worker may act on it? |
+| **Hands** | What happened when the tool ran in the assigned workspace? |
+| **TestKit** | Can we reproduce the same failure offline, on demand? |
+
+The [architecture guide](docs/architecture.md) covers the six TypeScript packages, their dependency rules, and the protocol between them.
+
+### Configure once, run on different workers
+
+The same core is intended to support a personal deployment and a multi-tenant cluster. Three rules guide that design.
+
+- **Pin versions per run.** Publish a Skill or Model Context Protocol (MCP) server definition once. Each run records the versions it selected. A replacement worker must use those versions or stop.
+- **Recheck authority before acting.** A shared tool definition grants no access to another user's credentials. Revoking a grant takes effect even if the run started earlier.
+- **Keep the workspace independent of the worker.** A replacement worker restores the working copy and checks pending operations before continuing. Temporary files and environment variables belong to one run.
+
+## First milestone
+
+The first planned release is an **offline Node.js SDK**. The goal is to make a complete run reproducible on a laptop without model credentials, network access, or a container runtime.
+
+| Planned for the offline core | Reserved for later releases |
+| --- | --- |
+| Scripted model responses and a virtual clock | Live model providers |
+| Skill loading and simulated MCP discovery and calls | Remote MCP connections and authentication |
+| In-memory event log, snapshots, and two simulated workers | Durable storage and multi-machine scheduling |
+| Scoped virtual files and environment variables | OS-enforced sandboxes and real shell commands |
+
+The [acceptance plan](docs/testing.md) defines the failure cases for each milestone. The unit suite must reach **100% lines, branches, functions, and statements per executable file**, including TestKit. Separate suites will check replay, tenant isolation, and worker recovery.
+
+## Contributing
+
+Design reviews and reproducible failure cases are especially useful at this stage. A good first contribution is to find a case where two workers could disagree about whether a tool ran.
+
+1. [Open an issue](https://github.com/yamiyang/friday/issues/new) with the initial state, the ordered events, and the outcome you expect.
+2. Identify the rule that should prevent a duplicate action, a lost result, or an unauthorized read.
+3. For implementation changes, follow the [test-first workflow](docs/development.md). Include the failing test and the result after the fix.
+
+Use synthetic data in examples. Keep credentials, private source code, and production logs out of issues and pull requests.
+
+## License
+
+The open-source license is still under discussion. This repository does not yet include a license.
