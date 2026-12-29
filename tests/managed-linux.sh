@@ -5,7 +5,7 @@ test "$(readlink /proc/self/ns/mnt)" != "$(readlink /proc/1/ns/mnt)"
 test "$(readlink /proc/self/ns/net)" != "$(readlink /proc/1/ns/net)"
 ip link set lo up
 user=$1
-tmp=$(mktemp -d /tmp/fridai-ci-XXXXXXXX)
+tmp=$(mktemp -d /run/fridai-ci-XXXXXXXX)
 cleanup() {
   if [[ -n ${daemon:-} ]]; then kill "$daemon" || true; fi
   rm -rf "$tmp"
