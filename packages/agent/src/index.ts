@@ -1,7 +1,11 @@
 import { compileContext, resolveManifest } from '@friday/harness'
-import { MemoryStore, MockHands, mockTools } from '@friday/memory'
+import { MemoryStore, MockBody, mockTools } from '@friday/memory'
 import {
   digest,
+  type Body,
+  type BodyEvent,
+  type Tool,
+  type State,
   scopeKey,
   type Limits,
   type Scope,
@@ -10,9 +14,14 @@ import {
   type Action,
 } from '@friday/protocol'
 import { openAICompatible, type CompatibleOptions } from '@friday/provider-compatible'
-import { asyncCoordinator, journal } from '@friday/runtime'
+import { asyncCoordinator, journal, discoverBody } from '@friday/runtime'
 
+export type { Body, BodyEvent, BodyRequest, BodyStatus } from '@friday/protocol'
+export { MockBody }
 export interface FridayOptions extends CompatibleOptions {
+  body?: Body
+  tools?: Tool[]
+  onBodyEvent?: (event: Extract<BodyEvent, { type: 'progress' }>) => void
   scope?: Scope
   grants?: string[]
   files?: Record<string, string>
@@ -22,28 +31,43 @@ export interface FridayOptions extends CompatibleOptions {
 }
 
 function configure(options: FridayOptions) {
-  const { onEvent } = options
+  const { onEvent, onBodyEvent } = options
   const provider = openAICompatible(options)
-  const base = structuredClone(
-    options.scope ?? {
-      tenant: 'local',
-      workspace: 'workspace',
-      principal: 'user',
-      session: 'session',
-      run: '1',
-    },
-  )
-  const hands = new MockHands(options.files ?? {}, options.env ?? {})
+  const { tenant, workspace, principal, session, run } = options.scope ?? {
+    tenant: 'local',
+    workspace: 'workspace',
+    principal: 'user',
+    session: crypto.randomUUID(),
+    run: crypto.randomUUID(),
+  }
+  const base = { tenant, workspace, principal, session, run }
+  const supplied = options.body
+  const body = supplied ?? new MockBody(options.files ?? {}, options.env ?? {})
+  const bodyId = body.id
+  if (typeof bodyId !== 'string' || !bodyId.trim()) throw Error('INVALID_BODY')
+  const extra = structuredClone(options.tools ?? [])
+  for (const tool of extra) {
+    if (
+      typeof tool.write !== 'boolean' ||
+      typeof tool.approval !== 'boolean' ||
+      (tool.write && !tool.approval) ||
+      mockTools.some((t) => t.name === tool.name) ||
+      !Array.isArray(tool.fields) ||
+      !tool.fields.every((k) => typeof k === 'string')
+    )
+      throw Error('INVALID_BODY_TOOL')
+  }
+  const catalog = [...mockTools, ...extra]
   const grants = new Set(options.grants)
-  const manifest = resolveManifest([], mockTools, [...grants], {
+  const versions = {
     agent: 'friday@2',
     provider: 'openai-compatible@1',
     model: options.model,
     endpoint: digest(options.baseURL),
     runtime: 'memory@1',
-    hands: 'mock@1',
+    body: bodyId,
     template: 'chat@1',
-  })
+  }
   const limits = {
     steps: 20,
     tokens: 32768,
@@ -54,7 +78,10 @@ function configure(options: FridayOptions) {
   }
   const turns: Turn[] = []
   function start(run: string) {
-    const log = journal(new MemoryStore(), { ...base, run })
+    const scope = { ...base, run }
+    const log = journal(new MemoryStore(), scope)
+    let started = false
+    const discovery = new AbortController()
     const runtime = asyncCoordinator(log, {
       model: provider,
       allowed: (name) => grants.has(name),
@@ -66,25 +93,54 @@ function configure(options: FridayOptions) {
           previous.shift()
         return { ...context, previous }
       },
-      execute: (action) => hands.execute(action),
+      body,
+      onBodyEvent,
       onEvent,
     })
-    const { approve, deny, cancel, events, replay, subscribe, pause, resume } = runtime
+    const { approve, deny, cancel, events, replay, subscribe, pause, resume, reconcileBody } =
+      runtime
+    function trace() {
+      const calls = runtime.bodyCalls()
+      return {
+        calls,
+        revision: body instanceof MockBody ? (calls.length ? body.revision : 0) : undefined,
+      }
+    }
     return {
       approve,
+      reconcileBody,
       deny,
-      cancel,
+      cancel() {
+        discovery.abort()
+        return cancel()
+      },
       events,
       replay,
       subscribe,
       pause,
       resume,
       revoke: (tool: string) => grants.delete(tool),
+      get body() {
+        return { id: bodyId, ...trace() }
+      },
+      /** @deprecated Use body. */
       get hands() {
-        return { calls: structuredClone(hands.calls), revision: hands.revision }
+        return trace()
       },
       async run(user: string) {
-        if (log.history().length) throw Error('ALREADY_STARTED')
+        if (started) throw Error('ALREADY_STARTED')
+        started = true
+        let names: readonly string[] = mockTools.map((tool) => tool.name)
+        if (supplied) {
+          names = await discoverBody(body, scope, discovery.signal)
+          if (log.state().status === 'cancelled') return log.state()
+        }
+        const manifest = resolveManifest(
+          [],
+          catalog.filter((t) => names.includes(t.name)),
+          [...grants],
+          versions,
+        )
         runtime.start(user, manifest, limits)
         return runtime.drain()
       },
@@ -112,24 +168,44 @@ export function createFridaySession(options: FridayOptions) {
   scopeKey(base)
   let busy = false
   let seq = 0
+  type Review = (action: Action) => Promise<boolean>
+  type Run = ReturnType<typeof start>
+  let pending: Run | undefined
+  async function finish(run: Run, state: State, review?: Review) {
+    while (state.approval) {
+      const action = state.approval
+      const decision = (await review?.(structuredClone(action))) === true ? run.approve : run.deny
+      state = await decision('tool-' + state.step, action)
+    }
+    if (state.status === 'needs_reconciliation') pending = run
+    if (state.status === 'completed') remember(state.user, state.output)
+    return state
+  }
+  async function exclusive(turn: () => Promise<State>) {
+    if (busy) throw Error('BUSY')
+    busy = true
+    try {
+      return await turn()
+    } finally {
+      busy = false
+    }
+  }
   return {
-    async send(user: string, review?: (action: Action) => Promise<boolean>) {
-      if (busy) throw Error('BUSY')
-      busy = true
-      try {
+    send(user: string, review?: Review) {
+      return exclusive(async () => {
+        if (pending) throw Error('NEEDS_RECONCILIATION')
         const run = start(base.run + '/' + ++seq)
-        let state = await run.run(user)
-        while (state.approval) {
-          const action = state.approval
-          const decision =
-            (await review?.(structuredClone(action))) === true ? run.approve : run.deny
-          state = await decision('tool-' + state.step, action)
-        }
-        if (state.status === 'completed') remember(user, state.output)
-        return state
-      } finally {
-        busy = false
-      }
+        return finish(run, await run.run(user), review)
+      })
+    },
+    reconcileBody(review?: Review) {
+      return exclusive(async () => {
+        if (!pending) throw Error('INVALID_STATE')
+        const run = pending
+        const state = await run.reconcileBody()
+        pending = undefined
+        return finish(run, state, review)
+      })
     },
   }
 }

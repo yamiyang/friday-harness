@@ -307,7 +307,27 @@ async function consumeBody(
   return failure()
 }
 
+export async function discoverBody(
+  body: Body,
+  scope: Scope,
+  signal: AbortSignal,
+): Promise<readonly string[]> {
+  try {
+    const names = await Promise.race([
+      body.capabilities(structuredClone(scope)),
+      new Promise<never[]>((resolve) =>
+        signal.addEventListener('abort', () => resolve([]), { once: true }),
+      ),
+    ])
+    if (!Array.isArray(names) || !names.every((n) => typeof n === 'string')) throw Error()
+    return [...names]
+  } catch {
+    throw Error('BODY_UNAVAILABLE')
+  }
+}
+
 export function asyncCoordinator(log: Journal, ports: AsyncPorts) {
+  const dispatched: Action[] = []
   const { prepare, control, ...api } = driver(log, ports)
   let busy = false
   let current: AbortController | undefined
@@ -340,6 +360,20 @@ export function asyncCoordinator(log: Journal, ports: AsyncPorts) {
       step.settle({ type: 'observed', ...step.ref, result: ports.execute(step.action) })
       return
     }
+    const names = await discoverBody(body, step.scope, signal).catch(() => [] as string[])
+    if (signal.aborted) {
+      // This attempt has not crossed the adapter boundary, so its outcome is known.
+      if (step.write) control({ type: 'reconcile', id: step.ref.id, result: 'not_dispatched' })
+      return
+    }
+    if (!names.includes(step.action.name)) {
+      step.settle({ type: 'blocked', reason: 'body_unavailable' })
+      return
+    }
+    if (!ports.allowed(step.action.name)) {
+      step.settle({ type: 'blocked', reason: 'revoked' })
+      return
+    }
     if (body.id !== step.manifest.versions.body) {
       step.settle({ type: 'blocked', reason: 'body_mismatch' })
       return
@@ -353,6 +387,7 @@ export function asyncCoordinator(log: Journal, ports: AsyncPorts) {
       attempt: step.ref.attempt,
       action: structuredClone(step.action),
     }
+    dispatched.push(step.action)
     active = request.executionId
     // Do not wait for a disconnected executor to acknowledge cancellation.
     const aborted = new Promise<void>((resolve) =>
@@ -425,6 +460,7 @@ export function asyncCoordinator(log: Journal, ports: AsyncPorts) {
     ...api,
     drain,
     reconcileBody,
+    bodyCalls: () => structuredClone(dispatched),
     ...controls(async (cmd) => {
       if (busy) throw Error('BUSY')
       control(cmd)

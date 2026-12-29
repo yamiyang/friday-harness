@@ -240,3 +240,20 @@ test('withdrawn authorization hides remaining progress from the consumer', async
   await run.drain()
   expect(seen).toEqual([])
 })
+test.each([true, false])(
+  'cancelling a capability lookup does not strand undispatched work, write=%s',
+  async (write) => {
+    const { run, body } = setup(async function* () {
+      throw Error()
+    }, write)
+    body.capabilities = async () => {
+      run.cancel()
+      return ['read']
+    }
+    if (write) await run.drain()
+    const state = await (write ? run.approve('tool-1', action) : run.drain())
+    expect(state.status).toBe('cancelled')
+    expect(run.bodyCalls()).toEqual([])
+    expect(body.cancel).not.toHaveBeenCalled()
+  },
+)

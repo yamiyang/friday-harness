@@ -1,0 +1,223 @@
+import { expect, test, vi } from 'vitest'
+import { createFriday, createFridaySession } from '@friday/agent'
+import { MockBody } from '@friday/memory'
+import type { Body, BodyRequest } from '@friday/protocol'
+const opts = { baseURL: 'https://gateway.test/v1', model: 'demo', apiKey: 'fixture-secret' }
+const scope = { tenant: 't', workspace: 'w', principal: 'p', session: 's', run: 'run' }
+const reply = { finish_reason: 'stop', message: { content: 'OK' } }
+const call = (name: string, args: object) => ({
+  finish_reason: 'tool_calls',
+  message: {
+    tool_calls: [
+      { id: 'wire', type: 'function', function: { name, arguments: JSON.stringify(args) } },
+    ],
+  },
+})
+const write = call('fs_write', { path: 'a', content: 'b' })
+function http(...choices: object[]) {
+  return vi.fn<typeof fetch>(async () => Response.json({ choices: [choices.shift() ?? reply] }))
+}
+function fixture() {
+  const requests: BodyRequest[] = []
+  const body: Body = {
+    id: 'worker@3',
+    capabilities: vi.fn(async () => ['fs.read', 'fs.write', 'unregistered']),
+    async *execute(req) {
+      requests.push(req)
+      yield { executionId: req.executionId, type: 'progress', message: 'reading' }
+      yield { executionId: req.executionId, type: 'completed', result: 'worker response' }
+    },
+    async cancel() {},
+    async inspect(executionId) {
+      return { executionId, status: 'unknown' }
+    },
+  }
+  return { body, requests }
+}
+test('an injected Body replaces the default and receives only granted calls', async () => {
+  const { body, requests } = fixture()
+  const transport = http(call('fs_read', { path: 'x' }))
+  const progress = vi.fn()
+  const agent = createFriday({
+    ...opts,
+    scope,
+    transport,
+    body,
+    grants: ['fs.read', 'env.read', 'unregistered'],
+    onBodyEvent: progress,
+  })
+  const state = await agent.run('read it')
+  expect(state.manifest.versions.body).toBe('worker@3')
+  expect(state.manifest.tools.map((t) => t.name)).toEqual(['fs.read'])
+  expect(body.capabilities).toHaveBeenCalledWith(scope)
+  expect(requests).toHaveLength(1)
+  expect(requests[0]?.scope).toEqual(scope)
+  expect(JSON.stringify(requests)).not.toContain(opts.apiKey)
+  expect(progress).toHaveBeenCalledWith(expect.objectContaining({ message: 'reading' }))
+  expect(state.history[0]?.result).toBe('worker response')
+  expect(agent.body.id).toBe('worker@3')
+  expect(agent.body.calls).toHaveLength(1)
+  expect(agent.body).not.toHaveProperty('execute')
+  expect(agent.replay()).toEqual(state)
+})
+test('custom tool schemas come from the host and require a grant, capability and approval', async () => {
+  const { body, requests } = fixture()
+  body.capabilities = async () => ['note.add']
+  const tools = [{ name: 'note.add', fields: ['value'], approval: true, write: true }]
+  const app = createFriday({
+    ...opts,
+    body,
+    tools,
+    grants: ['note.add'],
+    transport: http(call('note_add', { value: 'a' })),
+  })
+  tools[0]!.approval = false
+  const wait = await app.run('note')
+  expect(wait.approval?.name).toBe('note.add')
+  expect(requests).toHaveLength(0)
+  expect((await app.approve('tool-1', wait.approval!)).output).toBe('OK')
+  expect(requests).toHaveLength(1)
+})
+test('untrusted capabilities cannot weaken policy or supply schemas', async () => {
+  const { body } = fixture()
+  const tools = [{ name: 'custom', fields: [], approval: false, write: true }]
+  expect(() => createFriday({ ...opts, body, tools })).toThrow('INVALID_BODY_TOOL')
+  expect(() => createFriday({ ...opts, body: { ...body, id: ' ' } })).toThrow('INVALID_BODY')
+  const bad = vi.fn(async () => {
+    throw Error('private')
+  })
+  for (const capabilities of [bad, async () => [1] as never, async () => null as never]) {
+    const transport = http()
+    const agent = createFriday({ ...opts, body: { ...body, capabilities }, transport })
+    await expect(agent.run('test')).rejects.toThrow('BODY_UNAVAILABLE')
+    expect(transport).not.toHaveBeenCalled()
+  }
+})
+test('discovery may be cancelled without calling a model or admitting a parallel run', async () => {
+  const { body } = fixture()
+  let release!: (names: string[]) => void
+  body.capabilities = () =>
+    new Promise((resolve) => {
+      release = resolve
+    })
+  const transport = http()
+  const agent = createFriday({ ...opts, transport, body })
+  const pending = agent.run('read')
+  await expect(agent.run('second')).rejects.toThrow('ALREADY_STARTED')
+  agent.cancel()
+  release([])
+  expect((await pending).status).toBe('cancelled')
+  expect(transport).not.toHaveBeenCalled()
+})
+test('completed receipts resume a session and unresolved writes fence later turns', async () => {
+  const { body } = fixture()
+  let execution = ''
+  body.execute = async function* ({ executionId }) {
+    execution = executionId
+    yield { type: 'failed', executionId, retryable: true }
+  }
+  const session = createFridaySession({
+    ...opts,
+    transport: http(write),
+    body,
+    grants: ['fs.write'],
+  })
+  const result = await session.send('write', vi.fn(async () => false).mockResolvedValueOnce(true))
+  expect(result.status).toBe('needs_reconciliation')
+  await expect(session.send('second')).rejects.toThrow('NEEDS_RECONCILIATION')
+  await expect(session.reconcileBody()).rejects.toThrow('UNVERIFIED_BODY_RESULT')
+  body.inspect = async () => ({ executionId: execution, status: 'completed', result: 'written' })
+  expect((await session.reconcileBody()).output).toBe('OK')
+  expect((await session.send('another')).status).toBe('completed')
+  await expect(session.reconcileBody()).rejects.toThrow('INVALID_STATE')
+})
+test('two independent clients receive distinct default operation identities', async () => {
+  const { body, requests } = fixture()
+  for (let i = 0; i < 2; i++) {
+    const app = createFriday({
+      ...opts,
+      body,
+      grants: ['fs.read'],
+      transport: http(call('fs_read', { path: 'x' })),
+    })
+    await app.run('go')
+  }
+  expect(new Set(requests.map((r) => r.operationId)).size).toBe(2)
+})
+test('default and explicitly supplied mock bodies expose snapshots, never live handles', async () => {
+  for (const body of [undefined, new MockBody()]) {
+    const app = createFriday({ ...opts, body, grants: ['fs.write'], transport: http(write) })
+    const wait = await app.run('write')
+    await app.approve('tool-1', wait.approval!)
+    expect(app.body).toMatchObject({ id: 'mock@1', revision: 1 })
+    app.body.calls.length = 0
+    expect(app.body.calls).toHaveLength(1)
+    expect(app.body).not.toHaveProperty('execute')
+  }
+})
+test('a removed capability between model selection and approval prevents dispatch', async () => {
+  const { body, requests } = fixture()
+  const agent = createFriday({ ...opts, body, grants: ['fs.write'], transport: http(write) })
+  const pending = await agent.run('write')
+  body.capabilities = async () => ['fs.read']
+  expect((await agent.approve('tool-1', pending.approval!)).output).toBe('body_unavailable')
+  expect(requests).toEqual([])
+  expect(agent.body.calls).toEqual([])
+})
+test('an adapter failure during capability recheck cannot dispatch or expose details', async () => {
+  const { body, requests } = fixture()
+  const agent = createFriday({ ...opts, body, grants: ['fs.write'], transport: http(write) })
+  const pending = await agent.run('write')
+  body.capabilities = async () => {
+    throw Error('secret')
+  }
+  expect((await agent.approve('tool-1', pending.approval!)).output).toBe('body_unavailable')
+  expect(requests).toEqual([])
+})
+test('revocation during the final capability lookup prevents the action', async () => {
+  const { body, requests } = fixture()
+  const agent = createFriday({ ...opts, body, grants: ['fs.write'], transport: http(write) })
+  const pending = await agent.run('write')
+  body.capabilities = async () => {
+    agent.revoke('fs.write')
+    return ['fs.write']
+  }
+  expect((await agent.approve('tool-1', pending.approval!)).output).toBe('revoked')
+  expect(requests).toEqual([])
+})
+test('an unresponsive discovery cannot block cancellation', async () => {
+  const { body } = fixture()
+  body.capabilities = () => new Promise(() => {})
+  const agent = createFriday({ ...opts, body, transport: http() })
+  const flight = agent.run('stop')
+  agent.cancel()
+  expect(
+    await Promise.race([
+      flight.then((x) => x.status),
+      new Promise((resolve) => setImmediate(() => resolve('blocked'))),
+    ]),
+  ).toBe('cancelled')
+})
+test('a new session cannot inspect the trace of an explicitly reused mock body', async () => {
+  const body = new MockBody()
+  const agent = createFriday({ ...opts, body, grants: ['fs.write'], transport: http(write) })
+  const first = await agent.run('write')
+  await agent.approve('tool-1', first.approval!)
+  const next = createFriday({ ...opts, body, transport: http() })
+  expect(next.body.calls).toEqual([])
+  await expect(next.run('foreign')).rejects.toThrow('BODY_UNAVAILABLE')
+})
+test('only protocol identity fields cross the adapter boundary', async () => {
+  const { body, requests } = fixture()
+  const identity = { ...scope, credential: 'never-send' }
+  const app = createFriday({
+    ...opts,
+    body,
+    scope: identity,
+    grants: ['fs.read'],
+    transport: http(call('fs_read', { path: 'x' })),
+  })
+  await app.run('check')
+  expect(requests[0]?.scope).toEqual(scope)
+  expect(JSON.stringify(app.events())).not.toContain('never-send')
+})
