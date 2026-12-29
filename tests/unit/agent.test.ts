@@ -1,3 +1,4 @@
+import { mockTools } from '@friday/memory'
 import { expect, test, vi } from 'vitest'
 import { createFriday } from '@friday/agent'
 import type { ModelEvent } from '@friday/protocol'
@@ -82,7 +83,11 @@ test('revoking the grant after the model request blocks the write', async () => 
   expect(app.hands.calls).toHaveLength(0)
 })
 test('retry limits, credential isolation and denial by default', async () => {
-  const transport = vi.fn<typeof fetch>(async () => new Response('secret', { status: 429 }))
+  // Bound the fixture even if a mutant removes the retry guard.
+  const transport = vi
+    .fn<typeof fetch>(async () => new Response(null, { status: 400 }))
+    .mockResolvedValueOnce(new Response('secret', { status: 429 }))
+    .mockResolvedValueOnce(new Response('secret', { status: 429 }))
   const app = createFriday({ ...options, transport, limits: { retries: 1 } })
   expect((await app.run('x')).output).toBe('http_429')
   expect(transport).toHaveBeenCalledTimes(2)
@@ -106,7 +111,6 @@ test('aborts the HTTP operation on cancel', async () => {
   expect((await pending).status).toBe('cancelled')
   expect(aborted).toBe(true)
 })
-import { mockTools } from '@friday/memory'
 test('shared virtual tool policies cannot be changed between runs', () => {
   expect(Object.isFrozen(mockTools)).toBe(true)
   for (const tool of mockTools) {

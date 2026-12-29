@@ -43,7 +43,13 @@ visit(tree)
 assert(changes.length > 0)
 const dir = mkdtempSync('.mutation-')
 try {
-  for (const f of ['vitest.config.ts', 'tests/unit', 'packages', 'package.json']) {
+  for (const f of [
+    'tsconfig.base.json',
+    'vitest.config.ts',
+    'tests/unit',
+    'packages',
+    'package.json',
+  ]) {
     cpSync(f, dir + '/' + f, {
       recursive: true,
       filter: (p) => !/(node_modules|dist|tsbuildinfo)/.test(p),
