@@ -1,0 +1,19 @@
+{
+  "name": "@friday/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "dependencies": {
+    "@friday/agent": "workspace:*",
+    "@friday/protocol": "workspace:*"
+  },
+  "bin": {
+    "friday": "bin/friday.mjs"
+  }
+}

@@ -11,6 +11,9 @@ importers:
       '@friday/agent':
         specifier: workspace:*
         version: link:packages/agent
+      '@friday/cli':
+        specifier: workspace:*
+        version: link:packages/cli
       '@friday/provider-compatible':
         specifier: workspace:*
         version: link:packages/provider-compatible
@@ -53,6 +56,15 @@ importers:
       '@friday/runtime':
         specifier: workspace:*
         version: link:../runtime
+
+  packages/cli:
+    dependencies:
+      '@friday/agent':
+        specifier: workspace:*
+        version: link:../agent
+      '@friday/protocol':
+        specifier: workspace:*
+        version: link:../protocol
 
   packages/harness:
     dependencies:

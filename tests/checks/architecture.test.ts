@@ -3,6 +3,7 @@ import { globSync, readFileSync } from 'node:fs'
 import ts from 'typescript'
 const policy: Record<string, string[]> = {
   'provider-compatible': ['protocol'],
+  cli: ['agent', 'protocol', 'node:util'],
   agent: ['protocol', 'harness', 'runtime', 'memory', 'provider-compatible'],
   protocol: ['node:crypto'],
   kernel: ['protocol'],
@@ -17,18 +18,20 @@ test('workspace graph and offline imports are closed', () => {
     const group = file.split('/')[1]!
     const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest)
     const production = file.startsWith('packages/')
-    const allowed = production
-      ? policy[group]!
-      : ['node:fs', 'vitest', 'fast-check', 'typescript', ...Object.keys(policy)]
+    const terminal = file === 'packages/cli/src/index.ts'
+    const allowed = terminal
+      ? ['./commands.js', 'node:process', 'node:os', 'node:path', 'node:fs', 'node:readline']
+      : production
+        ? policy[group]!
+        : ['node:fs', 'vitest', 'fast-check', 'typescript', ...Object.keys(policy)]
     const dependencies = ts.preProcessFile(source).importedFiles.map((m) => m.fileName)
     for (const spec of dependencies) {
       const name = spec.replace(/^@friday\//, '')
       expect(allowed, file).toContain(name)
     }
     if (production) {
-      expect(source).not.toMatch(
-        /\b(?:WebSocket|process|require|XMLHttpRequest|eval)\b|import\s*\(/,
-      )
+      expect(source).not.toMatch(/\b(?:WebSocket|require|XMLHttpRequest|eval)\b|import\s*\(/)
+      if (!terminal) expect(source).not.toMatch(/\bprocess\b/)
       if (group !== 'provider-compatible') expect(source).not.toMatch(/\bfetch\b/)
       if (group === 'kernel') expect(source).not.toMatch(/\bDate\b|Math\.random/)
       for (const stmt of ast.statements)

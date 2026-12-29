@@ -1,0 +1,329 @@
+import { test, expect, vi } from 'vitest'
+import { runCLI, type ConsoleIO } from '@friday/cli'
+const provider = {
+  type: 'openai-compatible',
+  baseURL: 'https://test.example/gw/v1',
+  apiKeyEnv: 'CUSTOM_KEY',
+  model: 'configured',
+  stream: false,
+}
+const hands = { type: 'mock' }
+const settings = JSON.stringify({ provider, hands })
+const env = {
+  FRIDAY_BASE_URL: 'https://test.example/v1',
+  FRIDAY_API_KEY: 'test-token',
+  FRIDAY_MODEL: 'sample',
+  CUSTOM_KEY: 'custom-token',
+}
+function text(content = 'hello') {
+  return { message: { content }, finish_reason: 'stop' }
+}
+function setup(argv: string[], config: string | undefined = undefined, ...answers: object[]) {
+  const wire = vi.fn<typeof fetch>(async () =>
+    Response.json({
+      choices: [answers.shift() ?? text()],
+      usage: { completion_tokens: 2, prompt_tokens: 9 },
+    }),
+  )
+  const io: ConsoleIO = {
+    env: { ...env },
+    interactive: false,
+    readConfig: vi.fn(() => config),
+    saveConfig: vi.fn(),
+    write: vi.fn(),
+    error: vi.fn(),
+    ask: vi.fn(),
+    transport: wire,
+  }
+  const output = () =>
+    vi
+      .mocked(io.write)
+      .mock.calls.map((c) => c[0])
+      .join('')
+  const errors = () =>
+    vi
+      .mocked(io.error)
+      .mock.calls.map((c) => c[0])
+      .join('')
+  return {
+    io,
+    wire,
+    output,
+    errors,
+    run: () => runCLI(argv, io),
+    body: (n = 0) => JSON.parse(String(wire.mock.calls[n]![1]!.body)),
+  }
+}
+test.each([[], ['help'], ['--help'], ['-h']])('offline help %#', async (...args) => {
+  const t = setup(args)
+  expect(await t.run()).toBe(0)
+  expect(t.output()).toMatch(/friday run/)
+  expect(t.io.readConfig).not.toHaveBeenCalled()
+  expect(t.wire).not.toHaveBeenCalled()
+})
+test.each([
+  ['bogus'],
+  ['run'],
+  ['run', ' '],
+  ['run', 'a', 'b'],
+  ['run', '--api-key', 'private'],
+  ['run', 'x', '--model'],
+  ['doctor', 'prompt'],
+  ['init', '--model', 'm'],
+  ['init', '--json'],
+  ['chat', '--json'],
+  ['run', 'x', '--verbose', '--json'],
+])('usage errors redact arguments %#', async (...args) => {
+  const t = setup(args)
+  expect(await t.run()).toBe(2)
+  expect(t.errors()).toContain('USAGE')
+  expect(t.errors()).not.toContain('private')
+  expect(t.wire).not.toHaveBeenCalled()
+})
+test('init writes a mock-only template with a variable name and no secret', async () => {
+  const t = setup(['init'])
+  expect(await t.run()).toBe(0)
+  const value = vi.mocked(t.io.saveConfig).mock.calls[0]![0]
+  expect(value).not.toContain('test-token')
+  expect(JSON.parse(value)).toEqual({
+    provider: {
+      ...provider,
+      baseURL: env.FRIDAY_BASE_URL,
+      model: 'sample',
+      apiKeyEnv: 'FRIDAY_API_KEY',
+      stream: true,
+    },
+    hands,
+  })
+  expect(t.output()).toContain('FRIDAY_API_KEY')
+  expect(t.wire).not.toHaveBeenCalled()
+})
+test('init works offline with no environment and uses safe placeholders', async () => {
+  const t = setup(['init'])
+  t.io.env = {}
+  expect(await t.run()).toBe(0)
+  expect(vi.mocked(t.io.saveConfig).mock.calls[0]![0]).toContain('gateway.example')
+})
+test('init never overwrites an existing file or saves a credential-bearing URL', async () => {
+  const existing = setup(['init'], settings)
+  expect(await existing.run()).toBe(2)
+  expect(existing.errors()).toContain('CONFIG_EXISTS')
+  expect(existing.io.saveConfig).not.toHaveBeenCalled()
+  const bad = setup(['init'])
+  bad.io.env.FRIDAY_BASE_URL = 'https://secret@bad.example'
+  expect(await bad.run()).toBe(2)
+  expect(bad.io.saveConfig).not.toHaveBeenCalled()
+})
+test.each([
+  '{',
+  'null',
+  '{}',
+  JSON.stringify({ provider, hands: { type: 'docker' } }),
+  JSON.stringify({ provider: { ...provider, type: 'other' }, hands }),
+  JSON.stringify({ provider: { ...provider, apiKey: 'private' }, hands }),
+  JSON.stringify({ provider: { ...provider, apiKeyEnv: 'bad key' }, hands }),
+  JSON.stringify({ provider: { ...provider, stream: 'false' }, hands }),
+  JSON.stringify({ provider: { ...provider, baseURL: 'http://untrusted.test' }, hands }),
+])('invalid profiles cannot fall back to process secrets %#', async (config) => {
+  const t = setup(['run', 'go'], config)
+  expect(await t.run()).toBe(2)
+  expect(t.wire).not.toHaveBeenCalled()
+  expect(t.errors()).toContain('INVALID_CONFIG')
+  expect(t.errors()).not.toContain('private')
+})
+test('missing credentials fail locally, never use a different key', async () => {
+  const t = setup(['doctor'], settings)
+  delete t.io.env.CUSTOM_KEY
+  expect(await t.run()).toBe(2)
+  expect(t.errors()).toContain('CUSTOM_KEY')
+  expect(t.wire).not.toHaveBeenCalled()
+})
+test('read and write errors are safe', async () => {
+  for (const operation of ['readConfig', 'saveConfig'] as const) {
+    const t = setup(['init'])
+    t.io[operation] = () => {
+      throw Error('sensitive path')
+    }
+    expect(await t.run()).toBe(2)
+    expect(t.errors()).toContain('CONFIG_IO')
+    expect(t.errors()).not.toContain('sensitive')
+  }
+})
+test('doctor performs just one tool-free model probe with configured credentials', async () => {
+  const t = setup(['doctor'], settings)
+  expect(await t.run()).toBe(0)
+  expect(t.output()).toContain('configured')
+  expect(t.output()).not.toContain('custom-token')
+  expect(t.wire).toHaveBeenCalledOnce()
+  expect(t.wire.mock.calls[0]![0]).toBe(provider.baseURL + '/chat/completions')
+  expect(t.wire.mock.calls[0]![1]!.headers).toMatchObject({ Authorization: 'Bearer custom-token' })
+  expect(t.body()).not.toHaveProperty('tools')
+  expect(t.body().max_completion_tokens).toBeLessThanOrEqual(64)
+})
+test('doctor reports authentication failure in machine-readable form', async () => {
+  const t = setup(['doctor', '--json'])
+  t.wire.mockResolvedValueOnce(new Response('private', { status: 401 }))
+  expect(await t.run()).toBe(1)
+  expect(JSON.parse(t.output())).toMatchObject({ status: 'failed', output: 'http_401' })
+  expect(t.output() + t.errors()).not.toContain('private')
+})
+function tool(name = 'fs_write', args: object = { path: 'a', content: 'v' }) {
+  return {
+    message: {
+      tool_calls: [
+        { type: 'function', id: 'tool-x', function: { name, arguments: JSON.stringify(args) } },
+      ],
+    },
+    finish_reason: 'tool_calls',
+  }
+}
+test('run emits just text and applies the model override without mutating config', async () => {
+  const t = setup(['run', '--model', 'new', 'hello'], settings)
+  expect(await t.run()).toBe(0)
+  expect(t.output()).toBe('hello\n')
+  expect(t.errors()).toBe('')
+  expect(t.body()).toMatchObject({
+    model: 'new',
+    stream: false,
+    messages: [{ role: 'user', content: 'hello' }],
+  })
+  expect(t.body().tools.map((x: { function: { name: string } }) => x.function.name)).toEqual([
+    'fs_write',
+    'fs_read',
+  ])
+  expect(t.io.saveConfig).not.toHaveBeenCalled()
+})
+test('env-only run streams safely and reports usage and tool name on stderr', async () => {
+  const t = setup(
+    ['run', 'read', '--verbose'],
+    undefined,
+    tool('fs_read', { path: 'VERSION' }),
+    text('ok\u001b[2J\r!'),
+  )
+  expect(await t.run()).toBe(0)
+  expect(t.body().stream).toBe(true)
+  expect(t.body(1).messages.at(-1)).toMatchObject({ role: 'tool', content: '1.0.1' })
+  expect(t.errors()).toContain('fs.read')
+  expect(t.errors()).toMatch(/2 steps.*4 output tokens/)
+  expect(t.output()).toBe('ok[2J!\n')
+})
+test('JSON is one clean record even with a TTY and refuses unattended writes', async () => {
+  const t = setup(['run', 'write', '--json'], settings, tool())
+  t.io.interactive = true
+  expect(await t.run()).toBe(1)
+  expect(JSON.parse(t.output())).toMatchObject({
+    status: 'failed',
+    output: 'denied',
+    steps: 1,
+    model: 'configured',
+    used: 2,
+  })
+  expect(t.io.ask).not.toHaveBeenCalled()
+  expect(t.errors()).toBe('')
+})
+test('successful JSON output preserves model text and the legacy token option', async () => {
+  const t = setup(
+    ['run', 'hi', '--json'],
+    JSON.stringify({ provider: { ...provider, tokenParameter: 'max_tokens' }, hands }),
+    text('你好'),
+  )
+  expect(await t.run()).toBe(0)
+  expect(t.body().max_tokens).toBe(2048)
+  expect(JSON.parse(t.output())).toMatchObject({ output: '你好', status: 'completed' })
+})
+test('piped input cannot grant a write', async () => {
+  const t = setup(['run', 'write'], settings, tool())
+  expect(await t.run()).toBe(1)
+  expect(t.errors()).toContain('denied')
+  expect(t.io.ask).not.toHaveBeenCalled()
+})
+test.each([
+  ['yes', 0],
+  ['Y', 0],
+  ['', 1],
+  ['no', 1],
+  [undefined, 1],
+] as const)('review exact arguments %s', async (answer, code) => {
+  const t = setup(['run', 'write'], settings, tool())
+  t.io.interactive = true
+  vi.mocked(t.io.ask).mockResolvedValueOnce(answer)
+  expect(await t.run()).toBe(code)
+  expect(t.io.ask).toHaveBeenCalledWith(
+    expect.stringMatching(/fs.write.*"path":"a".*"content":"v".*y\/N/),
+  )
+  expect(t.wire).toHaveBeenCalledTimes(code === 0 ? 2 : 1)
+})
+test('chat keeps context, accepts explicit writes, and handles blank and exit commands', async () => {
+  const t = setup(['chat'], settings, text('first'), tool(), text('done'))
+  t.io.interactive = true
+  const lines = [' ', 'hi', 'write', 'y', '/exit']
+  t.io.ask = async () => lines.shift()
+  expect(await t.run()).toBe(0)
+  expect(t.body(1).messages[1]).toEqual({ role: 'assistant', content: 'first' })
+  expect(t.body(2).messages.at(-1).content).toBe('written:1')
+  expect(t.output()).toContain('Friday')
+  expect(t.output()).toContain('done')
+  expect(t.errors()).toMatch(/output tokens/)
+  expect(lines).toHaveLength(0)
+})
+test('chat handles EOF after a rejected action', async () => {
+  const t = setup(['chat'], settings, tool())
+  t.io.interactive = true
+  vi.mocked(t.io.ask).mockResolvedValueOnce('write')
+  expect(await t.run()).toBe(0)
+  expect(t.errors()).toContain('denied')
+})
+test('chat needs a terminal', async () => {
+  const t = setup(['chat'])
+  expect(await t.run()).toBe(2)
+  expect(t.errors()).toContain('TTY')
+  expect(t.wire).not.toHaveBeenCalled()
+})
+test('an incomplete env-only profile blocks the request', async () => {
+  const t = setup(['run', 'go'])
+  delete t.io.env.FRIDAY_MODEL
+  expect(await t.run()).toBe(2)
+  expect(t.wire).not.toHaveBeenCalled()
+})
+test('an env-only invocation can supply its model on the command line', async () => {
+  const t = setup(['run', 'hello', '--model', 'override'])
+  delete t.io.env.FRIDAY_MODEL
+  expect(await t.run()).toBe(0)
+  expect(t.body().model).toBe('override')
+})
+test('guide new users to init without sending data to placeholder destinations', async () => {
+  const t = setup(['run', 'hello'])
+  t.io.env = {}
+  expect(await t.run()).toBe(2)
+  expect(t.errors()).toContain('friday init')
+  const unset = setup(
+    ['doctor'],
+    JSON.stringify({ provider: { ...provider, baseURL: 'https://gateway.example/v1' }, hands }),
+  )
+  expect(await unset.run()).toBe(2)
+  expect(unset.errors()).toContain('config.json')
+  expect(unset.wire).not.toHaveBeenCalled()
+})
+test('approval renders invisible direction and terminal controls as visible escapes', async () => {
+  const t = setup(
+    ['run', 'write'],
+    settings,
+    tool('fs_write', { path: 'a\u202eb', content: '\u009b2J' }),
+  )
+  t.io.interactive = true
+  await t.run()
+  expect(t.io.ask).toHaveBeenCalledWith(expect.stringContaining('a\\u202eb'))
+  expect(t.io.ask).toHaveBeenCalledWith(expect.stringContaining('\\u009b2J'))
+})
+test('JSON output reports configuration failures as a single object', async () => {
+  const t = setup(['run', 'hello', '--json'], settings)
+  delete t.io.env.CUSTOM_KEY
+  expect(await t.run()).toBe(2)
+  expect(t.errors()).toBe('')
+  expect(JSON.parse(t.output())).toMatchObject({ status: 'failed', output: 'MISSING_API_KEY' })
+})
+test('broken JSON profiles produce JSON diagnostics', async () => {
+  const t = setup(['doctor', '--json'], '{')
+  expect(await t.run()).toBe(2)
+  expect(JSON.parse(t.output())).toMatchObject({ status: 'failed', output: 'INVALID_CONFIG' })
+})
