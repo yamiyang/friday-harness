@@ -270,7 +270,7 @@ export type AsyncPorts = CommonPorts & {
   model: ModelProvider
   onEvent?: (event: ModelEvent) => void
   onBodyEvent?: (event: Extract<BodyEvent, { type: 'progress' }>) => void
-} & ({ body: Body; execute?: never } | { body?: never; execute: Ports['execute'] })
+} & ({ body: Body; execute?: never } | { body?: never; execute?: Ports['execute'] })
 
 type Prepared = Exclude<ReturnType<ReturnType<typeof driver>['prepare']>, false>
 type ToolStep = Extract<Prepared, { kind: 'tool' }>
@@ -369,6 +369,7 @@ export function asyncCoordinator(log: Journal, ports: AsyncPorts) {
   async function execute(step: ToolStep, signal: AbortSignal) {
     const body = ports.body
     if (!body) {
+      if (!ports.execute) return step.settle({ type: 'blocked', reason: 'body_unavailable' })
       step.settle({ type: 'observed', ...step.ref, result: ports.execute(step.action) })
       return
     }

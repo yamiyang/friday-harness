@@ -153,3 +153,4 @@ export async function connectSSH({
     throw Error('SSH_UNAVAILABLE')
   }
 }
+export { LocalBody, type LocalOptions } from './local.js'

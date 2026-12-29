@@ -1,4 +1,4 @@
-import { mockTools } from '@friday/memory'
+import { MockBody, mockTools } from '@friday/testkit'
 import { expect, test, vi } from 'vitest'
 import { createFriday, createFridaySession } from '@friday/agent'
 import type { ModelEvent } from '@friday/protocol'
@@ -35,7 +35,7 @@ test('configured SDK drives a real request contract against mock files', async (
     ...options,
     transport,
     grants: ['fs.read'],
-    files: { VERSION: '1.2' },
+    body: new MockBody({ VERSION: '1.2' }),
     onEvent: (e) => events.push(e),
   })
   const seq: number[] = []
@@ -63,7 +63,7 @@ test('configured SDK drives a real request contract against mock files', async (
 })
 test('exact approval, then one virtual write', async () => {
   const transport = mock(ask('fs_write', { path: 'a', content: 'hello' }), text)
-  const app = createFriday({ ...options, transport, grants: ['fs.write'] })
+  const app = createFriday({ ...options, body: new MockBody(), transport, grants: ['fs.write'] })
   const wait = await app.run('write a')
   expect(wait.approval?.name).toBe('fs.write')
   expect(app.hands.revision).toBe(0)
@@ -157,7 +157,7 @@ test('the session retains approved virtual writes and isolates new sessions', as
     grants: ['fs.read', 'fs.write'],
     transport: http,
   }
-  const session = createFridaySession(opts)
+  const session = createFridaySession({ ...opts, body: new MockBody() })
   const review = vi.fn(async () => false).mockResolvedValueOnce(true)
   const result = await session.send('write', review)
   expect(review).toHaveBeenCalledWith({
@@ -167,12 +167,19 @@ test('the session retains approved virtual writes and isolates new sessions', as
   })
   expect(result.history[0]!.result).toBe('written:1')
   expect((await session.send('read')).history[0]!.result).toBe('v2')
-  expect((await createFridaySession(opts).send('read')).history[0]!.result).toBe('NOT_FOUND')
+  expect(
+    (await createFridaySession({ ...opts, body: new MockBody() }).send('read')).history[0]!.result,
+  ).toBe('NOT_FOUND')
 })
 test('unapproved actions and failed runs never become chat history', async () => {
   const write = ask('fs_write', { path: 'x', content: 'secret' })
   const http = mock(write, write, text)
-  const session = createFridaySession({ ...options, grants: ['fs.write'], transport: http })
+  const session = createFridaySession({
+    ...options,
+    body: new MockBody(),
+    grants: ['fs.write'],
+    transport: http,
+  })
   expect((await session.send('first')).output).toBe('denied')
   expect((await session.send('second', async () => false)).output).toBe('denied')
   await session.send('third')
@@ -203,7 +210,12 @@ test('a write approval never authorizes the next tool call', async () => {
     ask('fs_write', { path: 'a', content: 'A' }),
     ask('fs_write', { path: 'b', content: 'B' }),
   )
-  const session = createFridaySession({ ...options, grants: ['fs.write'], transport: http })
+  const session = createFridaySession({
+    ...options,
+    body: new MockBody(),
+    grants: ['fs.write'],
+    transport: http,
+  })
   const review = vi.fn(async () => false).mockResolvedValueOnce(true)
   const state = await session.send('write both', review)
   expect(review).toHaveBeenCalledTimes(2)

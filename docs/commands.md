@@ -24,13 +24,13 @@ friday help [command [action]]
 
 | Selector | Where operations run | Lifetime |
 | --- | --- | --- |
-| `--body mock` | Virtual workspace with a seeded VERSION file | One invocation |
+| `--local` or `--body local` | [LocalBody](local-body.md) in the current project (default) | Files persist after exit |
 | `--docker` or `--body docker` | Local Docker Engine | One invocation |
 | `--ssh dev@build` | Docker on the SSH destination | One invocation |
 | `--remote` or `--body remote` | [Standalone HTTP worker](remote-body.md) | Worker lifetime |
 | `--body NAME` | A configured target | Fresh workspace per invocation |
 
-An explicit selector overrides the saved default for that command. Without a selector, the saved default applies. Without a saved default, FridAI uses Mock Body. Two selectors in one command are an error. A chat reuses its container for all turns. New invocations get new temporary files even if they use the same saved name.
+An explicit selector overrides the saved default for that command. Without a selector, the saved default applies. Without a saved default, Friday uses the current directory. Local reads can reach the provider and approved writes persist. Two selectors in one command are an error. Managed Docker and SSH chats reuse one container per invocation. The next invocation starts with an empty workspace.
 
 ```bash
 friday body add build --ssh dev@build-box
@@ -38,13 +38,23 @@ friday body list
 friday body show build --json
 friday body use build
 friday body show
-friday body use docker
+friday body use local
 friday body remove build
 ```
 
 These commands work offline without a model profile. `add` records a target without connecting or making it the default. `list` marks the selected entry with an asterisk. `show` without a name describes the selection. `use` changes the default for both aliases. Select another target before removing the active one. Built-ins are reserved.
 
-Names are case-sensitive and contain up to 64 ASCII letters, digits, dots, underscores or hyphens. Start with a letter or digit. The versioned registry lives in `~/.friday/bodies.json`. Writes replace the file by private temporary file and rename. The file stores destinations and optional image IDs. Keep credentials in OpenSSH or a secret manager. Existing `~/.friday/config.json` and legacy Mock profiles continue to work.
+Names are case-sensitive and contain up to 64 ASCII letters, digits, dots, underscores or hyphens. Start with a letter or digit. The versioned registry lives in `~/.friday/bodies.json`. Writes replace the file by private temporary file and rename. The file stores destinations and optional image IDs. Keep credentials in OpenSSH or a secret manager. See [upgrade behavior](local-body.md#sdk-and-upgrades) for legacy profiles and reserved names.
+
+## Work in the current directory
+
+```sh
+friday chat
+friday run --local "Summarize README.md"
+friday body use local
+```
+
+Use a trusted project. Local writes and commands require separate approvals. Host commands also require `FRIDAY_LOCAL_EXEC=1`. A host command can reach outside the project. See [LocalBody](local-body.md) for limits.
 
 ## Start Docker directly
 
@@ -67,7 +77,7 @@ friday body add lab --ssh dev-server
 friday chat --body lab
 friday body use lab
 friday chat
-friday body use docker
+friday body use local
 ```
 
 The workspace starts empty. Ask the agent to create a file, inspect the approval and then read it in the same chat. For managed Docker and SSH only, `FRIDAY_BODY_EXEC=1 friday chat --body lab` enables the shell tool. Commands and writes each need explicit approval. For the standalone HTTP worker, only the worker host can enable the shell. Read paths and tool results may reach your model provider.

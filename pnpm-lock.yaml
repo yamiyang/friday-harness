@@ -47,6 +47,9 @@ importers:
 
   packages/agent:
     dependencies:
+      '@friday/body':
+        specifier: workspace:*
+        version: link:../body
       '@friday/harness':
         specifier: workspace:*
         version: link:../harness

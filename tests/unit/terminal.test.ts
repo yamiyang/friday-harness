@@ -4,6 +4,9 @@ import { main } from '@friday/cli'
 const host = vi.hoisted(() => ({
   argv: ['node', 'friday'],
   exitCode: -1,
+  once: vi.fn(),
+  off: vi.fn(),
+  cwd: () => '/project',
   env: {
     FRIDAY_BASE_URL: 'https://example.test',
     FRIDAY_MODEL: 'm',
@@ -71,6 +74,10 @@ test('a fresh interactive prompt closes on an answer', async () => {
   host.argv = ['node', 'friday', 'chat']
   prompt.question.mockImplementation((_text, cb) => cb('/exit'))
   await main()
+  expect(lifecycle.diskBody).toHaveBeenCalledWith(
+    expect.objectContaining({ root: '/project', exec: false }),
+  )
+  expect(lifecycle.close).toHaveBeenCalledOnce()
   expect(prompt.close).toHaveBeenCalledOnce()
   expect(host.exitCode).toBe(0)
 })
@@ -97,9 +104,17 @@ const lifecycle = vi.hoisted(() => ({
   start: vi.fn(),
   close: vi.fn(),
   local: vi.fn(),
+  diskBody: vi.fn(),
   ssh: vi.fn(),
 }))
 vi.mock('@friday/body', () => ({
+  LocalBody: class {
+    id = 'local@1:fixture'
+    close = lifecycle.close
+    constructor(options: unknown) {
+      lifecycle.diskBody(options)
+    }
+  },
   serveDocker: lifecycle.start,
   connectDocker: lifecycle.local,
   connectSSH: lifecycle.ssh,
@@ -158,7 +173,7 @@ test('failed registry writes clean up the private temporary file', async () => {
   expect(disk.rmSync).toHaveBeenCalledOnce()
   expect(host.stderr.write).toHaveBeenCalledWith('REGISTRY_IO\n')
 })
-import { MockBody } from '@friday/agent'
+import { MockBody } from '@friday/testkit'
 test.each(['docker', 'ssh'])(
   'open a temporary %s workspace on the terminal host and dispose it on normal exit',
   async (kind) => {

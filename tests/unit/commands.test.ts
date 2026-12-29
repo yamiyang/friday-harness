@@ -57,7 +57,7 @@ test('add never switches the default, use persists and removal requires explicit
   const { run, stored } = fixture()
   expect((await run('body', 'add', 'build', '--ssh', 'dev@build-box')).code).toBe(0)
   const initial = stored()
-  expect(JSON.parse(initial!)).toMatchObject({ version: 1, selected: 'mock' })
+  expect(JSON.parse(initial!)).toMatchObject({ version: 1, selected: 'local' })
   expect((await run('body', 'list')).out).toContain('dev@build-box')
   expect((await run('body', 'add', 'build', '--ssh', 'other')).err).toContain('BODY_EXISTS')
   expect(stored()).toBe(initial)
@@ -65,11 +65,11 @@ test('add never switches the default, use persists and removal requires explicit
   const info = JSON.parse((await run('--json', 'body', 'show')).out)
   expect(info).toEqual({ name: 'build', type: 'ssh', target: 'dev@build-box', active: true })
   expect((await run('body', 'remove', 'build')).err).toContain('BODY_IN_USE')
-  expect((await run('body', 'use', 'mock')).code).toBe(0)
+  expect((await run('body', 'use', 'local')).code).toBe(0)
   expect((await run('body', 'remove', 'build', '--json')).code).toBe(0)
   expect((await run('body', 'show', 'build')).err).toContain('BODY_NOT_FOUND')
   const list = JSON.parse((await run('body', 'list', '--json')).out)
-  expect(list.map((e: { name: string }) => e.name)).toEqual(['mock', 'docker', 'remote'])
+  expect(list.map((e: { name: string }) => e.name)).toEqual(['local', 'docker', 'remote'])
   expect((await run('body', 'show', 'docker')).out).toContain('docker')
 })
 test('a custom Docker entry can pin a local image ID', async () => {
@@ -168,4 +168,24 @@ test('reject duplicate persisted names', async () => {
     }),
   )
   expect((await f.run('body', 'list')).err).toContain('INVALID_REGISTRY')
+})
+
+test('local is the default, mock is not selectable and legacy selections migrate in memory', async () => {
+  const { run, seed, stored } = fixture()
+  const local = { type: 'local', name: 'local', active: true }
+  expect(JSON.parse((await run('body', 'show', '--json')).out)).toEqual(local)
+  expect((await run('body', 'use', 'mock')).code).toBe(2)
+  expect((await run('body', 'add', 'local', '--docker')).code).toBe(2)
+  expect((await run('chat', '--local', '--docker')).code).toBe(2)
+  expect((await run('help', 'run')).out).toContain('--local')
+  const legacy = JSON.stringify({
+    version: 1,
+    selected: 'mock',
+    entries: [{ name: 'build', type: 'ssh', target: 'build' }],
+  })
+  seed(legacy)
+  expect(JSON.parse((await run('body', 'show', '--json')).out)).toEqual(local)
+  expect(stored()).toBe(legacy)
+  expect((await run('body', 'use', 'build')).code).toBe(0)
+  expect(JSON.parse(stored()!).selected).toBe('build')
 })

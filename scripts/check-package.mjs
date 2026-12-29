@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
@@ -45,15 +45,36 @@ try {
   const help = run(primary, ['--help'])
   assert.match(help, /fridai chat/)
   assert.equal(run(alias, ['--version']).trim(), manifest.version)
+  assert.equal(JSON.parse(run(alias, ['body', 'show', '--json'])).type, 'local')
+  assert.doesNotMatch(run(primary, ['body', 'list']), /mock/i)
+  assert.doesNotMatch(
+    run('tar', ['-xOf', file, 'package/bin/friday.mjs']),
+    /mock@1|class MockBody|mockTools|test\.run/,
+  )
+  const note = join(home, 'note.txt')
+  writeFileSync(note, 'project file')
+  const task = (prompt, status) =>
+    JSON.parse(
+      run(
+        process.execPath,
+        ['--import', resolve('tests/installed-model.mjs'), alias, 'run', prompt, '--json'],
+        status,
+      ),
+    )
+  assert.equal(task('read', 0).output, 'project file')
+  assert.equal(task('write', 1).output, 'denied')
+  assert.equal(readFileSync(note, 'utf8'), 'project file')
   run(primary, ['body', 'add', 'dev', '--ssh', 'user@build'])
   run(alias, ['body', 'use', 'dev'])
   assert.equal(JSON.parse(run(primary, ['body', 'show', '--json'])).target, 'user@build')
-  run(primary, ['body', 'use', 'mock'])
+  run(primary, ['body', 'use', 'mock'], 2)
+  run(primary, ['body', 'use', 'local'])
   run(alias, ['body', 'remove', 'dev'])
   assert.equal(run(alias, ['--help']), help)
   run(primary, ['init'])
   const config = join(home, '.friday', 'config.json')
   const original = readFileSync(config, 'utf8')
+  assert.equal(JSON.parse(original).body.type, 'local')
   run(alias, ['init'], 2)
   assert.equal(readFileSync(config, 'utf8'), original)
   const diagnostic = run(alias, ['doctor', '--json'], 2)

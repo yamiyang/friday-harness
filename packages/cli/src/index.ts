@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { mkdirSync, readFileSync, writeFileSync, renameSync, rmSync } from 'node:fs'
 import { createInterface } from 'node:readline'
-import { connectDocker, connectSSH } from '@friday/body'
+import { LocalBody, connectDocker, connectSSH } from '@friday/body'
 import { runCLI } from './commands.js'
 export { runCLI, type ConsoleIO } from './commands.js'
 
@@ -26,8 +26,11 @@ export async function main() {
     interactive: Boolean(stdin.isTTY && stdout.isTTY && stderr.isTTY),
     async openBody({ scope, type, target, image, exec }) {
       const options = { scope, image, exec }
-      const handle =
-        type === 'ssh'
+      const local =
+        type === 'local' ? new LocalBody({ scope, exec, root: process.cwd() }) : undefined
+      const handle = local
+        ? { body: local, close: () => local.close() }
+        : type === 'ssh'
           ? await connectSSH({
               ...options,
               target: target!,

@@ -11,12 +11,12 @@ const routes: Record<string, [string, string, string]> = {
   run: [
     '<prompt> [options]',
     'Run one task. Use -- before a prompt beginning with a dash.',
-    'body ssh docker remote model json verbose',
+    'body local ssh docker remote model json verbose',
   ],
   chat: [
     '[options]',
     'Open an interactive session. Type /exit to quit.',
-    'body ssh docker remote model verbose',
+    'body local ssh docker remote model verbose',
   ],
   worker: ['', 'Serve a private Docker workspace on loopback.', ''],
   'body add': [
@@ -32,6 +32,7 @@ const routes: Record<string, [string, string, string]> = {
 const flags: Record<string, string> = {
   body: '--body NAME     Select a built-in or saved Body for this call.',
   ssh: '--ssh TARGET    Use an OpenSSH host alias or user@host.',
+  local: '--local         Use the current project directory (default).',
   docker: '--docker        Use local Docker.',
   remote: '--remote        Use the configured HTTP worker.',
   image: '--image ID      Pin a local sha256 image ID on the Docker host.',
@@ -59,7 +60,7 @@ function usage(key: string) {
   return [
     'Usage: friday ' + (key ? 'body ' : '') + '<command> [options]',
     ...list,
-    'FridAI uses Mock Body by default. Both command names share settings.',
+    'FridAI uses LocalBody in the current directory by default. Both command names share settings.',
     'Aliases include fridai init, fridai doctor, fridai run and fridai chat.',
     'Use friday help <command>, -h or --help. Use -V or --version for the version.',
     'Model calls can incur charges. Writes and commands need terminal approval.',
@@ -82,6 +83,7 @@ export function parse(argv: string[]) {
       verbose: { type: 'boolean' },
       json: { type: 'boolean' },
       body: { type: 'string' },
+      local: { type: 'boolean' },
       docker: { type: 'boolean' },
       ssh: { type: 'string' },
       remote: { type: 'boolean' },
@@ -112,7 +114,7 @@ export function parse(argv: string[]) {
   const options = routes[key]![2].split(' ')
   const operands = p.slice(group ? 2 : 1)
   const count = command === 'run' || (group && key !== 'body list') ? 1 : 0
-  const selectors = [v.body, v.ssh, v.docker, v.remote].filter((x) => x !== undefined)
+  const selectors = [v.body, v.local, v.ssh, v.docker, v.remote].filter((x) => x !== undefined)
   if (
     keys.some((k) => !options.includes(k)) ||
     (v.json && v.verbose) ||

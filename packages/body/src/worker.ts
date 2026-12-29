@@ -11,13 +11,40 @@ export function bearer(token: string) {
   if (!/^[A-Za-z0-9_-]{32,128}$/.test(token)) throw Error('INVALID_BODY_TOKEN')
   return 'Bearer ' + token
 }
-type Entry = { fingerprint?: string; receipt: BodyStatus; stop?: AbortController }
+type Entry = {
+  fingerprint?: string
+  receipt: BodyStatus
+  done?: Promise<void>
+  stop?: AbortController
+}
 
 // A worker owns one session for its lifetime. Never evict an ambiguous write.
 export function createWorker({ scope, token, box, exec = false }: Config) {
   const secret = Buffer.from(bearer(token))
-  const owner = bindingKey(scope)
   const id = 'docker@1:' + crypto.randomUUID()
+  const { owner, tools, launch, lookup } = operations(id, scope, box, exec)
+  return (key: string, input: unknown) => {
+    const provided = Buffer.from(key)
+    if (secret.length !== provided.length || !timingSafeEqual(secret, provided))
+      throw Error('DENIED')
+    const rpc = input as {
+      version: number
+      scope: Binding
+      method: string
+      id: string
+      data: unknown
+    }
+    if (rpc.version !== 1 || bindingKey(rpc.scope) !== owner) throw Error('DENIED')
+    if (rpc.method === 'connect') return { id, tools: [...tools] }
+    if (rpc.id !== id) throw Error('DENIED')
+    if (rpc.method === 'execute') return launch(rpc.data as BodyRequest).receipt
+    return lookup(rpc.method, rpc.data)
+  }
+}
+
+// Both local sessions and authenticated workers fence retries before dispatch.
+export function operations(id: string, scope: Binding, box: Pick<Sandbox, 'run'>, exec: boolean) {
+  const owner = bindingKey(scope)
   const tools = ['fs.read', 'fs.write']
   if (exec) tools.push('sandbox.exec')
   const ledger = new Map<string, Entry>()
@@ -54,7 +81,7 @@ export function createWorker({ scope, token, box, exec = false }: Config) {
     const old = ledger.get(executionId)
     if (old) {
       if (old.fingerprint && old.fingerprint !== fingerprint) throw Error('CONFLICT')
-      return old.receipt
+      return old
     }
     if (busy) throw Error('BUSY')
     const stop = new AbortController()
@@ -65,33 +92,18 @@ export function createWorker({ scope, token, box, exec = false }: Config) {
       busy = false
       if (!stop.signal.aborted) entry.receipt = receipt
     }
-    void box.run(req.action, stop.signal).then(
+    entry.done = box.run(structuredClone(req.action), stop.signal).then(
       (result) => settle({ executionId, status: 'completed', result }),
       () => settle({ executionId, status: 'failed' }),
     )
-    return entry.receipt
+    return entry
   }
-  return (key: string, input: unknown) => {
-    const provided = Buffer.from(key)
-    if (secret.length !== provided.length || !timingSafeEqual(secret, provided))
-      throw Error('DENIED')
-    const rpc = input as {
-      version: number
-      scope: Binding
-      method: string
-      id: string
-      data: unknown
-    }
-    if (rpc.version !== 1 || bindingKey(rpc.scope) !== owner) throw Error('DENIED')
-    if (rpc.method === 'connect') return { id, tools: [...tools] }
-    if (rpc.id !== id) throw Error('DENIED')
-    if (rpc.method === 'execute') return launch(rpc.data as BodyRequest)
-    const executionId = rpc.data
+  function lookup(method: string, executionId: unknown): BodyStatus {
     if (typeof executionId !== 'string' || !/^[a-f0-9]{64}\/[1-9][0-9]{0,15}$/.test(executionId))
       throw Error('INVALID_REQUEST')
     const entry = ledger.get(executionId)
-    if (rpc.method === 'inspect') return entry?.receipt ?? { executionId, status: 'unknown' }
-    if (rpc.method !== 'cancel') throw Error('INVALID_REQUEST')
+    if (method === 'inspect') return entry?.receipt ?? { executionId, status: 'unknown' }
+    if (method !== 'cancel') throw Error('INVALID_REQUEST')
     const receipt = { executionId, status: 'cancelled' } as const
     if (!entry) save(executionId, { receipt })
     else if (entry.receipt.status === 'running') {
@@ -100,4 +112,5 @@ export function createWorker({ scope, token, box, exec = false }: Config) {
     } else return entry.receipt
     return receipt
   }
+  return { owner, tools, launch, lookup }
 }

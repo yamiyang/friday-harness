@@ -34,6 +34,7 @@ function setup(argv: string[], config: string | undefined = undefined, ...answer
     write: vi.fn(),
     error: vi.fn(),
     ask: vi.fn(),
+    openBody: vi.fn(async () => ({ body: new MockBody({ VERSION: '1.0.1' }), close: vi.fn() })),
     transport: wire,
   }
   const output = () =>
@@ -84,7 +85,7 @@ test.each([
   expect(t.errors() + t.output()).not.toContain('private')
   expect(t.wire).not.toHaveBeenCalled()
 })
-test('init writes a mock-only template with a variable name and no secret', async () => {
+test('init writes a local template with a variable name and no secret', async () => {
   const t = setup(['init'])
   expect(await t.run()).toBe(0)
   const value = vi.mocked(t.io.saveConfig).mock.calls[0]![0]
@@ -97,7 +98,7 @@ test('init writes a mock-only template with a variable name and no secret', asyn
       apiKeyEnv: 'FRIDAY_API_KEY',
       stream: true,
     },
-    body: { type: 'mock' },
+    body: { type: 'local' },
   })
   expect(t.output()).toContain('FRIDAY_API_KEY')
   expect(t.wire).not.toHaveBeenCalled()
@@ -191,7 +192,7 @@ test('run emits just text and applies the model override without mutating config
     model: 'new',
     stream: false,
     messages: [
-      { role: 'system', content: expect.stringContaining('Mock Body') },
+      { role: 'system', content: expect.stringContaining('LocalBody') },
       { role: 'user', content: 'hello' },
     ],
   })
@@ -369,18 +370,22 @@ test('FridAI help lists the primary command and its Friday compatibility alias',
   expect(t.output()).toContain('friday run')
 })
 
-test('the new profile and the previous profile select the same virtual Body', async () => {
+test('the new profile and the previous profile select the local project', async () => {
   for (const profile of [
+    { provider, body: { type: 'local' } },
     { provider, body: { type: 'mock' } },
     { provider, hands: { type: 'mock' } },
   ]) {
     const t = setup(['run', 'check'], JSON.stringify(profile), tool('fs_read', { path: 'VERSION' }))
     expect(await t.run()).toBe(0)
+    expect(t.io.openBody).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'local', exec: false }),
+    )
     expect(t.body(1).messages.at(-1).content).toBe('1.0.1')
   }
   const t = setup(['--help'])
   await t.run()
-  expect(t.output()).toContain('Mock Body')
+  expect(t.output()).toContain('LocalBody')
   expect(t.output()).not.toContain('Hands')
 })
 test.each([
@@ -510,22 +515,25 @@ test('option terminator protects prompts that look like switches', async () => {
   expect(t.body().messages.at(-1).content).toBe('--json')
   expect(t.output()).toBe('hello\n')
 })
-test('a named target is honored and an explicit mock overrides it for just one turn', async () => {
+test('a named target is honored and explicit local overrides it for just one turn', async () => {
   const t = setup(['run', 'hi'], settings)
   const stored = JSON.stringify({ version: 1, selected: 'docker', entries: [] })
   t.io.readBodies = () => stored
   const close = vi.fn()
-  const body = new MockBody()
-  t.io.openBody = vi.fn(async () => ({ body, close }))
+  t.io.openBody = vi.fn(async () => ({ body: new MockBody(), close }))
   expect(await t.run()).toBe(0)
   expect(t.io.openBody).toHaveBeenCalledWith(expect.objectContaining({ type: 'docker' }))
   expect(close).toHaveBeenCalledOnce()
-  expect(await runCLI(['run', 'hi', '--body', 'mock'], t.io)).toBe(0)
+  expect(await runCLI(['run', 'hi', '--body', 'mock'], t.io)).toBe(2)
   expect(t.io.openBody).toHaveBeenCalledOnce()
+  for (const flags of [['--local'], ['--body', 'local']]) {
+    expect(await runCLI(['run', 'hi', ...flags], t.io)).toBe(0)
+    expect(t.io.openBody).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'local' }))
+  }
   expect(await runCLI(['run', 'hi', '--body', 'absent'], t.io)).toBe(2)
   expect(t.errors()).toContain('BODY_NOT_FOUND')
 })
-import { MockBody } from '@friday/agent'
+import { MockBody } from '@friday/testkit'
 test.each([['--docker'], ['--ssh', 'dev@linux'], ['--body', 'build']])(
   'temporary selection %# cleans up on provider failure',
   async (...args) => {
@@ -582,3 +590,47 @@ test('a cleanup failure returns exactly one JSON failure', async () => {
   expect(JSON.parse(t.output())).toEqual({ status: 'failed', output: 'CLEANUP_FAILED' })
   expect(t.errors()).toBe('')
 })
+
+test('local commands have a separate explicit opt-in and display host approval', async () => {
+  for (const opt of [false, true]) {
+    const t = setup(['run', 'go'], settings, tool())
+    t.io.interactive = true
+    t.io.env.FRIDAY_BODY_EXEC = '1'
+    if (opt) t.io.env.FRIDAY_LOCAL_EXEC = '1'
+    expect(await t.run()).toBe(1)
+    expect(t.io.openBody).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'local', exec: opt }),
+    )
+    expect(t.io.ask).toHaveBeenCalledWith(expect.stringContaining('Approve LocalBody'))
+  }
+})
+test.each([true, false])(
+  'sandbox.exec on the host requires host authorization even with a capable adapter (%s)',
+  async (enabled) => {
+    const command = 'printf hi'
+    const t = setup(['run', 'hello'], settings, tool('sandbox_exec', { command }))
+    t.io.interactive = true
+    if (enabled) t.io.env.FRIDAY_LOCAL_EXEC = '1'
+    t.io.env.FRIDAY_BODY_EXEC = '1'
+    const execute = vi.fn()
+    t.io.openBody = async () => ({
+      body: {
+        id: 'local@1:fixture',
+        capabilities: async () => ['sandbox.exec'],
+        execute,
+        cancel: vi.fn(),
+        inspect: vi.fn(),
+      },
+      close: vi.fn(),
+    })
+    expect(await t.run()).toBe(1)
+    const names = (t.body().tools ?? []).map((t: { function: { name: string } }) => t.function.name)
+    expect(names).toEqual(enabled ? ['sandbox_exec'] : [])
+    if (enabled)
+      expect(t.io.ask).toHaveBeenCalledWith(
+        expect.stringMatching(/LocalBody.*unsandboxed.*printf hi/),
+      )
+    else expect(t.io.ask).not.toHaveBeenCalled()
+    expect(execute).not.toHaveBeenCalled()
+  },
+)

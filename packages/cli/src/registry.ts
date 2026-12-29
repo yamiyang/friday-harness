@@ -4,12 +4,12 @@ import { sshTarget } from '@friday/body'
 
 export type Target = {
   name: string
-  type: 'mock' | 'docker' | 'ssh' | 'remote'
+  type: 'local' | 'docker' | 'ssh' | 'remote'
   target?: string
   image?: string
 }
 const builtins: Target[] = [
-  { name: 'mock', type: 'mock' },
+  { name: 'local', type: 'local' },
   { name: 'docker', type: 'docker' },
   { name: 'remote', type: 'remote' },
 ]
@@ -18,6 +18,7 @@ function validate(entry: Target) {
   const { name, type, target, image } = entry
   if (
     typeof name !== 'string' ||
+    name === 'mock' ||
     !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name) ||
     builtins.some((b) => b.name === name) ||
     !['ssh', 'docker'].includes(type) ||
@@ -31,14 +32,14 @@ type Args = Exclude<ReturnType<typeof parse>, { helpText: string }>
 export function registry(io: ConsoleIO, args: Args) {
   const raw = io.readBodies?.()
   let entries: Target[] = []
-  let selected = 'mock'
+  let selected = 'local'
   if (raw !== undefined) {
     try {
       const saved = JSON.parse(raw)
       if (saved.version !== 1 || !Array.isArray(saved.entries)) throw Error()
       entries = saved.entries
       entries.forEach(validate)
-      selected = saved.selected
+      selected = saved.selected === 'mock' ? 'local' : saved.selected
       if (
         new Set(entries.map((e) => e.name)).size !== entries.length ||
         ![...builtins, ...entries].some((t) => t.name === selected)
@@ -105,7 +106,15 @@ export function registry(io: ConsoleIO, args: Args) {
       if (!sshTarget(args.ssh)) throw new BodyError('INVALID_BODY')
       return { type: 'ssh', name: args.ssh, target: args.ssh }
     }
-    return find(args.docker ? 'docker' : args.remote ? 'remote' : (args.body ?? selected))
+    return find(
+      args.local
+        ? 'local'
+        : args.docker
+          ? 'docker'
+          : args.remote
+            ? 'remote'
+            : (args.body ?? selected),
+    )
   }
   return { manage, resolve }
 }

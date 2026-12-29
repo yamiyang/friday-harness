@@ -289,3 +289,26 @@ test('a cancellation from a claim subscriber can prove the write never left the 
   expect(run.bodyCalls()).toEqual([])
   expect(end.status).toBe('cancelled')
 })
+test('a model-only coordinator rejects a dispatch even if a caller supplied a tool manifest', async () => {
+  const run = asyncCoordinator(journal(new MemoryStore(), scope), {
+    model: {
+      async *generate() {
+        yield { type: 'completed', usage: 1, reply: { kind: 'tool', action } }
+      },
+    },
+    context: compileContext,
+    strategy: (r) => r,
+    allowed: () => true,
+  })
+  run.start(
+    'read',
+    {
+      digest: 'd',
+      versions: {},
+      skills: [],
+      tools: [{ name: 'read', fields: ['path'], write: false, approval: false }],
+    },
+    limits,
+  )
+  expect((await run.drain()).output).toBe('body_unavailable')
+})

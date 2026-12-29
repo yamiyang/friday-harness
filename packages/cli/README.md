@@ -1,35 +1,29 @@
 # FridAI
 
-FridAI connects an OpenAI-compatible model to a virtual workspace. Node.js 22.18 or later is required. Both `fridai` and `friday` run the same CLI.
+Friday is a coding agent for Node.js 22.18+ on macOS and Linux. Both `friday` and `fridai` run the same CLI. Use a trusted project directory.
 
 ## First run
 
-```sh
-fridai init
-```
-
-Edit `~/.friday/config.json` to set the API root and model ID. Set `FRIDAY_API_KEY` in the environment. The profile stores the variable name. Keep the key out of the file.
+Run `friday init` once. Set the OpenAI-compatible API root and model in `~/.friday/config.json`. Export `FRIDAY_API_KEY` through your shell or secret manager. Never store a key in the profile.
 
 ```sh
 friday doctor
-fridai run "Read VERSION using fs_read" --verbose
+friday body show
 friday chat
 ```
 
-The model receives real requests that may incur charges. Tools use Mock Body by default. Each new session starts with a virtual VERSION file containing `1.0.1`. Writes require explicit terminal approval. Type `/exit` to leave chat.
+**LocalBody is the new default.** With no saved selection, the CLI uses real files in the current directory. This also applies to upgrades from virtual profiles. File reads can send contents to your model provider and incur charges. Each write requires terminal approval and persists after exit. Use `/exit` to leave chat.
 
-Use `fridai --help` for options or `friday run "Say hello" --json` for automation. The two commands share the same profile.
+Shell execution stays off by default. `FRIDAY_LOCAL_EXEC=1 friday chat --local` enables individual command requests. Review each command carefully. It runs with your account permissions and can access other directories and the network. LocalBody is intended for trusted personal projects.
 
-## Managed Docker and SSH
+## Other destinations
 
 ```sh
 friday chat --docker
+friday chat --ssh dev-server
 friday body add build --ssh dev-server
-friday chat --body build
+friday body use build
+friday body use local
 ```
 
-The Linux SSH destination needs Node.js and Docker. Verify the host key first. For one invocation, use `friday chat --ssh dev-server`. To change the persistent default, use `friday body use build`. Switch back with `friday body use mock`. See the [command reference](https://github.com/yamiyang/friday/blob/main/docs/commands.md) for options, approvals and workspace lifetime.
-
-## Standalone HTTP execution
-
-Use the [Docker worker guide](https://github.com/yamiyang/friday/blob/main/docs/remote-body.md) to configure a private worker on Linux. Start it with `friday worker`. Use `friday chat --remote` to connect from the Brain. A remote session has a disposable workspace and no host project mount. The CLI requires approval for each write and shell command. Shell execution also requires explicit worker opt-in.
+Docker and SSH start empty temporary containers without mounting your project. The Linux SSH host needs noninteractive SSH, a verified host key, Node.js and Docker. For a separately managed HTTP worker use `friday chat --remote`. See the [command reference](https://github.com/yamiyang/friday/blob/main/docs/commands.md) and [LocalBody guide](https://github.com/yamiyang/friday/blob/main/docs/local-body.md).

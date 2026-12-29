@@ -1,5 +1,16 @@
-import { test, expect, vi } from 'vitest'
+import { test, expect, vi, afterEach } from 'vitest'
 import { createFriday } from '@friday/agent'
+import { LocalBody } from '@friday/body'
+import { mkdtempSync, rmSync, readFileSync, statSync } from 'node:fs'
+const scope = { tenant: 'local', workspace: 'w', principal: 'user', session: 's', run: 'run' }
+let root: string
+function local() {
+  root = mkdtempSync('.accept-')
+  return new LocalBody({ root, scope })
+}
+afterEach(() => {
+  if (root) rmSync(root, { recursive: true, force: true })
+})
 
 const options = {
   baseURL: 'https://gateway.example/v1',
@@ -36,12 +47,12 @@ const write = [
     finish_reason: 'tool_calls',
   },
 ]
-test('a completed stream needs exact approval, a correlated receipt and one mock write', async () => {
+test('a completed stream needs exact approval, a correlated receipt and one local write', async () => {
   const transport = vi
     .fn<typeof fetch>()
     .mockResolvedValueOnce(stream(write))
     .mockResolvedValueOnce(stream([{ delta: { content: 'updated' }, finish_reason: 'stop' }]))
-  const app = createFriday({ ...options, transport })
+  const app = createFriday({ ...options, transport, scope, body: local() })
   const pending = await app.run('set VERSION to 2')
   const approval = pending.approval!
   const id = 'tool-' + pending.step
@@ -57,16 +68,17 @@ test('a completed stream needs exact approval, a correlated receipt and one mock
   expect(JSON.parse(String(transport.mock.calls[1]![1]!.body)).messages.at(-1)).toEqual({
     role: 'tool',
     tool_call_id: 'call_s',
-    content: 'written:1',
+    content: 'written',
   })
   expect(result.output).toBe('updated')
+  expect(readFileSync(root + '/VERSION', 'utf8')).toBe('2')
   expect(app.replay()).toEqual(result)
   expect(transport).toHaveBeenCalledTimes(2)
   expect(JSON.stringify(app.events())).not.toContain(options.apiKey)
 })
-test('an interrupted stream never reaches approval, a retry or Mock Body', async () => {
+test('an interrupted stream never reaches approval, a retry or LocalBody', async () => {
   const transport = vi.fn<typeof fetch>(async () => stream(write, false))
-  const app = createFriday({ ...options, transport })
+  const app = createFriday({ ...options, transport, scope, body: local() })
   expect(await app.run('set VERSION to 2')).toMatchObject({
     status: 'failed',
     approval: null,
@@ -76,9 +88,10 @@ test('an interrupted stream never reaches approval, a retry or Mock Body', async
   expect(transport).toHaveBeenCalledOnce()
 })
 
-import { MockBody, type Body, type BodyRequest } from '@friday/agent'
+import type { Body, BodyRequest } from '@friday/agent'
 test('a JSON boundary drops a write reply, redelivers the request and recovers without a duplicate effect', async () => {
-  const worker = new MockBody()
+  const worker = local()
+  const inodes: number[] = []
   const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value))
   const requests: BodyRequest[] = []
   const body: Body = {
@@ -89,8 +102,10 @@ test('a JSON boundary drops a write reply, redelivers the request and recovers w
       // Simulate duplicate delivery followed by a connection loss before the receipt.
       for (let i = 0; i < 2; i++)
         for await (const event of worker.execute(copy(request), signal)) {
-          if (event.type === 'completed')
+          if (event.type === 'completed') {
+            inodes.push(statSync(root + '/VERSION').ino)
             yield { type: 'progress', executionId: event.executionId, message: 'sent' }
+          }
         }
     },
     cancel: (id) => worker.cancel(id),
@@ -102,6 +117,7 @@ test('a JSON boundary drops a write reply, redelivers the request and recovers w
     .mockResolvedValueOnce(stream([{ delta: { content: 'confirmed' }, finish_reason: 'stop' }]))
   const app = createFriday({
     ...options,
+    scope,
     body,
     transport,
     prompt: { projectRules: 'private instructions' },
@@ -113,11 +129,12 @@ test('a JSON boundary drops a write reply, redelivers the request and recovers w
   expect(transport).toHaveBeenCalledOnce()
   expect(requests).toHaveLength(1)
   expect(JSON.stringify(requests)).not.toMatch(/private|synthetic|gateway.example/)
-  expect(worker.revision).toBe(1)
+  expect(inodes).toHaveLength(2)
+  expect(inodes[0]).toEqual(inodes[1])
   const end = await app.reconcileBody()
   expect(end.output).toBe('confirmed')
-  expect(end.history.map((h) => h.result)).toEqual(['written:1'])
+  expect(end.history.map((h) => h.result)).toEqual(['written'])
   expect(app.replay()).toEqual(end)
-  expect(worker.calls).toHaveLength(1)
+  expect(readFileSync(root + '/VERSION', 'utf8')).toBe('2')
   expect(transport).toHaveBeenCalledTimes(2)
 })

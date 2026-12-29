@@ -1,5 +1,6 @@
 import { compileContext, resolveManifest, systemPrompt, type PromptOptions } from '@friday/harness'
-import { MemoryStore, MockBody, mockTools } from '@friday/memory'
+import { MemoryStore } from '@friday/memory'
+import { LocalBody } from '@friday/body'
 import {
   digest,
   type Body,
@@ -17,7 +18,7 @@ import { openAICompatible, type CompatibleOptions } from '@friday/provider-compa
 import { asyncCoordinator, journal, discoverBody } from '@friday/runtime'
 
 export type { Body, BodyEvent, BodyRequest, BodyStatus } from '@friday/protocol'
-export { MockBody }
+
 export interface FridayOptions extends CompatibleOptions {
   prompt?: PromptOptions
   body?: Body
@@ -25,8 +26,7 @@ export interface FridayOptions extends CompatibleOptions {
   onBodyEvent?: (event: Extract<BodyEvent, { type: 'progress' }>) => void
   scope?: Scope
   grants?: string[]
-  files?: Record<string, string>
-  env?: Record<string, string>
+  root?: string
   limits?: Partial<Limits>
   onEvent?: (event: ModelEvent) => void
 }
@@ -42,9 +42,18 @@ function configure(options: FridayOptions) {
     run: crypto.randomUUID(),
   }
   const base = { tenant, workspace, principal, session, run }
-  const supplied = options.body
-  const body = supplied ?? new MockBody(options.files ?? {}, options.env ?? {})
-  const bodyId = body.id
+  scopeKey(base)
+  // Old virtual fixtures and service tenants must never inherit host access.
+  if ('files' in options || 'env' in options || (!options.body && tenant !== 'local'))
+    throw Error('EXPLICIT_BODY_REQUIRED')
+  const body: Body | undefined =
+    options.body ??
+    (options.grants?.length ? new LocalBody({ scope: base, root: options.root }) : undefined)
+  const files: Tool[] = [
+    { name: 'fs.write', fields: ['path', 'content'], write: true, approval: true },
+    { name: 'fs.read', fields: ['path'], write: false, approval: false },
+  ]
+  const bodyId = body ? body.id : 'none'
   if (typeof bodyId !== 'string' || !bodyId.trim()) throw Error('INVALID_BODY')
   const extra = structuredClone(options.tools ?? [])
   for (const tool of extra) {
@@ -52,13 +61,14 @@ function configure(options: FridayOptions) {
       typeof tool.write !== 'boolean' ||
       typeof tool.approval !== 'boolean' ||
       (tool.write && !tool.approval) ||
-      mockTools.some((t) => t.name === tool.name) ||
+      (tool.name === 'sandbox.exec' && !tool.write) ||
+      files.some((t) => t.name === tool.name) ||
       !Array.isArray(tool.fields) ||
       !tool.fields.every((k) => typeof k === 'string')
     )
       throw Error('INVALID_BODY_TOOL')
   }
-  const catalog = [...mockTools, ...extra]
+  const catalog = [...files, ...extra]
   const grants = new Set(options.grants)
   const prompt = structuredClone(options.prompt)
   const versions = {
@@ -90,9 +100,7 @@ function configure(options: FridayOptions) {
       allowed: (name) => grants.has(name),
       strategy: (reply) => reply,
       context(state, skills) {
-        const system = prompt
-          ? systemPrompt(prompt, body instanceof MockBody, state.manifest.tools)
-          : ''
+        const system = prompt ? systemPrompt(prompt, state.manifest.tools) : ''
         const context = compileContext(
           { ...state, limits: { ...state.limits, context: limits.context - system.length } },
           skills,
@@ -103,7 +111,7 @@ function configure(options: FridayOptions) {
           previous.shift()
         return { ...context, previous, system }
       },
-      body,
+      ...(body ? { body } : {}),
       onBodyEvent,
       onEvent,
     })
@@ -113,7 +121,7 @@ function configure(options: FridayOptions) {
       const calls = runtime.bodyCalls()
       return {
         calls,
-        revision: body instanceof MockBody ? (calls.length ? body.revision : 0) : undefined,
+        revision: calls.length ? body!.revision : 0,
       }
     }
     return {
@@ -140,11 +148,10 @@ function configure(options: FridayOptions) {
       async run(user: string) {
         if (started) throw Error('ALREADY_STARTED')
         started = true
-        let names: readonly string[] = mockTools.map((tool) => tool.name)
-        if (supplied) {
-          names = await discoverBody(body, scope, discovery.signal)
-          if (log.state().status === 'cancelled') return log.state()
-        }
+        const names: readonly string[] = body
+          ? await discoverBody(body, scope, discovery.signal)
+          : []
+        if (log.state().status === 'cancelled') return log.state()
         const manifest = resolveManifest(
           [],
           catalog.filter((t) => names.includes(t.name)),
@@ -172,7 +179,7 @@ export function createFriday(options: FridayOptions) {
   return start(base.run)
 }
 
-// Completed turns share a virtual workspace. Each decision loop has its own journal and budget.
+// Completed turns share one workspace. Each decision loop has its own journal and budget.
 export function createFridaySession(options: FridayOptions) {
   const { start, base, remember } = configure(options)
   scopeKey(base)

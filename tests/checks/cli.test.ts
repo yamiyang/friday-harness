@@ -1,12 +1,25 @@
-import { test, expect } from 'vitest'
+import { test, expect, afterEach } from 'vitest'
 import { runCLI, type ConsoleIO } from '@friday/cli'
 
-test('streamed CLI turns preserve approved files inside one chat and isolate the next command', async () => {
+import { LocalBody } from '@friday/body'
+import { mkdtempSync, rmSync } from 'node:fs'
+let root: string
+afterEach(() => {
+  if (root) rmSync(root, { recursive: true, force: true })
+})
+test('streamed CLI sessions persist local files but isolate conversation history', async () => {
+  root = mkdtempSync('.chat-')
+
   const requests: { messages: { role: string; content: string }[] }[] = []
   const lines = ['write', 'yes', 'read', '/exit']
   const transcript: string[] = []
   const io: ConsoleIO = {
     interactive: true,
+    async openBody({ scope, type, exec }) {
+      expect(type).toBe('local')
+      const body = new LocalBody({ root, scope, exec })
+      return { body, close: () => body.close() }
+    },
     env: {
       FRIDAY_BASE_URL: 'https://test.example/v1',
       FRIDAY_API_KEY: 'fixture-key',
@@ -54,9 +67,9 @@ test('streamed CLI turns preserve approved files inside one chat and isolate the
   expect(await runCLI(['chat'], io)).toBe(0)
   expect(requests).toHaveLength(4)
   expect(requests[2]!.messages).toEqual([
-    { role: 'system', content: expect.stringContaining('Mock Body') },
+    { role: 'system', content: expect.stringContaining('LocalBody') },
     { role: 'user', content: 'write' },
-    { role: 'assistant', content: 'written:1' },
+    { role: 'assistant', content: 'written' },
     { role: 'user', content: 'read' },
   ])
   expect(transcript.join('')).toContain('2.0.0')
@@ -64,7 +77,7 @@ test('streamed CLI turns preserve approved files inside one chat and isolate the
   transcript.length = 0
   expect(await runCLI(['run', 'read', '--json'], io)).toBe(0)
   expect(requests[4]!.messages.map((m) => m.role)).toEqual(['system', 'user'])
-  expect(JSON.parse(transcript.join('')).output).toBe('1.0.1')
+  expect(JSON.parse(transcript.join('')).output).toBe('2.0.0')
 })
 
 import { readFileSync } from 'node:fs'

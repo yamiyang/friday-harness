@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest'
 import { createFriday, createFridaySession } from '@friday/agent'
-import { MockBody } from '@friday/memory'
+import { MockBody } from '@friday/testkit'
 import type { Body, BodyRequest } from '@friday/protocol'
 const opts = { baseURL: 'https://gateway.test/v1', model: 'demo', apiKey: 'fixture-secret' }
 const scope = { tenant: 't', workspace: 'w', principal: 'p', session: 's', run: 'run' }
@@ -144,16 +144,15 @@ test('two independent clients receive distinct default operation identities', as
   }
   expect(new Set(requests.map((r) => r.operationId)).size).toBe(2)
 })
-test('default and explicitly supplied mock bodies expose snapshots, never live handles', async () => {
-  for (const body of [undefined, new MockBody()]) {
-    const app = createFriday({ ...opts, body, grants: ['fs.write'], transport: http(write) })
-    const wait = await app.run('write')
-    await app.approve('tool-1', wait.approval!)
-    expect(app.body).toMatchObject({ id: 'mock@1', revision: 1 })
-    app.body.calls.length = 0
-    expect(app.body.calls).toHaveLength(1)
-    expect(app.body).not.toHaveProperty('execute')
-  }
+test('explicit unit fixtures expose snapshots, never live handles', async () => {
+  const body = new MockBody()
+  const app = createFriday({ ...opts, body, grants: ['fs.write'], transport: http(write) })
+  const wait = await app.run('write')
+  await app.approve('tool-1', wait.approval!)
+  expect(app.body).toMatchObject({ id: 'mock@1', revision: 1 })
+  app.body.calls.length = 0
+  expect(app.body.calls).toHaveLength(1)
+  expect(app.body).not.toHaveProperty('execute')
 })
 test('a removed capability between model selection and approval prevents dispatch', async () => {
   const { body, requests } = fixture()
@@ -232,8 +231,7 @@ test('system instructions reflect the selected Body and granted tools across a t
   expect(first.role).toBe('system')
   for (const value of [
     'FridAI',
-    'Mock Body',
-    'virtual',
+    'configured Body',
     'fs_read',
     'Only edit tests.',
     'Use concise replies.',
@@ -276,4 +274,18 @@ test('system text consumes context before admission and never silently truncates
   })
   expect((await agent.run('hi')).output).toBe('CONTEXT_LIMIT')
   expect(transport).not.toHaveBeenCalled()
+})
+
+test('a default local SDK reads an actual project file through the standard request protocol', async () => {
+  const transport = http(call('fs_read', { path: 'package.json' }))
+  const app = createFriday({ ...opts, transport, grants: ['fs.read'] })
+  expect(app.body.id).toMatch(/^local@1:/)
+  const result = await app.run('read')
+  expect(JSON.parse(result.history[0]!.result)).toHaveProperty('name', 'friday')
+  expect(result.manifest.tools.map((t) => t.name)).toEqual(['fs.read'])
+})
+test('a tool-free probe never opens a local root', async () => {
+  const app = createFriday({ ...opts, root: '/', transport: http() })
+  expect(app.body.id).toBe('none')
+  expect((await app.run('hello')).status).toBe('completed')
 })

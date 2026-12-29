@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { MockBody } from '@friday/memory'
+import { MockBody } from '@friday/testkit'
 import type { BodyRequest, BodyEvent } from '@friday/protocol'
 const scope = { tenant: 't', workspace: 'w', principal: 'p', session: 's', run: 'r' }
 const write: BodyRequest = {

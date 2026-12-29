@@ -47,7 +47,7 @@ function template(env: ConsoleIO['env']) {
       apiKeyEnv: 'FRIDAY_API_KEY',
       stream: true,
     },
-    body: { type: 'mock' },
+    body: { type: 'local' },
   }
 }
 function profile(raw: string) {
@@ -57,7 +57,7 @@ function profile(raw: string) {
   const fields = ['type', 'baseURL', 'apiKeyEnv', 'model', 'stream', 'tokenParameter', 'timeoutMs']
   if (
     provider.type !== 'openai-compatible' ||
-    body.type !== 'mock' ||
+    (body.type !== 'mock' && !(config.body && body.type === 'local')) ||
     Object.keys(config).length !== 2 ||
     Object.keys(body).length !== 1 ||
     Object.keys(provider).some((k) => !fields.includes(k)) ||
@@ -148,16 +148,20 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
     let managed: Managed | undefined
     try {
       let adapter: Partial<FridayOptions> = {}
-      let label = 'Mock Body',
-        destination = 'virtual'
+      let label = '',
+        destination = ''
       const target = probe ? undefined : registry(io, args).resolve()
-      if (target && target.type !== 'mock') {
+      if (target) {
+        const local = target.type === 'local'
         const remote = target.type === 'remote'
-        label = remote
-          ? 'Remote Docker'
-          : target.type === 'ssh'
-            ? 'SSH ' + target.target
-            : 'Local Docker'
+        const exec = (local ? io.env.FRIDAY_LOCAL_EXEC : io.env.FRIDAY_BODY_EXEC) === '1'
+        label = local
+          ? 'LocalBody'
+          : remote
+            ? 'Remote Docker'
+            : target.type === 'ssh'
+              ? 'SSH ' + target.target
+              : 'Local Docker'
         destination = remote ? 'remote' : label
         diagnostic = 'BODY_UNAVAILABLE'
         let scope: Binding
@@ -177,29 +181,33 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
             principal: 'user',
             session: crypto.randomUUID(),
           }
-          managed = await io.openBody!({ ...target, scope, exec: io.env.FRIDAY_BODY_EXEC === '1' })
+          managed = await io.openBody!({
+            ...target,
+            scope,
+            exec,
+          })
           body = managed.body
         }
         adapter = {
           body,
           scope: { ...scope, run: crypto.randomUUID() },
           tools: [{ name: 'sandbox.exec', fields: ['command'], write: true, approval: true }],
-          grants: ['fs.read', 'fs.write', 'sandbox.exec'],
+          grants:
+            local && !exec ? ['fs.read', 'fs.write'] : ['fs.read', 'fs.write', 'sandbox.exec'],
           prompt: {
-            projectRules:
-              (remote ? 'Remote Docker' : 'Docker') +
-              ' workspace at /workspace. Use relative file paths. Commands run in the container with no external network. Writes and commands need explicit approval.',
+            projectRules: local
+              ? 'LocalBody operates on real files in the current project. Use relative paths. Writes persist. Host commands are not sandboxed. Writes and commands need explicit approval.'
+              : (remote ? 'Remote Docker' : 'Docker') +
+                ' workspace at /workspace. Use relative file paths. Commands run in the container with no external network. Writes and commands need explicit approval.',
           },
         }
       }
+      diagnostic = 'INVALID_CONFIG'
       const session = createFridaySession({
         ...provider,
         apiKey,
         model,
         transport: io.transport,
-        prompt: probe ? undefined : {},
-        grants: probe ? [] : ['fs.write', 'fs.read'],
-        files: { VERSION: '1.0.1' },
         limits: probe ? { steps: 1, reserve: 64 } : {},
         ...adapter,
         onEvent(event) {
@@ -221,8 +229,10 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
         'Write outcome unknown. Use /reconcile to check the original receipt or /exit to stop.\n'
       async function review(action: Action) {
         if (!io.interactive || json) return false
+        const host = action.name === 'sandbox.exec' && target?.type === 'local'
+        const context = host ? 'LocalBody (unsandboxed host command)' : destination
         const reply = await io.ask(
-          'Approve ' + destination + ' ' + action.name + ' ' + visible(action.args) + '? [y/N] ',
+          'Approve ' + context + ' ' + action.name + ' ' + visible(action.args) + '? [y/N] ',
         )
         if (reply === undefined) {
           closed = true

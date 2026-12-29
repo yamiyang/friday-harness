@@ -133,6 +133,7 @@ export type BodyStatus = { executionId: string } & (
   | { status: 'completed'; result: string }
 )
 export interface Body {
+  readonly revision?: number
   readonly id: string
   capabilities(scope: Scope): Promise<readonly string[]>
   execute(request: BodyRequest, signal: AbortSignal): AsyncIterable<BodyEvent>

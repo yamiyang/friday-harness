@@ -2,7 +2,7 @@
 
 [Handbook](README.md) / Command line
 
-The CLI runs the headless SDK in the same Node.js process. A model endpoint can receive real requests. Use `--docker` for a local container or `--ssh dev-server` for a container on a trusted Linux host. Use the [command reference](commands.md) for local Docker, SSH, saved targets and standalone HTTP workers. Friday never gives the model access to the directory where you launched the CLI.
+The CLI runs the headless SDK in the same Node.js process. A model endpoint can receive real requests. The default [LocalBody](local-body.md) works in your current directory. Use `--docker` for a local container or `--ssh dev-server` for a container on a trusted Linux host. Use the [command reference](commands.md) for local Docker, SSH, saved targets and standalone HTTP workers. File reads may send project contents to the provider.
 
 ## Install from GitHub Actions
 
@@ -28,14 +28,14 @@ To build an installable archive from this checkout on macOS or Linux, run the fo
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm pack:cli
-npm install -g ./dist/fridai-0.1.0-alpha.4.tgz
+npm install -g ./dist/fridai-0.1.0-alpha.5.tgz
 fridai --help
 friday --help
 ```
 
 If you already have the archive, install it with `npm install -g` and the path to the file. Check for conflicting commands before installing globally. The archive includes the bundled runtime and needs no private workspace packages. The pack command verifies both names with an offline install in a temporary prefix. It does not publish anything.
 
-Keep the generated `body` field unchanged. Existing profiles using `hands` continue to work unchanged. Do not specify both. The selected Body lives separately in `~/.friday/bodies.json`. Model profiles never load executable adapters. The [SDK guide](body.md) covers programmatic Body selection and system instructions.
+New profiles contain `"body": { "type": "local" }`. Keep the generated `body` field unchanged. Existing profiles using `hands` continue to work unchanged. Do not specify both. The selected Body lives separately in `~/.friday/bodies.json`. Model profiles never load executable adapters. The [SDK guide](body.md) covers programmatic Body selection and system instructions.
 
 ## First session
 
@@ -56,7 +56,7 @@ fridai init
 
 Edit only `provider.baseURL` and `provider.model` in `~/.friday/config.json`. Include the API version prefix when your provider requires one. Friday appends `/chat/completions`. Choose a model that supports function calling.
 
-Start a Linux Docker Engine locally. For a remote container, follow the [SSH setup guide](commands.md#start-docker-over-ssh) and replace `friday chat --docker` below with `friday chat --ssh dev-server`, using your own SSH alias.
+Enter a trusted project directory. Run `friday body show` to check your selected destination. A fresh install uses the current directory. Use `--local` to override a previously saved destination for one command.
 
 Load the named variable through your secret manager or use a hidden Bash prompt. The next commands can incur provider charges.
 
@@ -64,13 +64,13 @@ Load the named variable through your secret manager or use a hidden Bash prompt.
 read -rs -p 'Gateway API key> ' FRIDAY_API_KEY
 export FRIDAY_API_KEY
 friday doctor
-friday chat --docker
+friday chat
 unset FRIDAY_API_KEY
 ```
 
-In chat, ask Friday to create `hello.txt` with the text `Hello, world!`. Inspect the path and contents before approving the write. Ask Friday to read the file back in the same chat. Type `/exit` or press Ctrl+D to finish. The temporary container is removed on normal exit.
+In chat, ask Friday to create `hello.txt` with the text `Hello, world!`. Inspect the path and contents before approving the write. Ask Friday to read the file back in the same chat. Type `/exit` or press Ctrl+D to finish. Approved local writes remain on disk after exit.
 
-To make local Docker the default for future sessions, run `friday body use docker`. The [command reference](commands.md#select-a-workspace) explains how defaults work in the current release.
+Use `friday chat --docker` for an empty disposable Linux container or `friday chat --ssh dev-server` for Docker on a trusted SSH host. The [command reference](commands.md#select-a-workspace) explains how defaults work in the current release.
 
 ## Command reference
 
@@ -86,14 +86,14 @@ To make local Docker the default for future sessions, run `friday body use docke
 | `fridai --version` | Report the installed package version. |
 | `fridai --help` | Print offline help without opening a profile. |
 
-- Choose one of `--body NAME`, `--docker`, `--ssh TARGET` and `--remote` on `run` or `chat`. Omitting all four uses the selected default.
+- Choose one of `--local`, `--body NAME`, `--docker`, `--ssh TARGET` and `--remote` on `run` or `chat`. Omitting all selectors uses the selected default.
 - `--remote` selects a configured Docker worker for `run` or `chat`. In chat, use `/reconcile` to inspect an uncertain write. A new prompt cannot replay it.
 - `--model ID` overrides the selected model for this invocation. It never edits your profile.
 - `--verbose` adds tool requests, step count, charged output tokens and elapsed time on stderr. Chat shows this automatically. Elapsed time includes time spent reviewing a write.
 - `--json` on `run` and `doctor` emits one JSON record on stdout, suppresses streaming display and denies writes. It cannot be combined with `--verbose`.
 - Exit status 0 indicates a successful command or normal chat exit. Status 1 indicates a failed single task or probe. Status 2 indicates invalid arguments, configuration, terminal or local errors.
 
-For example, `friday run --docker "Say hello" --json` could return the following record.
+For example, `friday run "Say hello" --json` could return the following record.
 
 ```json
 {"model":"example-model","status":"completed","output":"Hello","steps":1,"used":3}
