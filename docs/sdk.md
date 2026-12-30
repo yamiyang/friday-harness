@@ -1,0 +1,124 @@
+# Friday Agent SDK
+
+Friday Agent V3.1 exposes an ESM API for Node.js 22.18 and later. The standalone package includes TypeScript declarations and the Body adapters. It has no npm runtime dependencies.
+
+Build and verify the archive with `pnpm pack:sdk`. Install it in your application with `npm install --ignore-scripts /path/to/fridai-sdk.tgz`. Use the archive from a trusted build of Friday. The CLI is distributed separately.
+
+## Connect an application to a model
+
+The public `openAICompatible` factory creates a model provider for a host such as Friday Being. It accepts the same compatible options as the CLI runtime.
+
+```js
+import { createFriday, openAICompatible } from 'fridai-sdk'
+
+const provider = openAICompatible({
+  baseURL: process.env.FRIDAY_BASE_URL,
+  model: process.env.FRIDAY_MODEL,
+  apiKey: process.env.FRIDAY_API_KEY,
+  stream: true,
+})
+const result = await createFriday({ provider }).run('Explain database transactions.')
+console.log(result.output)
+```
+
+## Compose a session
+
+Start with `createFridaySession` for a conversation or `createFriday` for a single controllable run. The example accepts an application-owned model adapter and a scoped note service. The application supplies both. The index tells the model which records exist. A separate authorized tool reads a record on demand.
+
+```ts
+import {
+  createFridaySession,
+  type ContextProvider,
+  type ModelProvider,
+  type Plugin,
+  type Scope,
+  type ToolProvider,
+} from 'fridai-sdk'
+
+interface Notes {
+  index(scope: Readonly<Scope>, signal: AbortSignal): Promise<string>
+  read(scope: Readonly<Scope>, key: string, signal: AbortSignal): Promise<string>
+}
+
+function memory(notes: Notes) {
+  const index: ContextProvider = {
+    name: 'notes.index',
+    version: '1',
+    async provide({ scope }, signal) {
+      const content = await notes.index(scope, signal)
+      return [{ id: 'active', content, priority: 20 }]
+    },
+  }
+  const lookup: ToolProvider = {
+    name: 'notes',
+    version: '1',
+    tools: [
+      {
+        name: 'notes.read',
+        description: 'Read a note from the current index by key.',
+        fields: ['key'],
+        write: false,
+        approval: false,
+        execute({ key }, { scope, signal }) {
+          return notes.read(scope, key!, signal)
+        },
+      },
+    ],
+  }
+  return { contextProviders: [index], toolProviders: [lookup] }
+}
+
+export function conversation(provider: ModelProvider, notes: Notes) {
+  return createFridaySession({
+    provider,
+    providerId: 'application-model@1',
+    ...memory(notes),
+    grants: ['notes.read'],
+  })
+}
+```
+
+The same options work with the built-in OpenAI-compatible adapter. Replace `provider` and `providerId` with `baseURL`, `apiKey` and `model`. Keep credentials in the host. A custom `ModelProvider.generate(input, { signal })` streams events and ends with a completed reply and usage or an error. Use `input.system`, `previous`, `context`, `user`, `history` and `definitions` to construct the request. The internal `prompt` string alone omits dynamic data and conversation pairs. Honor `maxOutput` and the abort signal. The provider owns its own network deadline.
+
+## Package the same capabilities as a plugin
+
+Use plugins when initialization order or resource lifetime matters. With the declarations above, the application can open one scoped connection per run.
+
+```ts
+type Connection = Notes & { close(): Promise<void> }
+
+export function notesPlugin(
+  connect: (scope: Readonly<Scope>, signal: AbortSignal) => Promise<Connection>,
+): Plugin {
+  return {
+    name: 'application.notes',
+    version: '1',
+    async setup(scope, signal) {
+      const connection = await connect(scope, signal)
+      return { ...memory(connection), dispose: () => connection.close() }
+    },
+  }
+}
+```
+
+Pass `plugins: [notesPlugin(connect)]` in place of `...memory(notes)` and keep the grant. Both paths use the same provider contracts. A plugin cannot add grants. Use trusted in-process code only. Host tools run in the application even when the selected Body runs in Docker or over SSH.
+
+- **Lifetime** — Each session turn is a new run. Setup receives a detached scope and an abort signal. Declare prerequisite plugin names with `depends`. Dependencies open first. Unrelated plugins follow registration order. Duplicate names, missing dependencies and cycles fail before setup. Bump the version when behavior changes. The manifest records plugin, context and tool provider versions.
+- **Cleanup** — Resources stay open through pauses, approvals and uncertain writes. Setup failures unwind earlier bindings. Terminal runs release bindings in reverse order. A late setup result after cancellation is also released. The synchronous `cancel()` starts cleanup. An active run promise normally waits for terminal cleanup. Dispose failures cannot change a committed result.
+- **Deadlines** — `extensionTimeoutMs` defaults to 30,000 ms per setup, context request, host tool call, receipt lookup or disposal. It bounds asynchronous waiting. Blocking JavaScript and external work that ignores a signal can continue. A timed-out write requires reconciliation.
+
+## Context and authority
+
+The host controls scope, grants and instruction privileges. Bind private storage to the authorized identity and workspace. Validate access for every lookup, including model-supplied keys. Non-local scopes require an explicit Body. Import adapters such as `LocalBody`, `connectDocker` and `connectSSH` from `fridai-sdk/body`. Local sessions using only host tools need no project directory.
+
+1. Before each inference, including after a tool result, providers receive the scope, current user text and step ID. The same fragment ID can recur on later steps. IDs must be unique within a provider on each step.
+2. The compiler reserves the base request and current tool history first. It admits whole required fragments, then whole optional fragments, ordered by descending priority with stable ties. Recent conversation pairs fit in the remaining space. The context estimator counts UTF-16 code units. It does not predict provider billing.
+3. Fragments default to data. The compatible adapter sends them as a separate user message before the current request. Only providers named in the host's `instructionProviders` list may use `trust: 'instruction'`. Never use instruction privileges for retrieved notes. Invalid context stops inference with `CONTEXT_ERROR`. Required overflow returns `CONTEXT_LIMIT`.
+4. Tools have required string fields. Names must remain unique when dots become underscores on the wire. A write requires `approval: true`. In a session, pass a reviewer as the second argument to `send`. Missing approval denies the action. In a single run, inspect `state.approval` and call `approve` or `deny` with the exact action and tool step ID.
+5. Use `operationId` for idempotency and `executionId` for a particular attempt. Return a string receipt. If a dispatched write loses its receipt, the run enters `needs_reconciliation`. Implement `inspect(executionId)` and call `reconcileBody()` on the original session or run. Only a matching completed receipt can resolve the uncertainty. Never repeat a write to find out whether it succeeded.
+
+Use `onToolResult` for committed tool observations and `subscribe` on a single run for journal events. Replay reconstructs committed state without invoking providers. Run journals and cached receipts live in memory. The application owns durable knowledge, scheduling and cross-run accounting.
+
+## Verify the distribution
+
+`pnpm pack:sdk` installs the built archive offline into a temporary directory and compiles a strict TypeScript consumer against its public exports. That consumer exercises an approved memory write, a refreshed index, a later read and the legacy compatible configuration using synthetic responses. No model credentials are needed.

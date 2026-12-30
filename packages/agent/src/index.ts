@@ -1,4 +1,10 @@
 import { compileContext, resolveManifest, systemPrompt, type PromptOptions } from '@friday/harness'
+import { augment, register } from './context.js'
+export type { ContextProvider, ContextFragment } from './context.js'
+import { routeTools } from './tools.js'
+export type { ToolProvider, HostTool, ToolContext } from './tools.js'
+import { plan, registry, type Plugin, type Contributions } from './extensions.js'
+export type { Plugin, PluginBindings, Contributions } from './extensions.js'
 import { MemoryStore } from '@friday/memory'
 import { LocalBody } from '@friday/body'
 import {
@@ -11,15 +17,42 @@ import {
   type Limits,
   type Scope,
   type ModelEvent,
+  type ModelProvider,
   type Turn,
   type Action,
 } from '@friday/protocol'
 import { openAICompatible, type CompatibleOptions } from '@friday/provider-compatible'
-import { asyncCoordinator, journal, discoverBody } from '@friday/runtime'
+import { type AsyncPorts, asyncCoordinator, journal, discoverBody } from '@friday/runtime'
 
 export type { Body, BodyEvent, BodyRequest, BodyStatus } from '@friday/protocol'
 
-export interface FridayOptions extends CompatibleOptions {
+export { openAICompatible }
+export type { CompatibleOptions, PromptOptions }
+export type {
+  ModelProvider,
+  ModelEvent,
+  Tool,
+  Action,
+  Reply,
+  Scope,
+  State,
+  Limits,
+  Turn,
+  ChatInput,
+  RunEvent,
+} from '@friday/protocol'
+
+export interface FridayOptions extends CompatibleOptions, RunOptions {}
+export interface InjectedOptions extends RunOptions {
+  provider: ModelProvider
+  providerId?: string
+}
+export type AgentOptions = FridayOptions | InjectedOptions
+
+export interface RunOptions extends Contributions {
+  plugins?: readonly Plugin[]
+  extensionTimeoutMs?: number
+  instructionProviders?: readonly string[]
   /** Completed chat pairs from the same authorized conversation, oldest first. */
   previous?: readonly Turn[]
   prompt?: PromptOptions
@@ -55,9 +88,31 @@ function recent(limit: number, history: readonly Turn[] = []): Turn[] {
   return selected.reverse()
 }
 
-function configure(options: FridayOptions) {
+function bindModel(options: AgentOptions) {
+  if ('provider' in options) {
+    if ('apiKey' in options || 'baseURL' in options || 'model' in options)
+      throw Error('AMBIGUOUS_PROVIDER')
+    const id = options.providerId ?? 'injected@1'
+    if (typeof options.provider?.generate !== 'function' || typeof id !== 'string' || !id.trim())
+      throw Error('INVALID_PROVIDER')
+    return { provider: options.provider, versions: { provider: id } as Record<string, string> }
+  }
+  return {
+    provider: openAICompatible(options),
+    versions: {
+      provider: 'openai-compatible@1',
+      model: options.model,
+      endpoint: digest(options.baseURL),
+    },
+  }
+}
+
+function configure(options: AgentOptions) {
   const { onEvent, onBodyEvent, onToolResult } = options
-  const provider = openAICompatible(options)
+  const timeout = options.extensionTimeoutMs ?? 30000
+  if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 2147483647)
+    throw Error('INVALID_EXTENSION_TIMEOUT')
+  const { provider, versions: modelVersions } = bindModel(options)
   const { tenant, workspace, principal, session, run } = options.scope ?? {
     tenant: 'local',
     workspace: 'workspace',
@@ -70,14 +125,16 @@ function configure(options: FridayOptions) {
   // Old virtual fixtures and service tenants must never inherit host access.
   if ('files' in options || 'env' in options || (!options.body && tenant !== 'local'))
     throw Error('EXPLICIT_BODY_REQUIRED')
-  const body: Body | undefined =
+  const baseBody: Body | undefined =
     options.body ??
-    (options.grants?.length ? new LocalBody({ scope: base, root: options.root }) : undefined)
+    (options.grants?.some((name) => name === 'fs.read' || name === 'fs.write')
+      ? new LocalBody({ scope: base, root: options.root })
+      : undefined)
   const files: Tool[] = [
     { name: 'fs.write', fields: ['path', 'content'], write: true, approval: true },
     { name: 'fs.read', fields: ['path'], write: false, approval: options.reviewReads === true },
   ]
-  const bodyId = body ? body.id : 'none'
+  const bodyId = baseBody ? baseBody.id : 'none'
   if (typeof bodyId !== 'string' || !bodyId.trim()) throw Error('INVALID_BODY')
   const extra = structuredClone(options.tools ?? [])
   for (const tool of extra) {
@@ -92,19 +149,22 @@ function configure(options: FridayOptions) {
     )
       throw Error('INVALID_BODY_TOOL')
   }
-  const catalog = [...files, ...extra]
+  const baseCatalog = [...files, ...extra]
+  const directTools = [...(options.toolProviders ?? [])]
   const grants = new Set(options.grants)
   const prompt = structuredClone(options.prompt)
-  const versions = {
+  const baseVersions = {
     ...(prompt ? { prompt: 'system@1:' + digest(prompt) } : {}),
-    agent: 'friday@2',
-    provider: 'openai-compatible@1',
-    model: options.model,
-    endpoint: digest(options.baseURL),
+    agent: 'friday@3.1',
+    ...modelVersions,
     runtime: 'memory@1',
     body: bodyId,
     template: 'chat@1',
   }
+  const directContexts = [...(options.contextProviders ?? [])]
+  const extensions = plan(options.plugins ?? [], baseVersions)
+  const trusted = new Set(options.instructionProviders)
+
   const limits = {
     steps: 20,
     tokens: 32768,
@@ -116,7 +176,23 @@ function configure(options: FridayOptions) {
   let turns = recent(limits.context, options.previous)
   function start(run: string) {
     const scope = { ...base, run }
+    const versions: Record<string, string> = { ...baseVersions }
+    const catalog = [...baseCatalog]
+    let body = baseBody
+    const tools = [...directTools]
+    const contexts = [...directContexts]
+    const plugins = registry(timeout)
+    let closing: Promise<void> | undefined
     const log = journal(new MemoryStore(), scope)
+    if (extensions.length)
+      log.subscribe(({ fact: { changes } }) => {
+        if (
+          changes.status === 'completed' ||
+          changes.status === 'failed' ||
+          changes.status === 'cancelled'
+        )
+          closing = plugins.close()
+      })
     if (onToolResult) {
       // The journal delivers detached events after commit, including receipt recovery.
       log.subscribe(async ({ fact: { changes } }) => {
@@ -131,8 +207,24 @@ function configure(options: FridayOptions) {
     }
     let started = false
     const discovery = new AbortController()
-    const runtime = asyncCoordinator(log, {
+    const ports: Omit<AsyncPorts, 'execute' | 'body'> & { body?: Body } = {
       model: provider,
+      prepareInput:
+        contexts.length || extensions.length
+          ? async (input, signal) => {
+              const remaining = await augment(
+                input,
+                scope,
+                signal,
+                contexts,
+                trusted,
+                limits.context,
+                timeout,
+              )
+              if (remaining === 'CONTEXT_LIMIT') return remaining
+              input.previous = recent(remaining, turns)
+            }
+          : undefined,
       allowed: (name) => grants.has(name),
       strategy: (reply) => reply,
       context(state, skills) {
@@ -145,13 +237,21 @@ function configure(options: FridayOptions) {
         const previous = recent(limits.context - context.tokens, turns)
         return { ...context, previous, system }
       },
-      ...(body ? { body } : {}),
+
       onModelStart: options.onModelStart,
       onBodyEvent,
       onEvent,
-    })
+    }
+    const runtime = asyncCoordinator(log, ports)
     const { approve, deny, cancel, events, replay, subscribe, pause, resume, reconcileBody } =
       runtime
+    function settled<T extends unknown[]>(action: (...args: T) => Promise<State>) {
+      return async (...args: T) => {
+        const state = await action(...args)
+        if (closing) await closing
+        return state
+      }
+    }
     function trace() {
       const calls = runtime.bodyCalls()
       return {
@@ -160,9 +260,9 @@ function configure(options: FridayOptions) {
       }
     }
     return {
-      approve,
-      reconcileBody,
-      deny,
+      approve: settled(approve),
+      reconcileBody: settled(reconcileBody),
+      deny: settled(deny),
       cancel() {
         discovery.abort()
         return cancel()
@@ -171,10 +271,10 @@ function configure(options: FridayOptions) {
       replay,
       subscribe,
       pause,
-      resume,
+      resume: settled(resume),
       revoke: (tool: string) => grants.delete(tool),
       get body() {
-        return { id: bodyId, ...trace() }
+        return { id: versions.body!, ...trace() }
       },
       /** @deprecated Use body. */
       get hands() {
@@ -183,18 +283,36 @@ function configure(options: FridayOptions) {
       async run(user: string) {
         if (started) throw Error('ALREADY_STARTED')
         started = true
-        const names: readonly string[] = body
-          ? await discoverBody(body, scope, discovery.signal)
-          : []
-        if (log.state().status === 'cancelled') return log.state()
-        const manifest = resolveManifest(
-          [],
-          catalog.filter((t) => names.includes(t.name)),
-          [...grants],
-          versions,
-        )
-        runtime.start(user, manifest, limits)
-        return runtime.drain()
+        try {
+          if (extensions.length)
+            await plugins.open(extensions, scope, discovery.signal, contexts, tools)
+          if (discovery.signal.aborted) return log.state()
+          for (const [index, c] of contexts.entries()) {
+            register(versions, 'context', c)
+            if (typeof c.provide !== 'function') throw Error('INVALID_EXTENSION')
+            contexts[index] = { name: c.name, version: c.version, provide: c.provide.bind(c) }
+          }
+          if (tools.length) body = routeTools(baseBody, catalog, versions, tools, timeout)
+          if (body) {
+            versions.body = body.id
+            ports.body = body
+          }
+          const names: readonly string[] = body
+            ? await discoverBody(body, scope, discovery.signal)
+            : []
+          if (log.state().status === 'cancelled') return log.state()
+          const manifest = resolveManifest(
+            [],
+            catalog.filter((t) => names.includes(t.name)),
+            [...grants],
+            versions,
+          )
+          runtime.start(user, manifest, limits)
+        } catch (error) {
+          await plugins.close()
+          throw error
+        }
+        return settled(runtime.drain)()
       },
     }
   }
@@ -208,13 +326,13 @@ function configure(options: FridayOptions) {
   }
 }
 
-export function createFriday(options: FridayOptions) {
+export function createFriday(options: AgentOptions) {
   const { start, base } = configure(options)
   return start(base.run)
 }
 
 // Completed turns share one workspace. Each decision loop has its own journal and budget.
-export function createFridaySession(options: FridayOptions) {
+export function createFridaySession(options: AgentOptions) {
   const { start, base, remember } = configure(options)
   scopeKey(base)
   let busy = false
@@ -225,8 +343,13 @@ export function createFridaySession(options: FridayOptions) {
   async function finish(run: Run, state: State, review?: Review) {
     while (state.approval) {
       const action = state.approval
-      const decision = (await review?.(structuredClone(action))) === true ? run.approve : run.deny
-      state = await decision('tool-' + state.step, action)
+      try {
+        const decision = (await review?.(structuredClone(action))) === true ? run.approve : run.deny
+        state = await decision('tool-' + state.step, action)
+      } catch (error) {
+        run.cancel()
+        throw error
+      }
     }
     if (state.status === 'needs_reconciliation') pending = run
     if (state.status === 'completed') remember(state.user, state.output)

@@ -2,13 +2,15 @@
 
 [Handbook](README.md) / Architecture
 
-**V2 design · Local, SSH and HTTP Body execution**
+**V3.1 SDK · V2 execution core · Local, Docker, SSH and HTTP Body execution**
 
 Friday separates model decisions from the authority to execute them. A strategy may propose an action. The kernel decides whether to admit it. Only an execution adapter may touch the target environment.
 
 The offline SDK simulates the following task. A user asks Friday to fix a file. One worker reads the file and requests approval for a patch. A second worker resumes the run, applies the approved change once, and reports the simulated test result. An auditor can reconstruct that run without calling any model or tool.
 
 ## 1. Component boundaries
+
+The [V3.1 SDK](sdk.md) accepts direct model, context and tool providers. A trusted plugin can group context and tool providers behind a setup and disposal contract. Both paths feed the same manifest and run coordinator. The host owns the selected model, permissions and services. [ADR 009](decisions/009-composition.md) describes this boundary.
 
 ```mermaid
 flowchart TD
@@ -112,7 +114,7 @@ For example, if a worker disappears immediately after writing a patch, its repla
 
 ## 6. Harness and execution boundaries
 
-- **Strategy and plugins.** Ship trusted plugins only. Validate versions and dependency order, reject cycles, and dispose in reverse order on setup failure. Plugins may supply strategies, context builders, and tool definitions. Only the kernel may authorize effects.
+- **Strategy and plugins.** Ship trusted plugins only. Validate versions and dependency order, reject cycles, and dispose in reverse order on setup failure. Public SDK plugins contribute context providers and scoped tool handlers. The offline harness has a separate strategy fixture. Only the kernel may authorize effects.
 - **Context.** Stabilize the prompt prefix and sort tools by ID. Record fragment origins, estimated cost, and trimming decisions. Preserve tool requests with their results. Fail explicitly if required content exceeds the budget.
 - **Skills.** Discover metadata first, load instructions on activation, and fetch references on demand. Scripts go through the tool policy. A Skill cannot grant itself permissions.
 - **MCP.** Mock tool discovery and invocation. Namespace tools by server and isolate credentials and stateful connections by identity. Shared configuration never implies shared access.
@@ -126,4 +128,4 @@ Phase 1 excludes a UI, HTTP server, real models, real MCP transports, shell comm
 
 ## Independent Agent sessions
 
-A host can construct multiple Friday sessions against one model provider. Each session snapshots its own identity, private notes, granted skill instructions, scope, Body and grants. A supplied identity replaces the built-in coding identity in the system message. Empty identity fields remain unspecified. The host resolves private notes and authorized skills before session creation and creates a fresh session after changing either. A prompt grants no tool access. The CLI and desktop hosts use the same `needsReview` policy exported by `@friday/body` when reviewing actions.
+A host can construct multiple Friday sessions against one model provider. Each session snapshots its own identity, private notes, granted skill instructions, scope, Body and grants. A supplied identity replaces the built-in coding identity in the system message. Empty identity fields remain unspecified. Static prompt options are captured at session creation. Hosts can refresh an authorized memory index before each inference through a context provider. A prompt grants no tool access. The CLI and desktop hosts use the same `needsReview` policy exported by `@friday/body` when reviewing actions.

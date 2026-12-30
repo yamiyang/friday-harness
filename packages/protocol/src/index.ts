@@ -18,7 +18,13 @@ export type Limits = {
   retries: number
   context: number
 }
-export type Tool = { name: string; fields: string[]; write: boolean; approval: boolean }
+export type Tool = {
+  name: string
+  description?: string
+  fields: string[]
+  write: boolean
+  approval: boolean
+}
 export type Skill = { name: string; description: string }
 export type Manifest = {
   digest: string
@@ -100,7 +106,12 @@ export function digest(value: unknown) {
 }
 
 export type Turn = { user: string; assistant: string }
-export type ChatInput = ModelInput & { system?: string; definitions: Tool[]; previous?: Turn[] }
+export type ChatInput = ModelInput & {
+  context?: string
+  system?: string
+  definitions: Tool[]
+  previous?: Turn[]
+}
 export type ModelEvent =
   | { type: 'reasoning.delta'; text: string }
   | { type: 'text.delta'; text: string }

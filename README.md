@@ -4,28 +4,24 @@
 
 **A headless TypeScript runtime for coding agents that can pause, recover, and explain what happened.**
 
-[Website](https://yamiyang.github.io/friday/) · [Command reference](docs/commands.md) · [CLI guide](docs/cli.md) · [Docker worker](docs/remote-body.md) · [Body protocol](docs/body.md) · [Architecture](docs/architecture.md) · [Connect a model](docs/compatible.md) · [Engineering handbook](docs/README.md) · [Contributing](#contributing)
+[Website](https://yamiyang.github.io/friday/) · [Node.js SDK](docs/sdk.md) · [Command reference](docs/commands.md) · [CLI guide](docs/cli.md) · [Docker worker](docs/remote-body.md) · [Body protocol](docs/body.md) · [Architecture](docs/architecture.md) · [Connect a model](docs/compatible.md) · [Engineering handbook](docs/README.md) · [Contributing](#contributing)
 
 </div>
 
-**[LocalBody](docs/local-body.md) by default · Docker and SSH on demand** &nbsp; | &nbsp; [CI](https://github.com/yamiyang/friday/actions/workflows/core.yml) · [Run the demo](examples/demo.mjs) · [Test evidence](docs/verification.md)
+**[LocalBody](docs/local-body.md) by default · Docker and SSH on demand** &nbsp; | &nbsp; [CI](https://github.com/yamiyang/friday/actions/workflows/core.yml) · [Run from source](#quick-start) · [Test evidence](docs/verification.md)
 
 ## Quick start
 
-Use Node.js 22.18+ and npm on macOS or Linux. Install both CLI aliases from the [verified GitHub build](https://github.com/yamiyang/friday/releases/tag/ci-52534448887).
+Use Node.js 22.23.2 and pnpm 11.20.0 on macOS or Linux. From this checkout, run the V3.1 CLI in a trusted project directory. Existing Friday profiles work unchanged.
 
 ```sh
-npm install -g --ignore-scripts https://github.com/yamiyang/friday/releases/download/ci-52534448887/fridai.tgz
-friday init
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm start
 ```
 
-Already configured? Skip initialization. Set the OpenAI-compatible API root and model in `~/.friday/config.json`. Export `FRIDAY_API_KEY` through your secret manager or shell. Run the following from a **trusted project directory**. Model requests can incur charges.
+For a new profile, set `FRIDAY_BASE_URL`, `FRIDAY_MODEL` and `FRIDAY_API_KEY` in the environment. Alternatively run `pnpm build && pnpm exec friday init`, edit `~/.friday/config.json` and supply the configured key through the environment. Sending messages can incur charges.
 
-```sh
-friday doctor
-friday body show
-friday chat
-```
+To use this build from any project, run `pnpm pack:cli`, then `npm install -g --ignore-scripts ./dist/fridai-3.1.0.tgz`. Both `friday chat` and `fridai chat` use the same profile.
 
 **Upgrading from a virtual workspace?** The new default uses your current directory. File reads may send contents to your provider. Edits persist after exit. A saved Docker, SSH or remote selection still wins. Use `friday chat --local` to select the project for one session. See [LocalBody boundaries](docs/local-body.md) and [installation and verification](docs/cli.md#install-from-github-actions).
 
@@ -80,6 +76,12 @@ The model stays on the Brain side of the protocol. Each managed Docker or SSH se
 
 The SDK can [connect a custom Body](docs/body.md#connect-an-adapter) to the same runtime. Each operation carries a run scope and execution ID. A lost write response can be checked against a receipt before work resumes.
 
+### Embed Friday in an application
+
+The [V3.1 SDK](docs/sdk.md) exposes the same run loop to Node.js applications. Supply a model, refresh a memory index before each inference and grant tools to retrieve details. Group providers in a plugin when they share a connection or need ordered cleanup.
+
+Build an independent TypeScript package with `pnpm pack:sdk`. The check installs the archive in an empty directory and exercises a complete memory write and read offline. Import `createFriday` or `createFridaySession` from `fridai-sdk` in your application.
+
 ### Connect your own model
 
 Friday can call an OpenAI-compatible Chat Completions endpoint. You supply the gateway, key and model ID. The SDK grants no tools by default. This example only sends text.
@@ -108,33 +110,9 @@ Use Node.js 22.23.2 and pnpm 11.20.0. From the repository root, run the followin
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm test
-pnpm demo
 ```
 
-The demo pauses before a write, expires the first worker's lease, and resumes on a second worker. Look for `Mock tests passed. Workspace revision 1`. Once dependencies are installed, these commands need no credentials or external services.
-
-### Run a scripted test
-
-After `pnpm build`, save this example as an ES module in the repository root.
-
-```js
-import { createTestFriday, scriptedModel } from '@friday/testkit'
-
-const friday = createTestFriday({
-  grants: ['fs.read'],
-  files: { VERSION: '1.0.1' },
-  model: scriptedModel([
-    { expect: { tools: ['fs.read'] }, tool: { name: 'fs.read', args: { path: 'VERSION' } } },
-    { chunks: ['Version ', '1.0.1'] },
-  ]),
-})
-
-friday.subscribe(({ seq, fact }) => console.log(seq, fact.name))
-const result = friday.run('Read VERSION')
-console.log(result.history[0].result, result.output)
-```
-
-The mock supplies both the tool request and the final text. Friday checks the grant, reads the virtual file, and records the observation. The model never contacts a provider. The SDK runs synchronously and returns at approval, pause, reconciliation, or a terminal state.
+Once dependencies are installed, these checks need no credentials or external services.
 
 ## Why Friday?
 

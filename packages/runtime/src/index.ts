@@ -13,6 +13,7 @@ import {
   type Command,
   type Effect,
   type ModelInput,
+  type ChatInput,
   type Response,
 } from '@friday/protocol'
 import { decide, evolve, initial } from '@friday/kernel'
@@ -268,6 +269,7 @@ export function coordinator(log: Journal, ports: Ports) {
 
 export type AsyncPorts = CommonPorts & {
   model: ModelProvider
+  prepareInput?: (input: ChatInput, signal: AbortSignal) => Promise<void | 'CONTEXT_LIMIT'>
   onModelStart?: () => void
   onEvent?: (event: ModelEvent) => void
   onBodyEvent?: (event: Extract<BodyEvent, { type: 'progress' }>) => void
@@ -345,8 +347,20 @@ export function asyncCoordinator(log: Journal, ports: AsyncPorts) {
     step: Extract<Prepared, { kind: 'model' }>,
     signal: AbortSignal,
   ): Promise<ModelEvent> {
+    if (ports.prepareInput) {
+      try {
+        const outcome = await ports.prepareInput(step.input, signal)
+        if (outcome) return { type: 'error', code: outcome, retryable: false }
+        if (step.input.definitions.some((t) => !ports.allowed(t.name)))
+          return { type: 'error', code: 'revoked', retryable: false }
+        signal.throwIfAborted()
+      } catch {
+        return { type: 'error', code: 'CONTEXT_ERROR', retryable: false }
+      }
+    }
     try {
       ports.onModelStart?.()
+      signal.throwIfAborted()
       for await (const event of ports.model.generate(step.input, { signal })) {
         if (signal.aborted) break
         ports.onEvent?.(structuredClone(event))
@@ -455,8 +469,14 @@ export function asyncCoordinator(log: Journal, ports: AsyncPorts) {
           current = undefined
           continue
         }
-        const result = await infer(step, current.signal)
-        if (current.signal.aborted) break
+        // A provider may ignore the signal. Do not let its next iterator read
+        // hold the caller after cancellation or commit a late result.
+        const signal = current.signal
+        const stopped = new Promise<undefined>((resolve) =>
+          signal.addEventListener('abort', () => resolve(undefined), { once: true }),
+        )
+        const result = await Promise.race([stopped, infer(step, signal)])
+        if (!result || signal.aborted) break
         current = undefined
         if (result.type === 'completed') step.complete(result.reply, result.usage)
         if (result.type === 'error')

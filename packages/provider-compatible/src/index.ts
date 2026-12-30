@@ -65,7 +65,7 @@ function catalog(input: ChatInput) {
         description:
           t.name === 'sandbox.exec'
             ? 'Run a terminal command in a fresh /bin/sh in the workspace. Returns combined output and exit status. No interactive input.'
-            : 'Friday tool: ' + t.name,
+            : (t.description ?? 'Friday tool: ' + t.name),
         parameters: { type: 'object', properties, required: t.fields, additionalProperties: false },
       },
     }
@@ -80,6 +80,7 @@ function messages(input: ChatInput) {
       { role: 'user', content: turn.user },
       { role: 'assistant', content: turn.assistant },
     )
+  if (input.context) result.push({ role: 'user', content: input.context })
   result.push({ role: 'user', content: input.user })
   for (const { action, result: content } of input.history) {
     const id = action.providerCallId

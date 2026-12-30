@@ -11,6 +11,7 @@
 | `pnpm unit` | Run only unit tests and compare the V8 counters to an independent source inventory |
 | `pnpm checks` | Run acceptance, isolation, replay, architecture, and seeded property checks without collecting coverage |
 | `pnpm mutate` | Run a full baseline, then try direct kernel assertions for each mutation and run the full suite on any survivors |
+| `pnpm pack:sdk` | Install the standalone SDK offline, compile an external TypeScript project and exercise both provider paths |
 | `pnpm pack:cli` | Bundle the `fridai` archive and verify both installed commands offline in a temporary home |
 | `pnpm demo` | Run the compiled offline SDK through an approval and worker handoff |
 
@@ -153,3 +154,16 @@ The alpha.7 unit gate ran 587 tests across 23 executable files with full coverag
 | The terminal showed tool names without their observations | Display bounded file and command previews, preserve exit codes, separate write receipts and mask sensitive values |
 
 The alpha.8 unit gate ran 635 tests across 23 executable files. It covered all 1,728 statements, 1,314 branches, 346 functions and 1,491 lines. All 12 independent checks passed, including streamed chat with real files in a temporary project. All 94 targeted kernel mutations were killed. A separate pseudo-terminal check used a synthetic SSE gateway, a real local Git status and an approved file write. No live model was used.
+
+## V3.1 composition and plugin SDK
+
+| Initial failure | Verified behavior |
+| --- | --- |
+| An injected model required gateway credentials | Both public factories accept a provider without an endpoint or key. Mixed configuration is rejected |
+| Retrieved data was absent from the second inference | Rebuild the scoped context after every tool result. Admit bounded fragments and reject unauthorized instructions |
+| A memory-only grant opened the project directory | Dispatch host tools alongside Body tools through the existing grant and approval checks |
+| Changing a handler during approval or changing a Body before receipt verification altered the outcome | Bind handlers at registration and reject receipts from replacement identities |
+| Plugins lacked ordered startup, rollback and deadlines | Test dependency order, cancellation, late setup, timeout, pending writes and reverse cleanup |
+| The CLI archive lacked a library entry point | Compile and run the external [SDK consumer](../tests/sdk/consumer.mts) against a separately installed archive |
+
+The local V3.1 gate ran 704 unit tests across 27 executable source files. All 1,996 statements, 1,536 branches, 398 functions and 1,715 lines were covered. All 12 independent checks passed. All 94 targeted kernel mutations were killed. Model adapters and transports were synthetic. Package verification and downstream application checks do not contribute to the unit coverage counters.

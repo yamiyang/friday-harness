@@ -27,6 +27,14 @@ jobs:
           run-id: ${{ steps.build.outputs.id }}
           github-token: ${{ github.token }}
           digest-mismatch: error
+      - name: Download the verified SDK without rebuilding
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: fridai-sdk
+          path: sdk
+          run-id: ${{ steps.build.outputs.id }}
+          github-token: ${{ github.token }}
+          digest-mismatch: error
       - name: Create a build-specific GitHub pre-release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -37,6 +45,10 @@ jobs:
           [[ ${#files[@]} == 1 && -f "${files[0]}" && ! -L "${files[0]}" ]]
           mv "${files[0]}" fridai.tgz
           sha256sum fridai.tgz > fridai.tgz.sha256
+          sdk=(sdk/fridai-sdk-*.tgz)
+          [[ ${#sdk[@]} == 1 && -f "${sdk[0]}" && ! -L "${sdk[0]}" ]]
+          mv "${sdk[0]}" fridai-sdk.tgz
+          sha256sum fridai-sdk.tgz > fridai-sdk.tgz.sha256
           tag="ci-$BUILD_ID"
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/fridai.tgz"
           {
@@ -49,7 +61,13 @@ jobs:
             echo 'fridai --help'
             echo 'friday --help'
             echo '~~~'
+            echo
+            echo 'Install the SDK in a Node.js project'
+            echo
+            echo '~~~sh'
+            echo "npm install --ignore-scripts ${url%/*}/fridai-sdk.tgz"
+            echo '~~~'
           } > notes.md
-          gh release create "$tag" fridai.tgz fridai.tgz.sha256 --repo "$GITHUB_REPOSITORY" \
+          gh release create "$tag" fridai.tgz fridai.tgz.sha256 fridai-sdk.tgz fridai-sdk.tgz.sha256 --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" --prerelease --latest=false --title "FridAI CI build $BUILD_ID" --notes-file notes.md
           cat notes.md >> "$GITHUB_STEP_SUMMARY"
