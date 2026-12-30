@@ -49,9 +49,10 @@ Omit `grants` for a text-only request. Grant `fs.read` only for a trusted projec
 | `baseURL` | API root. Friday preserves the path, trims trailing slashes and appends `/chat/completions`. Include `/v1` only if required. Credentials in the URL, queries, fragments and redirects are rejected. |
 | `apiKey` | Required bearer token. Pass through trusted server configuration. It stays out of the manifest and events. |
 | `model` | Required gateway model ID. The manifest records it and a digest of the configured base URL. |
-| `stream` | Defaults to false. Streaming requests include `stream_options.include_usage`. The gateway must support SSE and terminate with `[DONE]`. |
+| `stream` | Defaults to false. Streaming requests include `stream_options.include_usage`. By default the gateway must support SSE and terminate with `[DONE]`. |
+| `allowTextStop` | SDK option, disabled by default. For plain text with an explicit `finish_reason` of `stop`, accept a clean end of stream without `[DONE]`. If the socket stays open, wait up to one second for usage and a terminal event. Missing usage costs the reserved amount. Tool calls still require a complete `[DONE]` event. |
 | `tokenParameter` | Defaults to `max_completion_tokens`. Also accepts `max_tokens`. |
-| `timeoutMs` | Per attempt, including body reads. Defaults to 60,000 ms. |
+| `timeoutMs` | Per attempt, including body reads. Defaults to 60,000 ms. The adapter enforces the deadline even when the transport ignores cancellation. A stalled transport cleanup cannot block a completed result. |
 | `allowInsecureHTTP` | HTTP is allowed on localhost, 127.0.0.1 and ::1. Enabling this flag also permits plain HTTP elsewhere and exposes credentials in transit. |
 | `transport` | Optional trusted replacement for Node fetch. It receives the authorization header. Tests inject synthetic responses. |
 

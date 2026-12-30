@@ -531,3 +531,253 @@ test('streamed provider display text is independent of fragmented tool arguments
     { type: 'completed', reply: { kind: 'tool', action }, usage: 32 },
   ])
 })
+
+// Keep the mocked wire open until the test gives up or the adapter cancels the reader.
+function pendingResponse(
+  prefix: string,
+  cancel: () => Promise<void>,
+  type = 'text/event-stream',
+  status = 200,
+) {
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      if (prefix) c.enqueue(new TextEncoder().encode(prefix))
+    },
+    cancel,
+  })
+  return new Response(body, { status, headers: { 'content-type': type } })
+}
+const never = <T>() => new Promise<T>(() => {})
+const nextTick = () => new Promise<void>((resolve) => setImmediate(resolve))
+
+test.each(['hanging', 'rejected'] as const)(
+  'a valid stream commits without waiting for %s reader shutdown',
+  async (kind) => {
+    const cancel = vi.fn(() =>
+      kind === 'hanging' ? never<void>() : Promise.reject(Error('cleanup')),
+    )
+    const pending = collect({
+      ...config,
+      stream: true,
+      transport: async () =>
+        pendingResponse(
+          chunk({ content: '你好' }, 'stop') + line({ choices: [], usage: json.usage }) + end,
+          cancel,
+        ),
+    })
+    expect(await Promise.race([pending, nextTick()])).toEqual([
+      { type: 'text.delta', text: '你好' },
+      { type: 'usage', input: 5, output: 2 },
+      { type: 'completed', reply: { kind: 'text', text: '你好' }, usage: 2 },
+    ])
+    expect(cancel).toHaveBeenCalledOnce()
+  },
+)
+
+test('error status wins even when cancelling its unread body hangs', async () => {
+  const cancel = vi.fn(never<void>)
+  const pending = collect({
+    ...config,
+    transport: async () => pendingResponse('', cancel, 'application/json', 429),
+  })
+  expect(await Promise.race([pending, nextTick()])).toEqual([
+    { type: 'error', code: 'http_429', retryable: true },
+  ])
+  expect(cancel).toHaveBeenCalledOnce()
+})
+
+test.each(['transport', 'json', 'sse', 'unterminated-tool'] as const)(
+  'honor the request deadline even when a stalled %s ignores the abort signal',
+  async (kind) => {
+    const clock = new AbortController()
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(clock.signal)
+    const cancel = vi.fn(never<void>)
+    const data =
+      kind === 'unterminated-tool'
+        ? chunk({ tool_calls: [call] }, 'tool_calls')
+        : chunk({ content: '你好' })
+    const transport: typeof fetch = async () => {
+      if (kind === 'transport') return never<Response>()
+      if (kind === 'json') return pendingResponse('{', cancel, 'application/json')
+      return pendingResponse(data, cancel)
+    }
+    try {
+      const request = collect({ ...config, stream: true, transport }, withTools)
+      await nextTick()
+      clock.abort(new DOMException('', 'TimeoutError'))
+      const events = await Promise.race([request, nextTick()])
+      expect(events?.at(-1)).toEqual({ type: 'error', code: 'timeout', retryable: false })
+      expect(events?.some((e) => e.type === 'completed')).toBe(false)
+      if (kind === 'sse' || kind === 'unterminated-tool') expect(cancel).toHaveBeenCalledOnce()
+    } finally {
+      timeout.mockRestore()
+    }
+  },
+)
+
+test('a caller can stop a stuck body read after the provider emitted a partial answer', async () => {
+  const cancel = vi.fn(never<void>)
+  const c = new AbortController()
+  const port = openAICompatible({
+    ...config,
+    stream: true,
+    transport: async () => pendingResponse(chunk({ content: 'hello' }), cancel),
+  })
+  const iterator = port.generate(input, { signal: c.signal })[Symbol.asyncIterator]()
+  expect((await iterator.next()).value).toEqual({ type: 'text.delta', text: 'hello' })
+  const result = iterator.next()
+  await nextTick()
+  c.abort()
+  expect(await Promise.race([result, nextTick()])).toEqual({
+    done: false,
+    value: { type: 'error', code: 'cancelled', retryable: false },
+  })
+  expect(cancel).toHaveBeenCalledOnce()
+})
+
+test('a compatible gateway can delimit its terminal marker with a single CRLF and keep the connection open', async () => {
+  const cancel = vi.fn(never<void>)
+  const pending = collect({
+    ...config,
+    stream: true,
+    transport: async () =>
+      pendingResponse(chunk({ content: 'ok' }, 'stop') + 'data: [DONE]\r\n', cancel),
+  })
+  const events = await Promise.race([pending, nextTick()])
+  expect(events?.at(-1)).toEqual({
+    type: 'completed',
+    reply: { kind: 'text', text: 'ok' },
+    usage: 32,
+  })
+  expect(cancel).toHaveBeenCalledOnce()
+})
+
+const textStop = { ...config, stream: true, allowTextStop: true }
+test('explicit text-stop compatibility accepts an orderly EOF after a final stop and usage', async () => {
+  const frames =
+    chunk({ content: 'yes' }) +
+    line({ choices: [{ finish_reason: 'stop' }] }) +
+    line({ choices: [], usage: json.usage })
+  expect(await collect({ ...textStop, transport: async () => sse(frames) })).toEqual([
+    { type: 'text.delta', text: 'yes' },
+    { type: 'usage', input: 5, output: 2 },
+    { type: 'completed', reply: { kind: 'text', text: 'yes' }, usage: 2 },
+  ])
+})
+
+test('wait briefly for late token accounting before accepting a text stop on an open connection', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    let wire!: ReadableStreamDefaultController<Uint8Array>
+    const cancel = vi.fn(never<void>)
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        wire = c
+        c.enqueue(new TextEncoder().encode(chunk({ content: 'text' }, 'stop')))
+      },
+      cancel,
+    })
+    const request = collect({
+      ...textStop,
+      transport: async () =>
+        new Response(body, { headers: { 'content-type': 'text/event-stream' } }),
+    })
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(900)
+    expect(cancel).not.toHaveBeenCalled()
+    wire.enqueue(new TextEncoder().encode(line({ choices: [], usage: json.usage })))
+    await vi.advanceTimersByTimeAsync(100)
+    expect(await Promise.race([request, nextTick()])).toEqual([
+      { type: 'text.delta', text: 'text' },
+      { type: 'usage', input: 5, output: 2 },
+      { type: 'completed', reply: { kind: 'text', text: 'text' }, usage: 2 },
+    ])
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('an explicit text stop without usage reserves the full amount', async () => {
+  const events = await collect({
+    ...textStop,
+    transport: async () => sse(chunk({ content: 'text' }, 'stop')),
+  })
+  expect(events.at(-1)).toEqual({
+    type: 'completed',
+    reply: { kind: 'text', text: 'text' },
+    usage: 32,
+  })
+})
+
+test.each([
+  chunk({ content: 'text' }),
+  chunk({ content: '' }, 'stop'),
+  chunk({ content: 'text' }, 'length'),
+  chunk({ content: 'text' }, 'stop') + chunk({ content: 'extra' }),
+  chunk({ content: 'text' }, 'stop') + 'data: {',
+  chunk({ content: 'text', tool_calls: [call] }, 'stop'),
+  chunk({ tool_calls: [call] }, 'tool_calls'),
+  chunk({ content: 'text' }, 'stop') + line({ error: { message: 'failed' } }),
+])('text-stop compatibility still rejects incomplete or ambiguous streams %#', async (data) => {
+  const events = await collect({ ...textStop, transport: async () => sse(data) }, withTools)
+  expect(events.at(-1)).toEqual({ type: 'error', code: 'invalid_response', retryable: false })
+  expect(events.some((e) => e.type === 'completed')).toBe(false)
+})
+test('ambiguous text stop options fail closed at configuration time', () => {
+  expect(() =>
+    openAICompatible({ ...config, allowTextStop: 'false' } as unknown as CompatibleOptions),
+  ).toThrow('INVALID_CONFIG')
+})
+
+test('release a late response after cancellation when transport ignores abort', async () => {
+  const clock = new AbortController()
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(clock.signal)
+  const cancel = vi.fn(never<void>)
+  let finish!: (response: Response) => void
+  try {
+    const task = collect({
+      ...textStop,
+      transport: async () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve
+        }),
+    })
+    clock.abort(new DOMException('', 'TimeoutError'))
+    expect(await Promise.race([task, nextTick()])).toEqual([
+      { type: 'error', code: 'timeout', retryable: false },
+    ])
+    finish(pendingResponse('', cancel))
+    await nextTick()
+    expect(cancel).toHaveBeenCalledOnce()
+  } finally {
+    timeout.mockRestore()
+  }
+})
+
+test('a compatible text stop can tolerate an explicit marker cut short at EOF before the trailing newline', async () => {
+  const events = await collect({
+    ...textStop,
+    transport: async () => sse(chunk({ content: 'ok' }, 'stop') + 'data:[DONE]'),
+  })
+  expect(events.at(-1)).toEqual({
+    type: 'completed',
+    reply: { kind: 'text', text: 'ok' },
+    usage: 32,
+  })
+})
+
+test.each([
+  chunk({ tool_calls: [call] }, 'tool_calls') + 'data: [DONE]\ndata: unexpected\n\n',
+  chunk({ tool_calls: [call] }) + line({ choices: [{ finish_reason: 'tool_calls' }] }) + end,
+  chunk({ tool_calls: [call] }) +
+    line({ choices: [{ finish_reason: 'tool_calls', delta: 5 }] }) +
+    end,
+  chunk({ tool_calls: [call] }) +
+    line({ choices: [{ finish_reason: 'tool_calls', delta: [] }] }) +
+    end,
+])('text compatibility cannot relax tool stream validation %#', async (data) => {
+  const events = await collect({ ...textStop, transport: async () => sse(data) }, withTools)
+  expect(events.at(-1)).toEqual({ type: 'error', code: 'invalid_response', retryable: false })
+})

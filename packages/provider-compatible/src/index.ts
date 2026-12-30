@@ -6,6 +6,8 @@ export interface CompatibleOptions {
   model: string
   timeoutMs?: number
   stream?: boolean
+  /** Allow an explicit stop on plain text when a compatible gateway omits [DONE]. */
+  allowTextStop?: boolean
   tokenParameter?: 'max_tokens' | 'max_completion_tokens'
   allowInsecureHTTP?: boolean
   transport?: typeof fetch
@@ -92,21 +94,56 @@ function messages(input: ChatInput) {
 type Choice = { delta?: Message; message?: Message; finish_reason: string | null }
 type Frame = { choices: Choice[]; usage?: { prompt_tokens: number; completion_tokens: number } }
 
-async function* frames(response: Response): AsyncGenerator<Frame> {
-  if (!response.headers.get('content-type')?.includes('text/event-stream')) {
-    yield (await response.json()) as Frame
-    return
-  }
+// Some wrappers resolve cancellation only once their upstream socket closes.
+// Start cleanup immediately, without blocking a terminal result on that socket.
+function release(stream: { cancel(): Promise<void> }) {
+  void stream.cancel().catch(() => {})
+}
+
+// An injected transport can ignore the signal, even before headers arrive.
+function headers(task: Promise<Response>, signal: AbortSignal) {
+  return new Promise<Response>((resolve, reject) => {
+    const abort = () => reject(signal.reason)
+    if (signal.aborted) abort()
+    else signal.addEventListener('abort', abort, { once: true })
+    task
+      .then((response) => {
+        if (signal.aborted && response.body) release(response.body)
+        resolve(response)
+      }, reject)
+      .finally(() => signal.removeEventListener('abort', abort))
+  })
+}
+
+async function* frames(
+  response: Response,
+  signal: AbortSignal,
+  allowTextStop: boolean,
+  textStopped: () => boolean,
+): AsyncGenerator<Frame> {
   if (!response.body) throw Error()
+  const sse = response.headers.get('content-type')?.toLowerCase().includes('text/event-stream')
   // Decode bytes before splitting records. A network read can end inside a UTF-8 character.
   const reader = response.body.getReader()
   const decoder = new TextDecoder('utf-8', { fatal: true })
+  const cancel = () => release(reader)
+  signal.addEventListener('abort', cancel, { once: true })
+  let grace: ReturnType<typeof setTimeout> | undefined
   let buffer = ''
   try {
     for (;;) {
       const { done, value } = await reader.read()
-      if (done) throw Error()
-      buffer += decoder.decode(value, { stream: true })
+      signal.throwIfAborted()
+      buffer += decoder.decode(value, { stream: !done })
+      if (!sse) {
+        if (!done) continue
+        yield JSON.parse(buffer) as Frame
+        return
+      }
+      if (done) {
+        if (allowTextStop && textStopped() && /^(?:data:[ \t]*\[DONE\])?\s*$/.test(buffer)) return
+        throw Error()
+      }
       const blocks = buffer.split(/\r?\n\r?\n/)
       buffer = blocks.pop()!
       for (const block of blocks) {
@@ -119,9 +156,16 @@ async function* frames(response: Response): AsyncGenerator<Frame> {
         if (data.trim() === '[DONE]') return
         yield JSON.parse(data) as Frame
       }
+      // A few proxies write the full sentinel line without the second newline.
+      if (textStopped() && /^data:[ \t]*\[DONE\][ \t]*\r?\n$/.test(buffer)) return
+      // Give the optional usage event a chance to arrive. A tool request must
+      // always receive an explicit terminator, even in compatibility mode.
+      if (allowTextStop && !grace && textStopped()) grace = setTimeout(cancel, 1000)
     }
   } finally {
-    await reader.cancel()
+    clearTimeout(grace)
+    signal.removeEventListener('abort', cancel)
+    cancel()
   }
 }
 
@@ -138,11 +182,13 @@ export function openAICompatible(options: CompatibleOptions): ModelProvider {
     model,
     transport = fetch,
     stream = false,
+    allowTextStop = false,
     tokenParameter = 'max_completion_tokens',
     timeoutMs = 60000,
   } = options
   if (
     typeof stream !== 'boolean' ||
+    typeof allowTextStop !== 'boolean' ||
     !['max_completion_tokens', 'max_tokens'].includes(tokenParameter)
   )
     throw Error('INVALID_CONFIG')
@@ -164,25 +210,28 @@ export function openAICompatible(options: CompatibleOptions): ModelProvider {
     let received = false
     try {
       deadline.throwIfAborted()
-      const response = await transport(url, {
-        method: 'POST',
-        redirect: 'error',
-        signal: deadline,
-        headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model,
-          stream,
-          ...(stream ? { stream_options: { include_usage: true } } : {}),
-          [tokenParameter]: input.maxOutput,
-          messages: messages(input),
-          ...(tools.length ? { tools, parallel_tool_calls: false } : {}),
+      const response = await headers(
+        transport(url, {
+          method: 'POST',
+          redirect: 'error',
+          signal: deadline,
+          headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model,
+            stream,
+            ...(stream ? { stream_options: { include_usage: true } } : {}),
+            [tokenParameter]: input.maxOutput,
+            messages: messages(input),
+            ...(tools.length ? { tools, parallel_tool_calls: false } : {}),
+          }),
         }),
-      })
+        deadline,
+      )
       received = true
       deadline.throwIfAborted()
       if (!response.ok) {
         const status = response.status
-        await response.body?.cancel()
+        if (response.body) release(response.body)
         yield fault('http_' + status, status === 408 || status === 429 || status >= 500)
         return
       }
@@ -194,7 +243,8 @@ export function openAICompatible(options: CompatibleOptions): ModelProvider {
         finish: string | null = null
       let output = input.maxOutput,
         promptTokens: number | undefined
-      for await (const frame of frames(response)) {
+      const textStopped = () => finish === 'stop' && !!text && !hasCall
+      for await (const frame of frames(response, deadline, allowTextStop, textStopped)) {
         deadline.throwIfAborted()
         const { choices, usage } = frame
         if (!Array.isArray(choices)) throw Error()
@@ -209,7 +259,12 @@ export function openAICompatible(options: CompatibleOptions): ModelProvider {
         const choice = choices[0]!
         if (choice.finish_reason && !['stop', 'tool_calls'].includes(choice.finish_reason))
           throw Error()
-        const message = choice.delta ?? choice.message!
+        const message = choice.delta ?? choice.message
+        if (message == null && allowTextStop && choice.finish_reason === 'stop') {
+          finish = 'stop'
+          continue
+        }
+        if (!message || typeof message !== 'object' || Array.isArray(message)) throw Error()
         if (message.tool_calls != null && !Array.isArray(message.tool_calls)) throw Error()
         // These optional provider fields are display-only. Never assemble them into a reply.
         const reasoning =
