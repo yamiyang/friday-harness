@@ -6,7 +6,7 @@ The async SDK sends Chat Completions requests to a gateway you configure. The ga
 
 ## Run the example
 
-Install the [pinned toolchain](../README.md#verify-the-offline-core). Set the URL and model to values supplied by your gateway. The example sends a text-only request. Requests may incur charges.
+Install the [pinned toolchain](../README.md#quick-start). Set the URL and model to values supplied by your gateway. The example sends a text-only request. Requests may incur charges.
 
 ```bash
 export FRIDAY_BASE_URL='https://gateway.example/v1'

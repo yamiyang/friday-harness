@@ -28,7 +28,7 @@ To build an installable archive from this checkout on macOS or Linux, run the fo
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm pack:cli
-npm install -g ./dist/fridai-0.1.0-alpha.8.tgz
+npm install -g --ignore-scripts ./dist/fridai-3.1.0.tgz
 fridai --help
 friday --help
 ```
