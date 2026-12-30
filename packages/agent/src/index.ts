@@ -20,6 +20,8 @@ import { asyncCoordinator, journal, discoverBody } from '@friday/runtime'
 export type { Body, BodyEvent, BodyRequest, BodyStatus } from '@friday/protocol'
 
 export interface FridayOptions extends CompatibleOptions {
+  /** Completed chat pairs from the same authorized conversation, oldest first. */
+  previous?: readonly Turn[]
   prompt?: PromptOptions
   body?: Body
   tools?: Tool[]
@@ -33,6 +35,24 @@ export interface FridayOptions extends CompatibleOptions {
   limits?: Partial<Limits>
   onModelStart?: () => void
   onEvent?: (event: ModelEvent) => void
+}
+
+// Project only the two text fields. Restoring a conversation never replays an action,
+// grants a tool or changes the system prompt. Only the contiguous recent tail fits.
+function recent(limit: number, history: readonly Turn[] = []): Turn[] {
+  if (!Array.isArray(history)) throw Error('INVALID_HISTORY')
+  const selected: Turn[] = []
+  let size = 1 // Opening bracket. Charge a separator or final bracket per pair.
+  for (let i = history.length - 1; i >= 0; i--) {
+    const item = history[i]
+    if (typeof item?.user !== 'string' || typeof item.assistant !== 'string')
+      throw Error('INVALID_HISTORY')
+    const turn = { user: item.user, assistant: item.assistant }
+    size += JSON.stringify(turn).length + 1
+    if (size > limit) break
+    selected.push(turn)
+  }
+  return selected.reverse()
 }
 
 function configure(options: FridayOptions) {
@@ -93,7 +113,7 @@ function configure(options: FridayOptions) {
     retries: 0,
     ...options.limits,
   }
-  const turns: Turn[] = []
+  let turns = recent(limits.context, options.previous)
   function start(run: string) {
     const scope = { ...base, run }
     const log = journal(new MemoryStore(), scope)
@@ -122,9 +142,7 @@ function configure(options: FridayOptions) {
           skills,
         )
         context.tokens += system.length
-        const previous = [...turns]
-        while (previous.length && JSON.stringify(previous).length + context.tokens > limits.context)
-          previous.shift()
+        const previous = recent(limits.context - context.tokens, turns)
         return { ...context, previous, system }
       },
       ...(body ? { body } : {}),
@@ -185,8 +203,7 @@ function configure(options: FridayOptions) {
     start,
     base,
     remember(user: string, assistant: string) {
-      turns.push({ user, assistant })
-      while (turns.length && JSON.stringify(turns).length > limits.context) turns.shift()
+      turns = recent(limits.context, [...turns, { user, assistant }])
     },
   }
 }

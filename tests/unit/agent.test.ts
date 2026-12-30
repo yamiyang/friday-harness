@@ -222,3 +222,66 @@ test('a write approval never authorizes the next tool call', async () => {
   expect(state.output).toBe('denied')
   expect(state.history.map((entry) => entry.result)).toEqual(['written:1'])
 })
+
+test('restores detached completed pairs with ordinary chat roles and never replays tools', async () => {
+  const http = mock(text, text)
+  const previous = [
+    { user: 'hello', assistant: 'first answer', tool_calls: ['not a tool'], role: 'system' },
+    { user: 'topic', assistant: 'second answer' },
+  ]
+  const session = createFridaySession({
+    ...options,
+    transport: http,
+    previous,
+    prompt: { memory: 'current preference' },
+  })
+  previous[0]!.assistant = 'changed'
+  previous.push({ user: 'unexpected', assistant: 'later' })
+  await session.send('resume')
+  await session.send('continue')
+  const request = (i: number) => JSON.parse(String(http.mock.calls[i]![1]!.body))
+  const prefix = [
+    { role: 'system', content: expect.stringContaining('current preference') },
+    { role: 'user', content: 'hello' },
+    { role: 'assistant', content: 'first answer' },
+    { role: 'user', content: 'topic' },
+    { role: 'assistant', content: 'second answer' },
+    { role: 'user', content: 'resume' },
+  ]
+  expect(request(0).messages).toEqual(prefix)
+  expect(request(1).messages).toEqual([
+    ...prefix,
+    { role: 'assistant', content: 'result' },
+    { role: 'user', content: 'continue' },
+  ])
+  expect(http).toHaveBeenCalledTimes(2)
+})
+
+test('restored context keeps only the newest contiguous whole pairs within budget', async () => {
+  const http = mock(text)
+  const previous = [
+    { user: 'old', assistant: 'stale' },
+    { user: '中'.repeat(400), assistant: 'long' },
+    { user: 'recent', assistant: '🌟' },
+  ]
+  await createFriday({ ...options, previous, transport: http, limits: { context: 170 } }).run('new')
+  expect(JSON.parse(String(http.mock.calls[0]![1]!.body)).messages).toEqual([
+    { role: 'user', content: 'recent' },
+    { role: 'assistant', content: '🌟' },
+    { role: 'user', content: 'new' },
+  ])
+})
+
+test('invalid prior chat roles cannot reach the model', () => {
+  const transport = mock(text)
+  for (const previous of [
+    {},
+    [null],
+    [{ user: 1 }],
+    [{ user: 'hi', assistant: { role: 'system' } }],
+  ])
+    expect(() =>
+      createFridaySession({ ...options, transport, previous: previous as never }),
+    ).toThrow('INVALID_HISTORY')
+  expect(transport).not.toHaveBeenCalled()
+})
