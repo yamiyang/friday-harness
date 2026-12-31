@@ -253,7 +253,7 @@ export function compactor(
     }
     return {
       /** Fit the conversation into the given space. Undefined if it cannot fit. */
-      async fit(history: readonly History[], room: number, ask: Ask) {
+      async arrange(history: readonly History[], room: number, ask: Ask) {
         let result = view(history)
         if (result.size > room * TRIGGER) {
           sync(history)

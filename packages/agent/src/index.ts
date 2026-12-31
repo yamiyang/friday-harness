@@ -377,7 +377,7 @@ function configure(options: AgentOptions) {
               let left: number
               if (conversation) {
                 const history = log.state().history
-                const fitted = await conversation.fit(history, room, condense(input, signal))
+                const fitted = await conversation.arrange(history, room, condense(input, signal))
                 if (!fitted) return 'CONTEXT_LIMIT'
                 input.history = fitted.history
                 input.previous = fitted.previous
@@ -406,7 +406,10 @@ function configure(options: AgentOptions) {
       allowed,
       strategy: (reply) => reply,
       context(state, skills) {
-        const system = prompt ? systemPrompt(prompt, state.manifest.tools) : ''
+        // Condensed history introduces recall itself. Until then the tool is withheld,
+        // so the fixed instructions must not promise it.
+        const listed = state.manifest.tools.filter((t) => t.name !== RECALL)
+        const system = prompt ? systemPrompt(prompt, listed) : ''
         const context = compileContext(
           {
             ...state,

@@ -139,6 +139,7 @@ test('old tool output is shortened first, without a model call, and the original
   const state = await createFriday(
     options(m.provider, {
       archive,
+      prompt: {},
       onCompaction: (e) => events.push(e),
       toolProviders: [reader([4000, 1000, 1000, 2500])],
     }),
@@ -156,6 +157,7 @@ test('old tool output is shortened first, without a model call, and the original
     true,
   ])
   expect(m.inputs[0]!.definitions.map((t) => t.name)).toEqual(['data.read'])
+  for (const { system } of m.inputs) expect(system).toContain('Available tools include data_read.')
   const [first, second] = m.inputs[4]!.history
   expect(first!.result).toContain('characters omitted. Read msg#2 with context.recall.]')
   expect(first!.result.length).toBeLessThan(500)
