@@ -1,4 +1,4 @@
-import type { ChatInput, ModelProvider, ModelEvent } from '@friday/protocol'
+import type { Action, ChatInput, ModelProvider, ModelEvent } from '@friday/protocol'
 
 export interface CompatibleOptions {
   baseURL: string
@@ -195,6 +195,31 @@ export function openAICompatible(options: CompatibleOptions): ModelProvider {
     throw Error('INVALID_CONFIG')
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2147483647)
     throw Error('INVALID_CONFIG')
+  let acceptsEffort = true
+  // Some gateways ignore parallel_tool_calls:false and return independent tool
+  // calls in one reply. The runtime accepts one action per step, so keep the
+  // remaining validated calls and offer each after its predecessor's result is
+  // observed in history. The providerCallId correlates the queue with that
+  // committed history, so concurrent or replayed runs never share calls.
+  const deferred = new Map<string, Action[]>()
+  function defer(call: Action, rest: Action[]) {
+    if (!call.providerCallId || !rest.length) return
+    deferred.delete(call.providerCallId)
+    deferred.set(call.providerCallId, rest)
+    while (deferred.size > 64) deferred.delete(deferred.keys().next().value!)
+  }
+  function takeDeferred(input: ChatInput): Action | undefined {
+    const id = input.history.at(-1)?.action.providerCallId
+    const rest = typeof id === 'string' ? deferred.get(id) : undefined
+    if (!id || !rest) return
+    deferred.delete(id)
+    const [next, ...remaining] = rest.filter((call) =>
+      input.definitions.some((tool) => tool.name === call.name),
+    )
+    if (!next || !next.providerCallId) return
+    defer(next, remaining)
+    return next
+  }
   async function* generate(
     input: ChatInput,
     { signal }: { signal: AbortSignal },
@@ -207,44 +232,67 @@ export function openAICompatible(options: CompatibleOptions): ModelProvider {
       yield fault('invalid_tools')
       return
     }
+    const replay = takeDeferred(input)
+    if (replay) {
+      if (signal.aborted) yield fault('cancelled')
+      else yield { type: 'completed', reply: { kind: 'tool', action: replay }, usage: 0 }
+      return
+    }
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
     let received = false
     try {
       deadline.throwIfAborted()
-      const response = await headers(
-        transport(url, {
-          method: 'POST',
-          redirect: 'error',
-          signal: deadline,
-          headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model,
-            stream,
-            ...(stream ? { stream_options: { include_usage: true } } : {}),
-            [tokenParameter]: input.maxOutput,
-            messages: messages(input),
-            ...(tools.length ? { tools, parallel_tool_calls: false } : {}),
+      const send = (effort?: ChatInput['reasoningEffort']) =>
+        headers(
+          transport(url, {
+            method: 'POST',
+            redirect: 'error',
+            signal: deadline,
+            headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model,
+              reasoning_effort: effort,
+              stream,
+              ...(stream ? { stream_options: { include_usage: true } } : {}),
+              [tokenParameter]: input.maxOutput,
+              messages: messages(input),
+              ...(tools.length ? { tools, parallel_tool_calls: false } : {}),
+            }),
           }),
-        }),
-        deadline,
-      )
+          deadline,
+        )
+      const effort = acceptsEffort ? input.reasoningEffort : undefined
+      let response = await send(effort)
       received = true
       deadline.throwIfAborted()
+      // Retry only an explicit parameter rejection before inference. Both requests share one deadline.
+      if (effort && (response.status === 400 || response.status === 422)) {
+        const reason = await response.text()
+        if (
+          !/reasoning_effort/i.test(reason) ||
+          !/unsupported|not supported|does not support|unknown parameter|unrecognized|not permitted|not allowed|extra_forbidden/i.test(
+            reason,
+          )
+        ) {
+          yield fault('http_' + response.status)
+          return
+        }
+        deadline.throwIfAborted()
+        acceptsEffort = false
+        response = await send()
+      }
       if (!response.ok) {
         const status = response.status
         if (response.body) release(response.body)
         yield fault('http_' + status, status === 408 || status === 429 || status >= 500)
         return
       }
-      let id = '',
-        name = '',
-        args = '',
-        hasCall = false
       let text = '',
         finish: string | null = null
+      const calls = new Map<number, { id: string; name: string; args: string }>()
       let output = input.maxOutput,
         promptTokens: number | undefined
-      const textStopped = () => finish === 'stop' && !!text && !hasCall
+      const textStopped = () => finish === 'stop' && !!text && !calls.size
       for await (const frame of frames(response, deadline, allowTextStop, textStopped)) {
         deadline.throwIfAborted()
         const { choices, usage } = frame
@@ -277,18 +325,24 @@ export function openAICompatible(options: CompatibleOptions): ModelProvider {
           deadline.throwIfAborted()
         }
         if (message.tool_calls?.length) {
-          if (message.tool_calls.length !== 1) throw Error()
-          const call = message.tool_calls[0]!
-          if ((call.index ?? 0) !== 0 || (call.type ?? 'function') !== 'function') throw Error()
-          for (const value of [call.id, call.function.name, call.function.arguments]) {
-            if (value != null && typeof value !== 'string') throw Error()
+          for (const [position, call] of message.tool_calls.entries()) {
+            if (!call || typeof call !== 'object' || Array.isArray(call)) throw Error()
+            if ((call.type ?? 'function') !== 'function') throw Error()
+            const index = call.index ?? (message.tool_calls.length === 1 ? 0 : position)
+            if (!Number.isSafeInteger(index) || index < 0 || index > 1024) throw Error()
+            const fn = call.function
+            if (!fn || typeof fn !== 'object' || Array.isArray(fn)) throw Error()
+            for (const value of [call.id, fn.name, fn.arguments]) {
+              if (value != null && typeof value !== 'string') throw Error()
+            }
+            const entry = calls.get(index) ?? { id: '', name: '', args: '' }
+            entry.id += call.id ?? ''
+            entry.name += fn.name ?? ''
+            const fragment = fn.arguments ?? ''
+            entry.args += fragment
+            calls.set(index, entry)
+            yield { type: 'tool.delta', fragment }
           }
-          hasCall = true
-          id += call.id ?? ''
-          name += call.function.name ?? ''
-          const fragment = call.function.arguments ?? ''
-          args += fragment
-          yield { type: 'tool.delta', fragment }
         }
         const part = message.content
         if (part != null) {
@@ -300,22 +354,35 @@ export function openAICompatible(options: CompatibleOptions): ModelProvider {
       }
       deadline.throwIfAborted()
       if (finish === 'tool_calls') {
-        const local = names.get(name)
-        if (!local || !id) throw Error()
-        const parsed: unknown = JSON.parse(args)
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw Error()
+        const indices = [...calls.keys()].sort((a, b) => a - b)
+        if (!indices.length || !indices.every((value, position) => value === position))
+          throw Error()
+        const actions: Action[] = []
+        for (const index of indices) {
+          const entry = calls.get(index)!
+          const local = names.get(entry.name)
+          if (!local || !entry.id) throw Error()
+          const parsed: unknown = JSON.parse(entry.args)
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw Error()
+          actions.push({
+            name: local,
+            providerCallId: entry.id,
+            args: parsed as Record<string, string>,
+          })
+        }
+        if (new Set(actions.map((action) => action.providerCallId)).size !== actions.length)
+          throw Error()
+        const [first, ...remaining] = actions
+        defer(first!, remaining)
         if (promptTokens !== undefined) yield { type: 'usage', input: promptTokens, output }
         yield {
           type: 'completed',
-          reply: {
-            kind: 'tool',
-            action: { name: local, providerCallId: id, args: parsed as Record<string, string> },
-          },
+          reply: { kind: 'tool', action: first! },
           usage: output,
         }
         return
       }
-      if (finish !== 'stop' || !text || hasCall) throw Error()
+      if (finish !== 'stop' || !text || calls.size) throw Error()
       if (promptTokens !== undefined) yield { type: 'usage', input: promptTokens, output }
       yield { type: 'completed', reply: { kind: 'text', text }, usage: output }
     } catch {

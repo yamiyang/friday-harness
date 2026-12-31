@@ -285,3 +285,63 @@ test('invalid prior chat roles cannot reach the model', () => {
     ).toThrow('INVALID_HISTORY')
   expect(transport).not.toHaveBeenCalled()
 })
+
+test('a host can select reasoning effort without modifying actor messages or budget', async () => {
+  const transport = mock(text, text)
+  const session = createFridaySession({ ...options, transport, reasoningEffort: () => effort })
+  let effort: 'medium' | 'high' = 'medium'
+  await session.send('one')
+  effort = 'high'
+  await session.send('two')
+  const [a, b] = transport.mock.calls.map(([, opts]) => JSON.parse(String(opts!.body)))
+  expect([a.reasoning_effort, b.reasoning_effort]).toEqual(['medium', 'high'])
+  expect(a.messages[0]).toEqual(b.messages[0])
+  expect(a.max_completion_tokens).toEqual(b.max_completion_tokens)
+})
+test('default limits allow one hundred steps and report step exhaustion distinctly', async () => {
+  let calls = 0
+  const app = createFriday({
+    provider: {
+      async *generate() {
+        calls++
+        yield {
+          type: 'completed',
+          usage: 1,
+          reply: {
+            kind: 'tool',
+            action: { name: 'fs.read', args: { path: 'VERSION' } },
+          },
+        }
+      },
+    },
+    grants: ['fs.read'],
+    body: new MockBody({ VERSION: '1.2' }),
+  })
+  const result = await app.run('loop')
+  expect(result).toMatchObject({ status: 'failed', output: 'step_limit_reached', step: 100, used: 100 })
+  expect(calls).toBe(100)
+}, 15000)
+test('an independent token budget still reports budget_exhausted before the step limit', async () => {
+  let calls = 0
+  const app = createFriday({
+    provider: {
+      async *generate() {
+        calls++
+        yield {
+          type: 'completed',
+          usage: 1,
+          reply: {
+            kind: 'tool',
+            action: { name: 'fs.read', args: { path: 'VERSION' } },
+          },
+        }
+      },
+    },
+    grants: ['fs.read'],
+    body: new MockBody({ VERSION: '1.2' }),
+    limits: { steps: 100, tokens: 8, reserve: 4 },
+  })
+  const result = await app.run('loop')
+  expect(result).toMatchObject({ status: 'failed', output: 'budget_exhausted', step: 5, used: 5 })
+  expect(calls).toBe(5)
+})

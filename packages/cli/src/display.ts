@@ -123,9 +123,11 @@ export function display(io: ConsoleIO, quiet: boolean, verbose: boolean, apiKey:
         io.error(prefix + paint(36, '↳ Tool') + '  ' + name + detail + '\n')
       }
     },
-    onToolResult(action: Action, result: string) {
+    onToolResult(action: Action, result: string, rejected?: true) {
       if (!interactive) return
-      const { title, body, failed } = observation(action, terminalText(result))
+      const { title, body, failed } = rejected
+        ? { title: action.name, body: terminalText(result), failed: true }
+        : observation(action, terminalText(result))
       io.error(
         paint(failed ? 31 : 36, '↳ Result') +
           '  ' +
@@ -135,7 +137,14 @@ export function display(io: ConsoleIO, quiet: boolean, verbose: boolean, apiKey:
       )
     },
     approval: (prompt: string) => paint(33, prompt),
-    failure: (reason: string) => paint(31, 'FridAI failed · ' + reason) + '\n',
+    failure: (reason: string, steps: number) => {
+      const messages: Record<string, string> = {
+        step_limit_reached:
+          'Step limit reached (' + steps + ' steps). The agent stopped before finishing.',
+        budget_exhausted: 'Output token budget exhausted before the agent finished.',
+      }
+      return paint(31, 'FridAI failed · ' + (messages[reason] ?? reason)) + '\n'
+    },
   }
 }
 

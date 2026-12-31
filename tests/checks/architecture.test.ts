@@ -28,6 +28,7 @@ const policy: Record<string, string[]> = {
     'node:util',
   ],
   agent: [
+    './access.js',
     './deadline.js',
     './extensions.js',
     './context.js',

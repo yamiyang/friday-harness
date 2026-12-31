@@ -109,7 +109,7 @@ Pass `plugins: [notesPlugin(connect)]` in place of `...memory(notes)` and keep t
 
 ## Context and authority
 
-The host controls scope, grants and instruction privileges. Bind private storage to the authorized identity and workspace. Validate access for every lookup, including model-supplied keys. Non-local scopes require an explicit Body. Import adapters such as `LocalBody`, `connectDocker` and `connectSSH` from `fridai-sdk/body`. Local sessions using only host tools need no project directory.
+The host controls scope, grants and instruction privileges. Bind private storage to the authorized identity and workspace. Validate access for every lookup, including model-supplied keys. Non-local scopes require an explicit Body or an explicit bodyAccess setting. Import adapters such as `LocalBody`, `connectDocker` and `connectSSH` from `fridai-sdk/body`. Local sessions using only host tools need no project directory.
 
 1. Before each inference, including after a tool result, providers receive the scope, current user text and step ID. The same fragment ID can recur on later steps. IDs must be unique within a provider on each step.
 2. The compiler reserves the base request and current tool history first. It admits whole required fragments, then whole optional fragments, ordered by descending priority with stable ties. Recent conversation pairs fit in the remaining space. The context estimator counts UTF-16 code units. It does not predict provider billing.
@@ -122,3 +122,57 @@ Use `onToolResult` for committed tool observations and `subscribe` on a single r
 ## Verify the distribution
 
 `pnpm pack:sdk` installs the built archive offline into a temporary directory and compiles a strict TypeScript consumer against its public exports. That consumer exercises an approved memory write, a refreshed index, a later read and the legacy compatible configuration using synthetic responses. No model credentials are needed.
+
+## Grant access to a Body
+
+An agent can run with no execution environment. Set `bodyAccess: null` to disable Body tools explicitly while retaining separately granted plugins. To provide a workspace, the trusted host chooses an adapter, binds its owner and issues a handle for the caller. Never let the model or a client choose the owner, principal or review policy.
+
+| Relationship | Default approval | Requirement |
+| --- | --- | --- |
+| `private` | Automatic inside the grant | The principal owns the Body |
+| `shared` | Review sensitive actions | Each principal gets a separate grant |
+| `borrowed` | Review each action | Set a future `expiresAt` in epoch milliseconds |
+
+```js
+import { createBodyAuthority, createFridaySession } from 'fridai-sdk'
+import { LocalBody } from 'fridai-sdk/body'
+
+export async function readProject(provider, root, message) {
+  const owner = { tenant: 'local', workspace: 'project', principal: 'user', session: crypto.randomUUID() }
+  const body = new LocalBody({ scope: owner, root })
+  const scope = { ...owner, principal: 'friday', run: crypto.randomUUID() }
+  const grant = createBodyAuthority(body, owner).issue({
+    relationship: 'shared',
+    principal: scope.principal,
+    session: scope.session,
+    capabilities: ['fs.read'],
+  })
+  try {
+    const session = createFridaySession({ provider, scope, bodyAccess: grant })
+    return await session.send(message)
+  } finally {
+    grant.revoke()
+    await body.close()
+  }
+}
+```
+
+A handle works only in the issuing SDK instance, for its tenant, workspace, principal and session. It cannot be restored from JSON. The runtime records the grant ID, relationship and approval policy in the manifest. The adapter and the grant must both allow an operation. Revocation and expiry block new dispatches. They do not undo prior effects, stop in-flight work or erase context already delivered to the model.
+
+The host may set `approval` to `automatic`, `sensitive` or `always`. The session denies review requests without a callback. Restrict files to a relative subtree with `directory`. Paths stay relative to the workspace root. A subtree grant cannot include `sandbox.exec`. A local command runs on the host and can leave the workspace. Use Docker for isolation.
+
+Keep plugin permissions in `grants`. They cannot expand Body access. Omit `bodyAccess` to use the legacy adapter API. Combining it with `body`, `root`, `tools` or `reviewReads` fails at configuration time.
+
+## Recovering from tool failures
+
+A failed call can still produce a useful turn. Friday records an observation for an authorized tool with invalid fields, an unsuccessful read, or a write known to have had no effect. The next request includes the original call ID and a tool result such as `{"ok":false,"error":{"code":"NOT_FOUND","message":"No matching item was found. Check the reference or use a different source."}}`. The model can correct the request, use another authorized tool or answer with the available evidence. Every additional inference consumes the existing step and token budgets.
+
+Import `ToolFailure` from the SDK and throw `new ToolFailure('CONFLICT')` only when the adapter can guarantee that no change took place. A Body can instead emit a failed event with `outcome: 'not_applied'`. Other supported codes are `INVALID_ARGUMENTS`, `NOT_FOUND`, `UNAVAILABLE` and `TOOL_FAILED`. The runtime uses fixed messages to keep exception text and stack traces out of model input. Ordinary string results retain their original content.
+
+Failed observations carry `failed: true` in history and pass a third argument of `true` to `onToolResult`. Store that flag separately from tool output. A file can contain arbitrary JSON. A cancelled run, a denied or revoked grant, or a write with unknown effects still stops automatic execution. Reconcile uncertain writes before continuing.
+
+## Reasoning effort
+
+A trusted host can set `reasoningEffort: () => 'high'` on a session. The callback can return `low`, `medium`, `high` or `undefined`. Injected providers receive the value on `ChatInput.reasoningEffort`. Compatible requests carry `reasoning_effort` only when a value is supplied. This request does not guarantee that the model will honor it. The default CLI supplies no value.
+
+For HTTP 400 or 422 explicitly reporting an unsupported effort parameter, the adapter omits the field and resubmits once under the same deadline. That adapter instance omits the field on future requests. The fallback does not change prompts, output limits, permissions or tools.

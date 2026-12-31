@@ -60,7 +60,10 @@ test('match the attempt, charge once, ignore late responses', () => {
 })
 test('invalid command order and bounds', () => {
   expect(() => decide(initial(), { type: 'claim' })).toThrow('INVALID_STATE')
-  for (const limits of [{ steps: 0 }, { tokens: 3 }, { reserve: 0 }])
+  expect(
+    decide(initial(), { ...begin, limits: { ...begin.limits, steps: 0 } }).name,
+  ).toBe('step_limit_reached')
+  for (const limits of [{ tokens: 3 }, { reserve: 0 }])
     expect(decide(initial(), { ...begin, limits: { ...begin.limits, ...limits } }).name).toBe(
       'budget_exhausted',
     )
@@ -84,3 +87,13 @@ test.each([0, 4])('settle exact boundary usage %i with no safety margin', (usage
 function advanceBound() {
   return evolve(queued(), decide(queued(), { ...begin, limits: { ...begin.limits, tokens: 4 } }))
 }
+
+test('retry increments the same pending call once and stops at the configured bound', () => {
+  const s = start()
+  const claimed = evolve(s, decide(s, { type: 'claim' }))
+  const error = { type: 'error', id: 'model-1', attempt: 1, reason: 'transport' } as const
+  const retry = evolve(claimed, decide(claimed, error))
+  expect(retry.pending).toMatchObject({ id: error.id, started: false, attempt: 2 })
+  const last = evolve(retry, decide(retry, { type: 'claim' }))
+  expect(evolve(last, decide(last, { ...error, attempt: 2 })).status).toBe('failed')
+})

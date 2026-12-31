@@ -672,8 +672,6 @@ test.each([
   'Cargo.toml',
   'bin/runner',
   '.github/workflows/deploy.yml',
-  '../outside',
-  '/etc/passwd',
   'scripts/build',
   'pnpm-lock.yaml',
   'node_modules/a/index.js',
@@ -1321,3 +1319,59 @@ test('CLI help explains the longer result preview', async () => {
   expect(await t.run()).toBe(0)
   expect(t.output()).toMatch(/--verbose.*longer tool previews/i)
 })
+
+test('local chat visibly shares this workspace and releases it on exit', async () => {
+  const t = setup(['chat'])
+  t.io.interactive = true
+  const close = vi.fn()
+  t.io.openBody = async () => ({ body: new MockBody(), close })
+  vi.mocked(t.io.ask).mockResolvedValueOnce('/exit')
+  expect(await t.run()).toBe(0)
+  expect(t.output()).toContain('LocalBody (shared')
+  expect(close).toHaveBeenCalledOnce()
+  expect(t.wire).not.toHaveBeenCalled()
+})
+test('explicit bodyless mode never opens a target or provides tools', async () => {
+  const t = setup(['run', '--no-body', 'hello'])
+  expect(await t.run()).toBe(0)
+  expect(t.io.openBody).not.toHaveBeenCalled()
+  expect(t.body().tools).toBeUndefined()
+  const chat = setup(['chat', '--no-body'])
+  chat.io.interactive = true
+  expect(await chat.run()).toBe(0)
+  expect(chat.output()).toContain('No Body')
+  for (const v of ['--local', '--trust']) {
+    expect(await setup(['run', '--no-body', v, 'hi']).run()).toBe(2)
+  }
+})
+
+test.each(['../outside', '/etc/passwd'])(
+  'a shared workspace cannot approve a path outside the root (%s)',
+  async (path) => {
+    for (const extra of [[], ['--trust']]) {
+      const t = setup(['run', 'edit', ...extra], settings, tool('fs_write', { path, content: 'v' }))
+      t.io.interactive = true
+      const body = new MockBody()
+      t.io.openBody = async () => ({ body, close: vi.fn() })
+      expect(await t.run()).toBe(1)
+      expect(t.io.ask).not.toHaveBeenCalled()
+      expect(body.calls).toEqual([])
+    }
+  },
+)
+test('a rejected tool shows its error before the answer even with missing arguments', async () => {
+  const t = setup(['run', 'go'], settings, tool('fs_read', {}), text('done'))
+  t.io.interactive = true
+  expect(await t.run()).toBe(0)
+  expect(t.errors()).toContain('\x1b[31m↳ Result\x1b[0m  fs.read')
+  expect(t.errors()).toContain('INVALID_ARGUMENTS')
+})
+test('reaching the default step limit reports a clear message', async () => {
+  const t = setup(
+    ['run', 'loop'],
+    undefined,
+    ...Array.from({ length: 100 }, () => tool('fs_read', { path: 'VERSION' })),
+  )
+  expect(await t.run()).toBe(1)
+  expect(t.errors()).toContain('Step limit reached (100 steps)')
+}, 20000)

@@ -103,7 +103,12 @@ test.each(['exception', 'empty', 'foreign', 'bad-result', 'bad-progress', 'unkno
       yield { executionId, type: 'failed', retryable: false }
     })
     const s = await run.drain()
-    expect(s).toMatchObject({ status: 'failed', output: 'body_error', history: [] })
+    if (kind === 'foreign')
+      expect(s).toMatchObject({ status: 'failed', output: 'body_error', history: [] })
+    else {
+      expect(s.output).toBe('finished')
+      expect(JSON.parse(s.history[0]!.result).error.code).toBe('TOOL_FAILED')
+    }
     expect(JSON.stringify(run.events())).not.toContain('sensitive')
   },
 )
@@ -312,3 +317,52 @@ test('a model-only coordinator rejects a dispatch even if a caller supplied a to
   )
   expect((await run.drain()).output).toBe('body_unavailable')
 })
+
+test('exhausted read retries produce one observation and return control to the model', async () => {
+  const attempts: number[] = []
+  const { run } = setup(async function* ({ executionId, attempt }) {
+    attempts.push(attempt)
+    yield { executionId, type: 'failed', retryable: true }
+  })
+  const state = await run.drain()
+  expect(attempts).toEqual([1, 2])
+  expect(state).toMatchObject({ status: 'completed', output: 'finished', used: 3 })
+  expect(state.history).toHaveLength(1)
+  expect(JSON.parse(state.history[0]!.result)).toMatchObject({
+    ok: false,
+    error: { code: 'TOOL_FAILED' },
+  })
+  expect(run.replay()).toEqual(state)
+})
+test('a write explicitly confirmed not applied becomes a tool result, never an automatic retry', async () => {
+  const { run } = setup(async function* ({ executionId }) {
+    yield { executionId, type: 'failed', retryable: true, outcome: 'not_applied', code: 'CONFLICT' }
+  }, true)
+  await run.drain()
+  const result = await run.approve('tool-1', action)
+  expect(result.output).toBe('finished')
+  expect(run.bodyCalls()).toHaveLength(1)
+  expect(JSON.parse(result.history[0]!.result).error.code).toBe('CONFLICT')
+})
+test('unknown failure codes cannot leak upstream text', async () => {
+  const { run } = setup(async function* ({ executionId }) {
+    yield { executionId, type: 'failed', retryable: false, code: 'provider secret' } as never
+  })
+  const state = await run.drain()
+  expect(state.output).toBe('finished')
+  expect(JSON.stringify(run.events())).not.toContain('provider secret')
+})
+
+test.each(['missing', 'foreign'])(
+  'writes without a trustworthy receipt stay uncertain (%s)',
+  async (kind) => {
+    const { run } = setup(async function* () {
+      if (kind === 'foreign')
+        yield { executionId: 'other', type: 'failed', retryable: false, outcome: 'not_applied' }
+    }, true)
+    await run.drain()
+    const result = await run.approve('tool-1', action)
+    expect(result.status).toBe('needs_reconciliation')
+    expect(result.history).toEqual([])
+  },
+)

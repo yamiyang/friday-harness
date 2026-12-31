@@ -266,6 +266,184 @@ test('streamed calls assemble arguments before offering a single action', async 
   expect(events.map((e) => e.type)).toEqual(['tool.delta', 'tool.delta', 'completed'])
   expect(events.at(-1)).toMatchObject({ reply: { kind: 'tool', action } })
 })
+const secondCall = {
+  type: 'function',
+  id: 'call_18',
+  function: { name: 'fs_read', arguments: '{"path":"README"}' },
+}
+const secondAction = { name: 'fs.read', providerCallId: 'call_18', args: { path: 'README' } }
+async function eventsOf(port: ReturnType<typeof openAICompatible>, data: ChatInput) {
+  const events: ModelEvent[] = []
+  for await (const e of port.generate(data, { signal })) events.push(e)
+  return events
+}
+test('parallel tool calls are offered one action per step without another request', async () => {
+  const http = transport({
+    choices: [{ message: { content: null, tool_calls: [call, secondCall] }, finish_reason: 'tool_calls' }],
+    usage: json.usage,
+  })
+  const port = openAICompatible({ ...config, transport: http })
+  const first = await eventsOf(port, withTools)
+  expect(first.at(-1)).toEqual({
+    type: 'completed',
+    reply: { kind: 'tool', action },
+    usage: 2,
+  })
+  const follow = await eventsOf(port, {
+    ...withTools,
+    id: 'model-2',
+    history: [{ action, result: '2.0.0' }],
+  })
+  expect(follow).toEqual([
+    { type: 'completed', reply: { kind: 'tool', action: secondAction }, usage: 0 },
+  ])
+  expect(http).toHaveBeenCalledOnce()
+  http.mockResolvedValueOnce(Response.json(json))
+  const final = await eventsOf(port, {
+    ...withTools,
+    id: 'model-3',
+    history: [
+      { action, result: '2.0.0' },
+      { action: secondAction, result: 'readme' },
+    ],
+  })
+  expect(final.at(-1)).toMatchObject({ reply: { kind: 'text', text: 'hi' } })
+  expect(http).toHaveBeenCalledTimes(2)
+  expect(JSON.parse(String(http.mock.calls[1]?.[1]?.body)).messages).toEqual([
+    { role: 'user', content: 'hi' },
+    { role: 'assistant', content: null, tool_calls: [call] },
+    { role: 'tool', tool_call_id: 'call_17', content: '2.0.0' },
+    { role: 'assistant', content: null, tool_calls: [secondCall] },
+    { role: 'tool', tool_call_id: 'call_18', content: 'readme' },
+  ])
+})
+test('streamed parallel tool calls accumulate independently by index', async () => {
+  const payload =
+    chunk({
+      tool_calls: [{ ...call, index: 0, function: { name: 'fs_read', arguments: '{"pa' } }],
+    }) +
+    chunk({
+      tool_calls: [{ ...secondCall, index: 1, function: { name: 'fs_read', arguments: '{"path":' } }],
+    }) +
+    chunk({ tool_calls: [{ index: 0, function: { arguments: 'th":"VERSION"}' } }] }) +
+    chunk({ tool_calls: [{ index: 1, function: { arguments: '"README"}' } }] }, 'tool_calls') +
+    end
+  const port = openAICompatible({ ...config, stream: true, transport: async () => sse(payload) })
+  const first = await eventsOf(port, withTools)
+  expect(first.at(-1)).toMatchObject({ reply: { kind: 'tool', action } })
+  const follow = await eventsOf(port, {
+    ...withTools,
+    id: 'model-2',
+    history: [{ action, result: '2.0.0' }],
+  })
+  expect(follow).toEqual([
+    { type: 'completed', reply: { kind: 'tool', action: secondAction }, usage: 0 },
+  ])
+})
+test('a queued call is dropped when its tool is no longer offered', async () => {
+  const http = vi.fn<typeof fetch>().mockResolvedValueOnce(
+    Response.json({
+      choices: [
+        { message: { content: null, tool_calls: [call, secondCall] }, finish_reason: 'tool_calls' },
+      ],
+      usage: json.usage,
+    }),
+  )
+  http.mockResolvedValueOnce(Response.json(json))
+  const port = openAICompatible({ ...config, transport: http })
+  await eventsOf(port, withTools)
+  const follow = await eventsOf(port, {
+    ...withTools,
+    id: 'model-2',
+    tools: [],
+    definitions: [],
+    history: [{ action, result: '2.0.0' }],
+  })
+  expect(http).toHaveBeenCalledTimes(2)
+  expect(follow.at(-1)).toMatchObject({ reply: { kind: 'text', text: 'hi' } })
+})
+test('queued calls are evicted after the bounded window', async () => {
+  let requests = 0
+  const port = openAICompatible({
+    ...config,
+    transport: async () => {
+      requests++
+      if (requests > 65) return Response.json(json)
+      const base = requests
+      return Response.json({
+        choices: [
+          {
+            message: {
+              content: null,
+              tool_calls: [
+                { ...call, id: 'call_' + base + '_a' },
+                { ...secondCall, id: 'call_' + base + '_b' },
+              ],
+            },
+            finish_reason: 'tool_calls',
+          },
+        ],
+        usage: json.usage,
+      })
+    },
+  })
+  for (let i = 0; i < 65; i++)
+    await eventsOf(port, { ...withTools, id: 'model-' + i, history: [] })
+  const after = await eventsOf(port, {
+    ...withTools,
+    id: 'model-end',
+    history: [
+      {
+        action: { name: 'fs.read', providerCallId: 'call_1_a', args: { path: 'VERSION' } },
+        result: '2.0.0',
+      },
+    ],
+  })
+  expect(requests).toBe(66)
+  expect(after.at(-1)).toMatchObject({ reply: { kind: 'text', text: 'hi' } })
+  const fresh = await eventsOf(port, {
+    ...withTools,
+    id: 'model-fresh',
+    history: [
+      {
+        action: { name: 'fs.read', providerCallId: 'call_65_a', args: { path: 'VERSION' } },
+        result: '2.0.0',
+      },
+    ],
+  })
+  expect(requests).toBe(66)
+  expect(fresh).toEqual([
+    {
+      type: 'completed',
+      reply: {
+        kind: 'tool',
+        action: { name: 'fs.read', providerCallId: 'call_65_b', args: { path: 'README' } },
+      },
+      usage: 0,
+    },
+  ])
+})
+test('an aborted run never receives a queued call', async () => {
+  const port = openAICompatible({
+    ...config,
+    transport: transport({
+      choices: [
+        { message: { content: null, tool_calls: [call, secondCall] }, finish_reason: 'tool_calls' },
+      ],
+      usage: json.usage,
+    }),
+  })
+  await eventsOf(port, withTools)
+  const c = new AbortController()
+  c.abort()
+  const events: ModelEvent[] = []
+  for await (const e of port.generate(
+    { ...withTools, id: 'model-2', history: [{ action, result: '2.0.0' }] },
+    { signal: c.signal },
+  ))
+    events.push(e)
+  expect(events).toEqual([{ type: 'error', code: 'cancelled', retryable: false }])
+})
 test.each([
   [call, call],
   [{ ...call, index: 1 }],
@@ -274,6 +452,11 @@ test.each([
   [{ ...call, function: { ...call.function, arguments: '{' } }],
   [{ ...call, function: { name: 'unknown', arguments: '{}' } }],
   [{ ...call, function: { ...call.function, arguments: 'null' } }],
+  [call, null as unknown as typeof call],
+  [call, { ...secondCall, function: null as unknown as typeof call.function }],
+  [call, { ...secondCall, index: -1 }],
+  [call, { ...secondCall, index: 1.5 }],
+  [call, { ...secondCall, index: 1025 }],
   [],
 ])('reject malformed, ambiguous or unauthorized tool calls %#', async (...tools) => {
   const events = await collect(
@@ -780,4 +963,32 @@ test.each([
 ])('text compatibility cannot relax tool stream validation %#', async (data) => {
   const events = await collect({ ...textStop, transport: async () => sse(data) }, withTools)
   expect(events.at(-1)).toEqual({ type: 'error', code: 'invalid_response', retryable: false })
+})
+
+test.each([400, 422])('only a rejected reasoning control falls back once on %i', async (status) => {
+  const http = transport(json).mockResolvedValueOnce(
+    Response.json(
+      { error: { param: 'reasoning_effort', message: 'unsupported parameter' } },
+      { status },
+    ),
+  )
+  const provider = openAICompatible({ ...config, transport: http })
+  for (let i = 0; i < 2; i++) {
+    const events = []
+    for await (const e of provider.generate({ ...input, reasoningEffort: 'high' }, { signal }))
+      events.push(e)
+    expect(events.at(-1)?.type).toBe('completed')
+  }
+  const requests = http.mock.calls.map(([, opts]) => JSON.parse(String(opts!.body)))
+  expect(requests).toHaveLength(3)
+  expect(requests[0]).toEqual({ ...requests[1], reasoning_effort: 'high' })
+  expect(requests[2]).toEqual(requests[1])
+})
+test('unrelated validation errors do not trigger further requests', async () => {
+  const http = transport(json).mockResolvedValueOnce(new Response('invalid model', { status: 400 }))
+  expect(
+    await collect({ ...config, transport: http }, { ...input, reasoningEffort: 'low' }),
+  ).toMatchObject([{ code: 'http_400' }])
+  expect(http).toHaveBeenCalledOnce()
+  expect(JSON.parse(String(http.mock.calls[0]![1]!.body)).reasoning_effort).toBe('low')
 })

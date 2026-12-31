@@ -167,3 +167,15 @@ The alpha.8 unit gate ran 635 tests across 23 executable files. It covered all 1
 | The CLI archive lacked a library entry point | Compile and run the external [SDK consumer](../tests/sdk/consumer.mts) against a separately installed archive |
 
 The local V3.1 gate ran 704 unit tests across 27 executable source files. All 1,996 statements, 1,536 branches, 398 functions and 1,715 lines were covered. All 12 independent checks passed. All 94 targeted kernel mutations were killed. Model adapters and transports were synthetic. Package verification and downstream application checks do not contribute to the unit coverage counters.
+
+## Body grants
+
+The shared workspace build passed 720 unit tests and 12 independent checks. All 28 executable sources reached 100% per file across 2,081 statements, 1,647 branches, 418 functions and 1,785 lines. Scripted models cover independent principals sharing a worker, private ownership, expiring loans, revoked approvals, receipt recovery, plugin isolation and explicit absence. The local CLI tests check automatic inspections, sensitive reviews, session cleanup and rejection of absolute or parent paths before approval.
+
+## Recoverable tool failures
+
+The regression suite covers synchronous adapters, plugins, Body failures, retry exhaustion and invalid fields. A synthetic compatible provider checks the tool call ID and chooses another action. Tests also verify redaction, terminal display, explicit no-effect write failures and uncertain write reconciliation. The local gate passed 734 unit tests and 12 independent checks with all 28 executable sources fully covered.
+
+## Reasoning effort
+
+The local suite passed 738 unit tests and 12 independent checks. Synthetic HTTP requests verify per-turn changes, unchanged messages and budgets, a single compatibility fallback for a rejected parameter, and no such fallback for an unrelated validation error.

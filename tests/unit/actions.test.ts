@@ -59,10 +59,10 @@ test('tool request needs registered name and exact string arguments', () => {
   expect(propose(read).pending).toMatchObject({ write: false })
   for (const action of [
     { ...read, name: 'nope' },
-    { ...read, args: {} },
-    { ...read, args: { path: 1 } },
+    { ...read, args: [] },
+    { ...read, args: 7 },
     { ...read, args: null },
-    { ...read, args: { extra: 'v' } },
+
     null,
   ]) {
     expect(propose(action as Action).output).toBe('invalid_tool')
@@ -107,7 +107,7 @@ test('preserve a tool outcome when pausing or exhausting budget', () => {
   expect(advance(advance(active, pause), observed).status).toBe('paused')
   const done = advance({ ...active, limits: { ...limits, steps: 1 } }, observed)
   expect(done.history).toHaveLength(1)
-  expect(done.output).toBe('budget_exhausted')
+  expect(done.output).toBe('step_limit_reached')
 })
 test('invalid text and missing model reply are rejected', () => {
   const pending = advance(begin(), claim)
@@ -128,4 +128,19 @@ test('reconciling a cancelled write can never enqueue another effect', () => {
   const end = advance(uncertain, { type: 'reconcile', id: 'tool-1', result: 'absent' })
   expect(end).toMatchObject({ status: 'cancelled', pending: null, step: 1 })
   expect(end.history[0]?.result).toBe('absent')
+})
+
+test('wrong fields are never executed or approved but count towards the turn', () => {
+  for (const args of [{}, { path: 1 }, { extra: 'v' }, { path: 'x', extra: 'y' }]) {
+    const state = propose({ ...read, args } as Action)
+    expect(state).toMatchObject({ used: 2, step: 2, approval: null, pending: { kind: 'model' } })
+    expect(JSON.parse(state.history[0]!.result).error.code).toBe('INVALID_ARGUMENTS')
+    expect(Object.values(state.history[0]!.action.args).every((v) => typeof v === 'string')).toBe(
+      true,
+    )
+  }
+  const first = advance(begin(), claim)
+  const last = propose({ ...write, args: {} }, { ...first, limits: { ...limits, steps: 1 } })
+  expect(last).toMatchObject({ used: 2, output: 'step_limit_reached', approval: null, pending: null })
+  expect(last.history).toHaveLength(1)
 })
