@@ -18,6 +18,7 @@ import {
   issueTransfer,
   transferOwner,
   type BodyGrant,
+  createContextArchive,
   createFridaySession,
   type FridayOptions,
 } from '@friday/agent'
@@ -293,7 +294,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
         apiKey,
         model,
         transport: io.transport,
-        limits: probe ? { steps: 1, reserve: 64 } : {},
+        ...(probe ? { limits: { steps: 1, reserve: 64 } } : { archive: createContextArchive() }),
         ...adapter,
         onModelStart: ui.onModelStart,
         onToolResult: ui.onToolResult,

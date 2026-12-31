@@ -1,7 +1,21 @@
 import type { ChatInput } from '@friday/protocol'
 import { compileContext, resolveManifest, systemPrompt, type PromptOptions } from '@friday/harness'
-import { augment, register } from './context.js'
+import { collect, place, register } from './context.js'
 export type { ContextProvider, ContextFragment } from './context.js'
+import {
+  compactor,
+  RECALL,
+  type Ask,
+  type CompactionEvent,
+  type ContextArchive,
+} from './compaction.js'
+export {
+  createContextArchive,
+  type CompactionEvent,
+  type ContextArchive,
+  type ContextBlock,
+  type ContextMessage,
+} from './compaction.js'
 import { routeTools } from './tools.js'
 export type { ToolProvider, HostTool, ToolContext } from './tools.js'
 import { plan, registry, type Plugin, type Contributions } from './extensions.js'
@@ -86,6 +100,12 @@ export interface RunOptions extends Contributions {
   instructionProviders?: readonly string[]
   /** Completed chat pairs from the same authorized conversation, oldest first. */
   previous?: readonly Turn[]
+  /**
+   * Record of this authorized conversation. Supplying one condenses old history
+   * when the context fills up and lets the model read the original text back.
+   */
+  archive?: ContextArchive
+  onCompaction?: (event: CompactionEvent) => void
   prompt?: PromptOptions
   body?: Body
   bodyAccess?: BodyGrant | BodyGrantSet | null
@@ -209,7 +229,6 @@ function configure(options: AgentOptions) {
       throw Error('INVALID_BODY_TOOL')
   }
   const baseCatalog = [...files, ...extra]
-  const directTools = [...(options.toolProviders ?? [])]
   const grants = new Set(options.grants)
   for (const name of access?.grant.capabilities ?? []) grants.add(name)
   function allowed(name: string) {
@@ -231,6 +250,7 @@ function configure(options: AgentOptions) {
     body: bodyId,
     template: 'chat@1',
   }
+  const directTools = [...(options.toolProviders ?? [])]
   const directContexts = [...(options.contextProviders ?? [])]
   const extensions = plan(options.plugins ?? [], baseVersions)
   const trusted = new Set(options.instructionProviders)
@@ -243,13 +263,17 @@ function configure(options: AgentOptions) {
     retries: 0,
     ...options.limits,
   }
+  if (options.archive && options.previous) throw Error('AMBIGUOUS_HISTORY')
   let turns = recent(limits.context, options.previous)
+  const memory =
+    options.archive && compactor(options.archive, limits.context, allowed, options.onCompaction)
+  if (memory) grants.add(RECALL)
   function start(run: string) {
     const scope = { ...base, run }
     const versions: Record<string, string> = { ...baseVersions }
     const catalog = [...baseCatalog]
     let body = baseBody
-    const tools = [...directTools]
+    const tools = [...directTools, ...(memory ? [memory.tools] : [])]
     const contexts = [...directContexts]
     const plugins = registry(timeout)
     let closing: Promise<void> | undefined
@@ -276,6 +300,59 @@ function configure(options: AgentOptions) {
         }
       })
     }
+    let conversation: ReturnType<NonNullable<typeof memory>['begin']> | undefined
+    if (memory)
+      log.subscribe(({ fact: { changes } }) => {
+        if (changes.status !== 'completed') return
+        try {
+          conversation!.finish(log.state().history, changes.output!)
+        } catch {
+          // The answer is already committed. Only the next turn's history is affected.
+        }
+      })
+    let spending = 0
+    function condense(input: ChatInput, signal: AbortSignal): Ask {
+      return async (system, user, budget) => {
+        const { used, reserved, limits } = log.state()
+        // Multi-byte text and hidden reasoning both cost more than the visible note.
+        const maxOutput = Math.min(
+          Math.max(limits.reserve, budget * 2),
+          limits.tokens - used - reserved,
+        )
+        if (maxOutput < budget) return undefined
+        options.onModelStart?.()
+        let usage = maxOutput
+        let text: string | undefined
+        try {
+          const request: ChatInput = {
+            id: input.id + '/compaction',
+            purpose: 'compaction',
+            system,
+            user,
+            maxOutput,
+            tools: [],
+            definitions: [],
+            history: [],
+            prompt: '',
+          }
+          for await (const event of provider.generate(request, { signal })) {
+            signal.throwIfAborted()
+            if (event.type === 'error') break
+            if (event.type !== 'completed') continue
+            if (Number.isSafeInteger(event.usage) && event.usage >= 0 && event.usage <= maxOutput)
+              usage = event.usage
+            if (event.reply.kind === 'text') text = event.reply.text.trim() || undefined
+            break
+          }
+        } catch {
+          // An unreported cost is charged in full. The caller falls back to an excerpt.
+        }
+        signal.throwIfAborted()
+        log.send('spend:' + ++spending, { type: 'spend', usage })
+        options.onCompaction?.({ type: 'usage', usage })
+        return text
+      }
+    }
     let started = false
     const discovery = new AbortController()
     const ports: Omit<AsyncPorts, 'execute' | 'body'> & { body?: Body } = {
@@ -286,19 +363,44 @@ function configure(options: AgentOptions) {
           }
         : provider,
       prepareInput:
-        contexts.length || extensions.length
+        memory || contexts.length || extensions.length
           ? async (input, signal) => {
-              const remaining = await augment(
+              const parts = await collect(input, scope, signal, contexts, trusted, timeout)
+              const size = () => JSON.stringify(input.history).length
+              const base = input.prompt.length - size()
+              const required = parts.filter((p) => p.required)
+              const space = limits.context - base - input.system!.length
+              // Required fragments come before history. History gives way, never the reverse.
+              const room = place(input, required, space)
+              if (room === undefined) return 'CONTEXT_LIMIT'
+              let summary = ''
+              let left: number
+              if (conversation) {
+                const history = log.state().history
+                const fitted = await conversation.fit(history, room, condense(input, signal))
+                if (!fitted) return 'CONTEXT_LIMIT'
+                input.history = fitted.history
+                input.previous = fitted.previous
+                summary = fitted.summary
+                left = room - fitted.size
+                // Offer recall only once there is something to read back.
+                if (!fitted.condensed) {
+                  input.definitions = input.definitions.filter((t) => t.name !== RECALL)
+                  input.tools = input.tools.filter((name) => name !== RECALL)
+                }
+              } else {
+                while (input.history.length && size() > room) input.history.shift()
+                if (size() > room) return 'CONTEXT_LIMIT'
+                left = room - size()
+              }
+              input.prompt = input.prompt.slice(0, base) + JSON.stringify(input.history)
+              left = place(
                 input,
-                scope,
-                signal,
-                contexts,
-                trusted,
-                limits.context,
-                timeout,
-              )
-              if (remaining === 'CONTEXT_LIMIT') return remaining
-              input.previous = recent(remaining, turns)
+                parts.filter((p) => !p.required),
+                left,
+              )!
+              if (summary) input.context = (input.context ? input.context + '\n' : '') + summary
+              if (!conversation) input.previous = recent(left, turns)
             }
           : undefined,
       allowed,
@@ -306,7 +408,14 @@ function configure(options: AgentOptions) {
       context(state, skills) {
         const system = prompt ? systemPrompt(prompt, state.manifest.tools) : ''
         const context = compileContext(
-          { ...state, limits: { ...state.limits, context: limits.context - system.length } },
+          {
+            ...state,
+            limits: {
+              ...state.limits,
+              // The compactor shortens history later and must first see all of it.
+              context: memory ? Infinity : limits.context - system.length,
+            },
+          },
           skills,
         )
         context.tokens += system.length
@@ -390,6 +499,7 @@ function configure(options: AgentOptions) {
             [...grants],
             versions,
           )
+          conversation = memory?.begin(user)
           runtime.start(user, manifest, limits)
         } catch (error) {
           await plugins.close()

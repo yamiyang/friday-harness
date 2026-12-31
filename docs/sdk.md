@@ -112,12 +112,42 @@ Pass `plugins: [notesPlugin(connect)]` in place of `...memory(notes)` and keep t
 The host controls scope, grants and instruction privileges. Bind private storage to the authorized identity and workspace. Validate access for every lookup, including model-supplied keys. Non-local scopes require an explicit Body or an explicit bodyAccess setting. Import adapters such as `LocalBody`, `connectDocker` and `connectSSH` from `fridai-sdk/body`. Local sessions using only host tools need no project directory.
 
 1. Before each inference, including after a tool result, providers receive the scope, current user text and step ID. The same fragment ID can recur on later steps. IDs must be unique within a provider on each step.
-2. The compiler reserves the base request and current tool history first. It admits whole required fragments, then whole optional fragments, ordered by descending priority with stable ties. Recent conversation pairs fit in the remaining space. The context estimator counts UTF-16 code units. It does not predict provider billing.
+2. The compiler reserves the base request, then whole required fragments. Current tool history gets the remaining space and gives way when it is short. Whole optional fragments and recent conversation pairs use what is left. Fragments follow descending priority with stable ties. The context estimator counts UTF-16 code units. It does not predict provider billing.
 3. Fragments default to data. The compatible adapter sends them as a separate user message before the current request. Only providers named in the host's `instructionProviders` list may use `trust: 'instruction'`. Never use instruction privileges for retrieved notes. Invalid context stops inference with `CONTEXT_ERROR`. Required overflow returns `CONTEXT_LIMIT`.
 4. Tools have required string fields. Names must remain unique when dots become underscores on the wire. A write requires `approval: true`. In a session, pass a reviewer as the second argument to `send`. Missing approval denies the action. In a single run, inspect `state.approval` and call `approve` or `deny` with the exact action and tool step ID.
 5. Use `operationId` for idempotency and `executionId` for a particular attempt. Return a string receipt. If a dispatched write loses its receipt, the run enters `needs_reconciliation`. Implement `inspect(executionId)` and call `reconcileBody()` on the original session or run. Only a matching completed receipt can resolve the uncertainty. Never repeat a write to find out whether it succeeded.
 
 Use `onToolResult` for committed tool observations and `subscribe` on a single run for journal events. Replay reconstructs committed state without invoking providers. Run journals and cached receipts live in memory. The application owns durable knowledge, scheduling and cross-run accounting.
+
+## Long conversations
+
+Pass an `archive` to condense old history instead of dropping it. `createContextArchive()` keeps the record in memory. Implement `ContextArchive` to persist it. An archive belongs to one authorized conversation. Supply a new one when that authorization ends. It cannot be combined with `previous`.
+
+```ts
+import { createContextArchive, createFridaySession } from 'fridai-sdk'
+
+const session = createFridaySession({
+  provider,
+  archive: createContextArchive(),
+  onCompaction: (event) => console.error(event.type),
+})
+```
+
+The space for history is what remains after instructions, tools and required fragments. Work starts when history passes 85 percent of it.
+
+1. Shorten old tool output first. This needs no model call. It is kept only if it frees enough space.
+2. Otherwise write one level 1 block covering every message since the last block. The newest messages, up to 30 percent of the space, stay verbatim. The current request always stays.
+3. Keep at most three blocks per level. A fourth merges the two oldest into the next level, carrying upward. From old to new, levels never rise.
+4. When all blocks together pass a quarter of the context, up to 24,000, the oldest absorbs its neighbour.
+
+The engine picks each merge. The model only writes the note. A first note targets 3,000 characters and a merged one 1,500, less in a context below 60,000. A note over budget by a quarter is returned for shortening at most twice, then cut. If the model fails or the token budget cannot cover the call, the engine stores an excerpt and the task continues.
+
+- **Originals** — Every message and block stays in the archive with its lineage. Once history has been condensed, the model can read them through the built-in `context.recall` tool using references such as `B#3`, `msg#12` or `msg#12-20`. Results are paged. Notes are lossy, so the model must recall exact wording. Text from a tool that is no longer granted is withheld.
+- **Provider calls** — Summary requests carry `purpose: 'compaction'`. Their text is never sent to `onEvent`. Wrappers that display output must check the field.
+- **Cost** — Summary tokens count toward `limits.tokens`. `onModelStart` runs before each request and `onCompaction` reports `{ type: 'usage', usage }` after it. An unreported cost is charged in full.
+- **Failed turns** — A turn is added to the archive when it completes, or earlier if it needed condensing.
+
+`CONTEXT_LIMIT` now means the request, instructions and required fragments cannot fit by themselves.
 
 ## Transfer Bodies to an agent
 
@@ -154,18 +184,23 @@ SSH, Docker and remote workers connect on first use. An unreachable one fails th
 
 An agent can run with no execution environment. Set `bodyAccess: null` to disable Body tools explicitly while retaining separately granted plugins. To provide a workspace, the trusted host chooses an adapter, binds its owner and issues a handle for the caller. Never let the model or a client choose the owner, principal or review policy.
 
-| Relationship | Default approval | Requirement |
-| --- | --- | --- |
-| `private` | Automatic inside the grant | The principal owns the Body |
-| `shared` | Review sensitive actions | Each principal gets a separate grant |
-| `borrowed` | Review each action | Set a future `expiresAt` in epoch milliseconds |
+| Relationship | Default approval           | Requirement                                    |
+| ------------ | -------------------------- | ---------------------------------------------- |
+| `private`    | Automatic inside the grant | The principal owns the Body                    |
+| `shared`     | Review sensitive actions   | Each principal gets a separate grant           |
+| `borrowed`   | Review each action         | Set a future `expiresAt` in epoch milliseconds |
 
 ```js
 import { createBodyAuthority, createFridaySession } from 'fridai-sdk'
 import { LocalBody } from 'fridai-sdk/body'
 
 export async function readProject(provider, root, message) {
-  const owner = { tenant: 'local', workspace: 'project', principal: 'user', session: crypto.randomUUID() }
+  const owner = {
+    tenant: 'local',
+    workspace: 'project',
+    principal: 'user',
+    session: crypto.randomUUID(),
+  }
   const body = new LocalBody({ scope: owner, root })
   const scope = { ...owner, principal: 'friday', run: crypto.randomUUID() }
   const grant = createBodyAuthority(body, owner).issue({

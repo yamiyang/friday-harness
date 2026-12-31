@@ -141,6 +141,7 @@ export function display(io: ConsoleIO, quiet: boolean, verbose: boolean, apiKey:
       const messages: Record<string, string> = {
         step_limit_reached:
           'Step limit reached (' + steps + ' steps). The agent stopped before finishing.',
+        CONTEXT_LIMIT: 'The request does not fit in the context. Shorten it and try again.',
         budget_exhausted: 'Output token budget exhausted before the agent finished.',
       }
       return paint(31, 'FridAI failed · ' + (messages[reason] ?? reason)) + '\n'
