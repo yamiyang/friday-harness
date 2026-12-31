@@ -1391,11 +1391,11 @@ test('reaching the default step limit reports a clear message', async () => {
   const t = setup(
     ['run', 'loop'],
     undefined,
-    ...Array.from({ length: 100 }, () => tool('fs_read', { path: 'VERSION' })),
+    ...Array.from({ length: 300 }, () => tool('fs_read', { path: 'VERSION' })),
   )
   expect(await t.run()).toBe(1)
-  expect(t.errors()).toContain('Step limit reached (100 steps)')
-}, 20000)
+  expect(t.errors()).toContain('Step limit reached (300 steps)')
+}, 30000)
 
 test('a system message goes to the progress stream and never into the answer', async () => {
   const t = setup(['chat'], settings, ...Array.from({ length: 8 }, () => text()))
