@@ -217,8 +217,10 @@ export function compactor(
       const previous: Turn[] = pairs.map((p) => p.turn)
       const recent = steps.map((s) => s.entry)
       const size = summary.length + JSON.stringify(previous).length + JSON.stringify(recent).length
-      // A stopped turn points to its original messages, so it needs recall as well.
-      condensed ||= !!summary || previous.some((p) => p.assistant.startsWith(STOPPED))
+      // The note of a stopped turn can point to original messages, so it needs recall as well.
+      condensed ||=
+        !!summary ||
+        previous.some(({ assistant: a }) => a.startsWith(STOPPED) && a.includes(RECALL))
       return { steps, summary, previous, history: recent, size, condensed }
     }
     async function compact(history: readonly History[], room: number, ask: Ask) {

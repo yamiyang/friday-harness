@@ -267,7 +267,10 @@ test('subdirectory checks are component based, with no parent access or command 
     })
     const state = await a.run('go')
     expect(state.manifest.tools.map((t) => t.name)).toEqual(['fs.write'])
-    expect(state.output).toBe(path === 'home/alice/a' ? 'ok' : 'denied')
+    expect(state.output).toBe('ok')
+    const { result } = state.history[0]!
+    if (path === 'home/alice/a') expect(result).toMatch(/^written/)
+    else expect(JSON.parse(result).error.code).toBe('INVALID_PATH')
   }
   expect(body.calls).toHaveLength(1)
 })

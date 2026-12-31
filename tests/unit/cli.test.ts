@@ -356,7 +356,7 @@ test('a read trace identifies the virtual path without injecting a terminal cont
     tool('fs_read', { path: 'VERSION\u001b' }),
     text(),
   )
-  expect(await t.run()).toBe(1)
+  expect(await t.run()).toBe(0)
   expect(t.errors()).toContain('fs.read("VERSION\\u001b")')
   expect(t.errors()).not.toContain('\u001b')
 })
@@ -1372,9 +1372,11 @@ test.each(['../outside', '/etc/passwd'])(
       t.io.interactive = true
       const body = new MockBody()
       t.io.openBody = async () => ({ body, close: vi.fn() })
-      expect(await t.run()).toBe(1)
+      expect(await t.run()).toBe(0)
       expect(t.io.ask).not.toHaveBeenCalled()
       expect(body.calls).toEqual([])
+      // The model learns why and can choose a path that works.
+      expect(t.body(1).messages.at(-1).content).toContain('INVALID_PATH')
     }
   },
 )

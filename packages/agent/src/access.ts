@@ -227,7 +227,7 @@ export function createBodyAuthority(
       },
       request(action) {
         if (!consent) throw Error('NO_OWNER_KEY')
-        if (decision(action) === 'deny') throw Error('BODY_ACCESS_DENIED')
+        if (decision(action) === 'deny' || stray(action)) throw Error('BODY_ACCESS_DENIED')
         const time = now()
         for (const [key, old] of requests) if (old.expiresAt <= time) requests.delete(key)
         const id = crypto.randomUUID()
@@ -255,15 +255,16 @@ export function createBodyAuthority(
       return !revoked
     }
     if (!active()) throw Error('INVALID_BODY_GRANT')
+    // A file path this grant can never reach, such as an absolute one.
+    function stray({ name, args }: Action) {
+      if (name === 'sandbox.exec') return false
+      const path = args.path!
+      return !relative(path) || (directory !== undefined && !path.startsWith(directory + '/'))
+    }
     function decision(action: Action) {
-      const path = action.args.path!
-      if (
-        !active() ||
-        !grant.capabilities.some((n) => n === action.name) ||
-        (action.name !== 'sandbox.exec' &&
-          (!relative(path) || (directory !== undefined && !path.startsWith(directory + '/'))))
-      )
-        return 'deny'
+      if (!active() || !grant.capabilities.some((n) => n === action.name)) return 'deny'
+      // Nothing runs for it. The model gets an error and can correct the path.
+      if (stray(action)) return 'approve'
       if (approval === 'always' || (approval === 'sensitive' && needsReview(action)))
         return 'review'
       return 'approve'
@@ -284,13 +285,18 @@ export function createBodyAuthority(
         const verdict = decision(request.action)
         if (verdict === 'deny') throw Error('BODY_ACCESS_DENIED')
         // The body checks the signature itself. A borrower's own decision is not enough.
-        if (verdict === 'review' && consent && !consume(request.action))
+        const code = stray(request.action)
+          ? ('INVALID_PATH' as const)
+          : verdict === 'review' && consent && !consume(request.action)
+            ? ('UNAVAILABLE' as const)
+            : undefined
+        if (code)
           yield {
             type: 'failed',
             executionId: request.executionId,
             retryable: false,
             outcome: 'not_applied',
-            code: 'UNAVAILABLE',
+            code,
           }
         else
           yield* body.execute({ ...request, scope: { ...worker, run: request.scope.run } }, signal)

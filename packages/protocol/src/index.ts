@@ -141,6 +141,8 @@ export interface BodyRequest {
 }
 const toolErrors = {
   INVALID_ARGUMENTS: 'Check the tool schema and correct the arguments. The tool did not run.',
+  INVALID_PATH:
+    'File tools accept only relative paths inside the allowed workspace directory. The tool did not run.',
   NOT_FOUND: 'No matching item was found. Check the reference or use a different source.',
   UNAVAILABLE:
     'The requested resource is unavailable. Use another permitted source or answer without it.',
