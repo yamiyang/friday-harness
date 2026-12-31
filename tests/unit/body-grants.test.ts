@@ -125,7 +125,7 @@ test('private access executes even a sensitive write without a user decision, ke
     bodyGrant: bodyAccess.id,
   })
   expect(state.output).toBe('denied')
-  expect(review).toHaveBeenCalledExactlyOnceWith(note)
+  expect(review).toHaveBeenCalledExactlyOnceWith(note, expect.any(AbortSignal))
   expect(handler).not.toHaveBeenCalled()
 })
 test('multiple subjects share a workspace but their authority, journal identities and receipts stay separate', async () => {
@@ -167,7 +167,7 @@ test('sensitive by default for shared, always by default for borrowed, explicit 
     bodyAccess: shared,
   })
   expect((await alice.send('edit', review)).status).toBe('completed')
-  expect(review).toHaveBeenCalledExactlyOnceWith(write)
+  expect(review).toHaveBeenCalledExactlyOnceWith(write, expect.any(AbortSignal))
   const borrowed = authority.issue({
     ...guest,
     relationship: 'borrowed',

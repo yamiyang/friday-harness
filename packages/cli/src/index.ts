@@ -93,10 +93,15 @@ export async function main() {
     },
     write: (text) => stdout.write(text),
     error: (text) => stderr.write(text),
-    ask(prompt) {
+    ask(prompt, signal) {
       return new Promise((resolve) => {
         const reader = createInterface({ input: stdin, output: stderr, historySize: 0 })
-        reader.once('close', () => resolve(undefined))
+        const stop = () => reader.close()
+        signal?.addEventListener('abort', stop, { once: true })
+        reader.once('close', () => {
+          signal?.removeEventListener('abort', stop)
+          resolve(undefined)
+        })
         reader.question(prompt, (answer) => {
           resolve(answer)
           reader.close()
