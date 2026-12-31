@@ -170,3 +170,9 @@ A failed call can still produce a useful turn. Friday records an observation for
 Import `ToolFailure` from the SDK and throw `new ToolFailure('CONFLICT')` only when the adapter can guarantee that no change took place. A Body can instead emit a failed event with `outcome: 'not_applied'`. Other supported codes are `INVALID_ARGUMENTS`, `NOT_FOUND`, `UNAVAILABLE` and `TOOL_FAILED`. The runtime uses fixed messages to keep exception text and stack traces out of model input. Ordinary string results retain their original content.
 
 Failed observations carry `failed: true` in history and pass a third argument of `true` to `onToolResult`. Store that flag separately from tool output. A file can contain arbitrary JSON. A cancelled run, a denied or revoked grant, or a write with unknown effects still stops automatic execution. Reconcile uncertain writes before continuing.
+
+## Reasoning effort
+
+A trusted host can set `reasoningEffort: () => 'high'` on a session. The callback can return `low`, `medium`, `high` or `undefined`. Injected providers receive the value on `ChatInput.reasoningEffort`. Compatible requests carry `reasoning_effort` only when a value is supplied. This request does not guarantee that the model will honor it. The default CLI supplies no value.
+
+For HTTP 400 or 422 explicitly reporting an unsupported effort parameter, the adapter omits the field and resubmits once under the same deadline. That adapter instance omits the field on future requests. The fallback does not change prompts, output limits, permissions or tools.

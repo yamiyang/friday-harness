@@ -1,3 +1,4 @@
+import type { ChatInput } from '@friday/protocol'
 import { compileContext, resolveManifest, systemPrompt, type PromptOptions } from '@friday/harness'
 import { augment, register } from './context.js'
 export type { ContextProvider, ContextFragment } from './context.js'
@@ -82,6 +83,7 @@ export interface RunOptions extends Contributions {
   reviewReads?: boolean
   root?: string
   limits?: Partial<Limits>
+  reasoningEffort?: () => ChatInput['reasoningEffort']
   onModelStart?: () => void
   onEvent?: (event: ModelEvent) => void
 }
@@ -250,7 +252,12 @@ function configure(options: AgentOptions) {
     let started = false
     const discovery = new AbortController()
     const ports: Omit<AsyncPorts, 'execute' | 'body'> & { body?: Body } = {
-      model: provider,
+      model: options.reasoningEffort
+        ? {
+            generate: (input, request) =>
+              provider.generate({ ...input, reasoningEffort: options.reasoningEffort!() }, request),
+          }
+        : provider,
       prepareInput:
         contexts.length || extensions.length
           ? async (input, signal) => {

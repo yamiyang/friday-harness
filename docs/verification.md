@@ -175,3 +175,7 @@ The shared workspace build passed 720 unit tests and 12 independent checks. All 
 ## Recoverable tool failures
 
 The regression suite covers synchronous adapters, plugins, Body failures, retry exhaustion and invalid fields. A synthetic compatible provider checks the tool call ID and chooses another action. Tests also verify redaction, terminal display, explicit no-effect write failures and uncertain write reconciliation. The local gate passed 734 unit tests and 12 independent checks with all 28 executable sources fully covered.
+
+## Reasoning effort
+
+The local suite passed 738 unit tests and 12 independent checks. Synthetic HTTP requests verify per-turn changes, unchanged messages and budgets, a single compatibility fallback for a rejected parameter, and no such fallback for an unrelated validation error.

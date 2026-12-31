@@ -285,3 +285,16 @@ test('invalid prior chat roles cannot reach the model', () => {
     ).toThrow('INVALID_HISTORY')
   expect(transport).not.toHaveBeenCalled()
 })
+
+test('a host can select reasoning effort without modifying actor messages or budget', async () => {
+  const transport = mock(text, text)
+  const session = createFridaySession({ ...options, transport, reasoningEffort: () => effort })
+  let effort: 'medium' | 'high' = 'medium'
+  await session.send('one')
+  effort = 'high'
+  await session.send('two')
+  const [a, b] = transport.mock.calls.map(([, opts]) => JSON.parse(String(opts!.body)))
+  expect([a.reasoning_effort, b.reasoning_effort]).toEqual(['medium', 'high'])
+  expect(a.messages[0]).toEqual(b.messages[0])
+  expect(a.max_completion_tokens).toEqual(b.max_completion_tokens)
+})

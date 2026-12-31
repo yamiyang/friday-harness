@@ -195,6 +195,7 @@ export function openAICompatible(options: CompatibleOptions): ModelProvider {
     throw Error('INVALID_CONFIG')
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2147483647)
     throw Error('INVALID_CONFIG')
+  let acceptsEffort = true
   async function* generate(
     input: ChatInput,
     { signal }: { signal: AbortSignal },
@@ -211,25 +212,45 @@ export function openAICompatible(options: CompatibleOptions): ModelProvider {
     let received = false
     try {
       deadline.throwIfAborted()
-      const response = await headers(
-        transport(url, {
-          method: 'POST',
-          redirect: 'error',
-          signal: deadline,
-          headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model,
-            stream,
-            ...(stream ? { stream_options: { include_usage: true } } : {}),
-            [tokenParameter]: input.maxOutput,
-            messages: messages(input),
-            ...(tools.length ? { tools, parallel_tool_calls: false } : {}),
+      const send = (effort?: ChatInput['reasoningEffort']) =>
+        headers(
+          transport(url, {
+            method: 'POST',
+            redirect: 'error',
+            signal: deadline,
+            headers: { Authorization: 'Bearer ' + apiKey, 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              model,
+              reasoning_effort: effort,
+              stream,
+              ...(stream ? { stream_options: { include_usage: true } } : {}),
+              [tokenParameter]: input.maxOutput,
+              messages: messages(input),
+              ...(tools.length ? { tools, parallel_tool_calls: false } : {}),
+            }),
           }),
-        }),
-        deadline,
-      )
+          deadline,
+        )
+      const effort = acceptsEffort ? input.reasoningEffort : undefined
+      let response = await send(effort)
       received = true
       deadline.throwIfAborted()
+      // Retry only an explicit parameter rejection before inference. Both requests share one deadline.
+      if (effort && (response.status === 400 || response.status === 422)) {
+        const reason = await response.text()
+        if (
+          !/reasoning_effort/i.test(reason) ||
+          !/unsupported|not supported|does not support|unknown parameter|unrecognized|not permitted|not allowed|extra_forbidden/i.test(
+            reason,
+          )
+        ) {
+          yield fault('http_' + response.status)
+          return
+        }
+        deadline.throwIfAborted()
+        acceptsEffort = false
+        response = await send()
+      }
       if (!response.ok) {
         const status = response.status
         if (response.body) release(response.body)

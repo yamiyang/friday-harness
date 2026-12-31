@@ -107,6 +107,7 @@ export function digest(value: unknown) {
 
 export type Turn = { user: string; assistant: string }
 export type ChatInput = ModelInput & {
+  reasoningEffort?: 'low' | 'medium' | 'high'
   context?: string
   system?: string
   definitions: Tool[]

@@ -781,3 +781,31 @@ test.each([
   const events = await collect({ ...textStop, transport: async () => sse(data) }, withTools)
   expect(events.at(-1)).toEqual({ type: 'error', code: 'invalid_response', retryable: false })
 })
+
+test.each([400, 422])('only a rejected reasoning control falls back once on %i', async (status) => {
+  const http = transport(json).mockResolvedValueOnce(
+    Response.json(
+      { error: { param: 'reasoning_effort', message: 'unsupported parameter' } },
+      { status },
+    ),
+  )
+  const provider = openAICompatible({ ...config, transport: http })
+  for (let i = 0; i < 2; i++) {
+    const events = []
+    for await (const e of provider.generate({ ...input, reasoningEffort: 'high' }, { signal }))
+      events.push(e)
+    expect(events.at(-1)?.type).toBe('completed')
+  }
+  const requests = http.mock.calls.map(([, opts]) => JSON.parse(String(opts!.body)))
+  expect(requests).toHaveLength(3)
+  expect(requests[0]).toEqual({ ...requests[1], reasoning_effort: 'high' })
+  expect(requests[2]).toEqual(requests[1])
+})
+test('unrelated validation errors do not trigger further requests', async () => {
+  const http = transport(json).mockResolvedValueOnce(new Response('invalid model', { status: 400 }))
+  expect(
+    await collect({ ...config, transport: http }, { ...input, reasoningEffort: 'low' }),
+  ).toMatchObject([{ code: 'http_400' }])
+  expect(http).toHaveBeenCalledOnce()
+  expect(JSON.parse(String(http.mock.calls[0]![1]!.body)).reasoning_effort).toBe('low')
+})
