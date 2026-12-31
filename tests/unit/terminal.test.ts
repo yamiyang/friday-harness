@@ -173,11 +173,15 @@ test('the LocalBody mode is read and saved for this account', async () => {
   host.argv = ['node', 'friday', 'body', 'mode', 'private']
   await main()
   expect(host.exitCode).toBe(0)
-  expect(lifecycle.savePolicy).toHaveBeenCalledWith('/fake-home', { relationship: 'private' })
+  expect(lifecycle.savePolicy).toHaveBeenCalledWith(
+    '/fake-home',
+    { relationship: 'private' },
+    undefined,
+  )
   lifecycle.readPolicy.mockReturnValue({ relationship: 'private' })
-  host.argv = ['node', 'friday', 'body', 'mode', '--json']
+  host.argv = ['node', 'friday', 'body', 'mode', '--json', '--being', 'River']
   await main()
-  expect(lifecycle.readPolicy).toHaveBeenCalledWith('/fake-home')
+  expect(lifecycle.readPolicy).toHaveBeenCalledWith('/fake-home', 'River')
   expect(host.stdout.write).toHaveBeenLastCalledWith(expect.stringContaining('private'))
 })
 test('failed registry writes clean up the private temporary file', async () => {

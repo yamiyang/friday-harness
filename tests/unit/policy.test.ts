@@ -58,6 +58,33 @@ test('a saved mode survives a new process and stays private to the account', () 
   })
   expect(readdirSync(home + '/.friday')).toEqual(['local-body.json'])
 })
+test('each Being keeps its own mode and none inherits the setting of Friday Agent', () => {
+  const home = directory()
+  saveLocalPolicy(home, { relationship: 'private' })
+  for (const name of ['River', '小满', '../River', '']) {
+    expect(readLocalPolicy(home, name)).toEqual({ relationship: 'shared' })
+    saveLocalPolicy(home, { relationship: 'borrowed', expiresAt: name.length }, name)
+  }
+  saveLocalPolicy(home, { relationship: 'shared' }, 'River')
+  expect(readLocalPolicy(home)).toEqual({ relationship: 'private' })
+  expect(readLocalPolicy(home, 'River')).toEqual({ relationship: 'shared' })
+  expect(readLocalPolicy(home, '小满')).toEqual({ relationship: 'borrowed', expiresAt: 2 })
+  const dir = home + '/.friday/local-body/'
+  const files = readdirSync(dir)
+  expect(files).toHaveLength(4)
+  expect(readdirSync(home + '/.friday').sort()).toEqual(['local-body', 'local-body.json'])
+  const [first, second] = files as [string, string]
+  writeFileSync(dir + first, readFileSync(dir + second))
+  const failures = ['River', '小满', '../River', ''].filter((name) => {
+    try {
+      readLocalPolicy(home, name)
+      return false
+    } catch {
+      return true
+    }
+  })
+  expect(failures).toHaveLength(1)
+})
 test('only a bounded lease can be borrowed and it ends at its deadline', () => {
   const lease = createLocalPolicy('borrowed', 2, 1000)
   expect(lease).toEqual({ relationship: 'borrowed', expiresAt: 7201000 })
@@ -162,7 +189,7 @@ test('body mode shows and saves each relationship without a model profile', asyn
   const { io, run } = setup()
   expect((await run('body', 'mode')).out).toMatch(/^shared\nSensitive/)
   expect((await run('body', 'mode', 'private')).out).toMatch(/^private\nEvery action runs without/)
-  expect(io.savePolicy).toHaveBeenLastCalledWith({ relationship: 'private' })
+  expect(io.savePolicy).toHaveBeenLastCalledWith({ relationship: 'private' }, undefined)
   vi.useFakeTimers({ now: 0 })
   expect((await run('body', 'mode', 'borrowed', '--hours', '2')).out).toContain(
     'borrowed · until 1970-01-01T02:00:00.000Z',
@@ -174,6 +201,21 @@ test('body mode shows and saves each relationship without a model profile', asyn
   })
   vi.setSystemTime(7200000)
   expect((await run('body', 'mode')).out).toContain('The lease has ended')
+})
+test('body mode names one Being and leaves Friday Agent alone', async () => {
+  const { io, run } = setup()
+  expect((await run('body', 'mode', 'private', '--being', '小满')).out).toMatch(
+    /^小满 · private\nEvery action runs without/,
+  )
+  expect(io.savePolicy).toHaveBeenLastCalledWith({ relationship: 'private' }, '小满')
+  expect(JSON.parse((await run('body', 'mode', '--being', '小满', '--json')).out)).toEqual({
+    being: '小满',
+    relationship: 'private',
+    active: true,
+  })
+  expect(io.readPolicy).toHaveBeenLastCalledWith('小满')
+  expect((await run('body', 'mode', 'private', '--being', ' ')).code).toBe(2)
+  expect((await run('run', 'hi', '--being', '小满')).code).toBe(2)
 })
 test('invalid modes and failed storage change nothing', async () => {
   const { io, run } = setup()

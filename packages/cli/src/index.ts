@@ -73,8 +73,8 @@ export async function main() {
       })
     },
     readConfig: () => read(file),
-    readPolicy: () => readLocalPolicy(homedir()),
-    savePolicy: (policy) => saveLocalPolicy(homedir(), policy),
+    readPolicy: (being) => readLocalPolicy(homedir(), being),
+    savePolicy: (policy, being) => saveLocalPolicy(homedir(), policy, being),
     readBodies: () => read(bodies),
     saveBodies(value) {
       mkdirSync(dir, { recursive: true, mode: 0o700 })

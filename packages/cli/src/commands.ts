@@ -25,8 +25,8 @@ export interface ConsoleIO {
   env: Record<string, string | undefined>
   now(): number
   interactive: boolean
-  readPolicy?(): LocalPolicy
-  savePolicy?(policy: LocalPolicy): void
+  readPolicy?(being?: string): LocalPolicy
+  savePolicy?(policy: LocalPolicy, being?: string): void
   readBodies?(): string | undefined
   saveBodies?(data: string): void
   readConfig(): string | undefined
@@ -85,15 +85,23 @@ function lease(policy: LocalPolicy) {
     ? ' · until ' + new Date(policy.expiresAt).toISOString()
     : ''
 }
-function mode(io: ConsoleIO, name?: string, hours?: string, json?: boolean) {
+function mode(
+  io: ConsoleIO,
+  {
+    prompt: name,
+    hours,
+    being,
+    json,
+  }: { prompt?: string; hours?: string; being?: string; json?: boolean },
+) {
   let policy: LocalPolicy
   if (name === undefined) {
     if (hours !== undefined) throw new BodyError('INVALID_LOCAL_POLICY')
-    policy = io.readPolicy!()
+    policy = io.readPolicy!(being)
   } else {
     policy = createLocalPolicy(name, hours === undefined ? undefined : Number(hours))
     try {
-      io.savePolicy!(policy)
+      io.savePolicy!(policy, being)
     } catch {
       throw new BodyError('POLICY_IO')
     }
@@ -101,8 +109,9 @@ function mode(io: ConsoleIO, name?: string, hours?: string, json?: boolean) {
   const active = localPolicyActive(policy)
   io.write(
     (json
-      ? JSON.stringify({ ...policy, active })
-      : policy.relationship +
+      ? JSON.stringify({ being, ...policy, active })
+      : (being === undefined ? '' : clean(being) + ' · ') +
+        policy.relationship +
         lease(policy) +
         '\n' +
         (active ? modes[policy.relationship] : 'The lease has ended. LocalBody is unavailable.')) +
@@ -129,7 +138,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
     const { command, json, verbose, trust } = args
     if (args.key === 'body mode') {
       diagnostic = 'INVALID_LOCAL_POLICY'
-      mode(io, args.prompt, args.hours, json)
+      mode(io, args)
       return 0
     }
     if (command === 'body') {

@@ -121,7 +121,7 @@ Use `onToolResult` for committed tool observations and `subscribe` on a single r
 
 ## Read the saved LocalBody mode
 
-`fridai-sdk/body` exports `readLocalPolicy(home)`, `saveLocalPolicy(home, policy)`, `createLocalPolicy(relationship, hours)` and `localPolicyActive(policy)`. A personal host uses them to honor the mode saved by `friday body mode`. The policy is a preference, not a grant. Issue a new grant from it at runtime. For `private`, bind the Body to the agent's own principal.
+`fridai-sdk/body` exports `readLocalPolicy(home, being?)`, `saveLocalPolicy(home, policy, being?)`, `createLocalPolicy(relationship, hours)` and `localPolicyActive(policy)`. A personal host uses them to honor the mode saved by `friday body mode`. Pass the Being's exact name to read or change its own mode. Omit it for Friday Agent. The policy is a preference, not a grant. Issue a new grant from it at runtime. For `private`, bind the Body to the agent's own principal.
 
 ## Verify the distribution
 

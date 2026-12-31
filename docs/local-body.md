@@ -19,13 +19,15 @@ Try asking Friday to create a new `hello.txt` with the text `Hello, world!`. Thi
 
 ## Choose how much access to lend
 
-LocalBody starts out shared. Save a different mode for this account at any time.
+You own this computer. Lend it to Friday Agent and to each Being separately. Everyone starts out shared.
 
 ```sh
 friday body mode
 friday body mode private
 friday body mode borrowed --hours 8
 friday body mode shared
+friday body mode private --being River
+friday body mode --being River
 ```
 
 | Mode | Confirmation | Ends |
@@ -34,7 +36,9 @@ friday body mode shared
 | `shared` | Sensitive actions | When you choose another mode |
 | `borrowed` | Every action, including reads | After the lease, from 1 to 720 hours |
 
-Friday, Friday Being and the personal edition of Friday Chat read the same setting from `~/.friday/local-body.json`. It survives restarts and applies to every individual on this account. Each host issues a new runtime grant from it. A running `friday` session keeps the grant it started with.
+Without `--being` the command sets the mode for Friday Agent, which is the `friday` command itself. With `--being` it sets the mode for the Being with that exact name in `friday-being` and the personal edition of Friday Chat. No Being inherits another setting, including the one for Friday Agent. The command does not check that the name exists.
+
+Modes survive restarts. Friday Agent uses `~/.friday/local-body.json`. Each Being has its own file in `~/.friday/local-body/`, named by a digest of its name. Each host issues a new runtime grant from the saved mode. A running `friday` session keeps the grant it started with.
 
 An ended lease never turns back into shared access. `friday run` and `friday chat` stop with `BODY_LEASE_EXPIRED` until you renew it or choose another mode. An invalid file, a symbolic link or a file that other accounts can write stops the session with `INVALID_LOCAL_POLICY`. Saving a mode replaces the file. `--trust` skips confirmations for one invocation and cannot extend a lease. File tools stay inside the project in every mode. Host commands do not.
 
