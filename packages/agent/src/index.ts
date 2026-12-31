@@ -310,8 +310,37 @@ function configure(options: AgentOptions) {
           // The answer is already committed. Only the next turn's history is affected.
         }
       })
+    // Clients give up on a silent stream. While a summary is written, the agent says so
+    // in ordinary answer text that keeps growing, so no client needs special handling.
+    function notice(user: string, signal: AbortSignal) {
+      let timer: ReturnType<typeof setInterval> | undefined
+      function say(text: string) {
+        try {
+          signal.throwIfAborted()
+          onEvent?.({ type: 'text.delta', text })
+        } catch {
+          clearInterval(timer)
+        }
+      }
+      return {
+        open() {
+          if (timer) return
+          timer = setInterval(say, 10000, '…')
+          say(
+            /\p{Script=Han}/u.test(user)
+              ? '对话较长，正在压缩较早的内容…'
+              : 'This conversation is long. Condensing older content…',
+          )
+        },
+        close() {
+          if (!timer) return
+          clearInterval(timer)
+          say('\n\n')
+        },
+      }
+    }
     let spending = 0
-    function condense(input: ChatInput, signal: AbortSignal): Ask {
+    function condense(input: ChatInput, signal: AbortSignal, announce: () => void): Ask {
       return async (system, user, budget) => {
         const { used, reserved, limits } = log.state()
         // Multi-byte text and hidden reasoning both cost more than the visible note.
@@ -321,6 +350,7 @@ function configure(options: AgentOptions) {
         )
         if (maxOutput < budget) return undefined
         options.onModelStart?.()
+        announce()
         let usage = maxOutput
         let text: string | undefined
         try {
@@ -377,7 +407,10 @@ function configure(options: AgentOptions) {
               let left: number
               if (conversation) {
                 const history = log.state().history
-                const fitted = await conversation.arrange(history, room, condense(input, signal))
+                const { open, close } = notice(input.user, signal)
+                const fitted = await conversation
+                  .arrange(history, room, condense(input, signal, open))
+                  .finally(close)
                 if (!fitted) return 'CONTEXT_LIMIT'
                 input.history = fitted.history
                 input.previous = fitted.previous

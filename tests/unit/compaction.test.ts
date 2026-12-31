@@ -198,8 +198,11 @@ test('a full context becomes a first-level block and keeps the request and recen
   expect(note).toMatchObject({ definitions: [], history: [], maxOutput: 1000 })
   expect(note.system).toContain('main language of the source')
   expect(note.user).toMatch(/^msg#1 user\n整理资料\n\nmsg#2 tool\ndata\.read/)
-  // Summary text is host traffic. It never reaches the display callback.
-  expect(deltas.mock.calls.flat().some((e) => e.type === 'text.delta')).toBe(false)
+  // The agent announces the work as ordinary text. The summary itself never reaches the display.
+  const shown = deltas.mock.calls.flatMap(([e]) => (e.type === 'text.delta' ? [e.text] : []))
+  expect(shown.slice(0, 2)).toEqual(['对话较长，正在压缩较早的内容…', '\n\n'])
+  expect(new Set(shown).size).toBe(2)
+  expect(archive.messages(1, 99).some((x) => x.content.includes('正在压缩'))).toBe(false)
   expect(events.slice(0, 3)).toEqual([
     { type: 'started' },
     { type: 'usage', usage: 7 },
@@ -497,3 +500,52 @@ test('an archive replaces previous turns, survives a new session and cannot undo
     /^Reference data only.*\n.*HINT.*\nEarlier messages[^]*BLOCK$/,
   )
 })
+
+test.each(['finishes', 'closes', 'is cancelled'])(
+  'the notice grows during a slow summary until it %s',
+  async (end) => {
+    vi.useFakeTimers()
+    try {
+      let release = () => {}
+      const m = model(reads(30), async function* () {
+        await new Promise<void>((resolve) => (release = resolve))
+        yield { type: 'completed', usage: 1, reply: text('note') }
+      })
+      const shown: string[] = []
+      let closed = false
+      const run = createFriday(
+        options(m.provider, {
+          archive: createContextArchive(),
+          toolProviders: [reader([900])],
+          onEvent(event) {
+            if (event.type !== 'text.delta') return
+            if (closed) throw Error('closed')
+            shown.push(event.text)
+          },
+        }),
+      )
+      const result = run.run('go')
+      await vi.waitFor(() => expect(shown).toHaveLength(1))
+      await vi.advanceTimersByTimeAsync(20000)
+      const opening = ['This conversation is long. Condensing older content…', '…', '…']
+      expect(shown).toEqual(opening)
+      closed = end === 'closes'
+      if (end === 'is cancelled') run.cancel()
+      if (end !== 'finishes') {
+        await vi.advanceTimersByTimeAsync(20000)
+        expect(vi.getTimerCount()).toBe(0)
+      }
+      release()
+      const answer = setInterval(() => release(), 1)
+      await vi.advanceTimersByTimeAsync(1000)
+      clearInterval(answer)
+      const state = await result
+      expect(vi.getTimerCount()).toBe(0)
+      if (end === 'finishes') expect(shown.slice(0, 4)).toEqual([...opening, '\n\n'])
+      else expect(shown).toEqual(opening)
+      expect(state.status).toBe(end === 'is cancelled' ? 'cancelled' : 'completed')
+    } finally {
+      vi.useRealTimers()
+    }
+  },
+)

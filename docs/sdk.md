@@ -144,6 +144,7 @@ The engine picks each merge. The model only writes the note. A first note target
 
 - **Originals** — Every message and block stays in the archive with its lineage. Once history has been condensed, the model can read them through the built-in `context.recall` tool using references such as `B#3`, `msg#12` or `msg#12-20`. Results are paged. Notes are lossy, so the model must recall exact wording. Text from a tool that is no longer granted is withheld.
 - **Provider calls** — Summary requests carry `purpose: 'compaction'`. Their text is never sent to `onEvent`. Wrappers that display output must check the field.
+- **Notice** — While a summary is written, `onEvent` receives an ordinary `text.delta` that says so, in Chinese or English to match the request. It grows every ten seconds and ends with a blank line. Clients display it like any other text. It is not part of `output` or the archive.
 - **Cost** — Summary tokens count toward `limits.tokens`. `onModelStart` runs before each request and `onCompaction` reports `{ type: 'usage', usage }` after it. An unreported cost is charged in full.
 - **Failed turns** — A turn is added to the archive when it completes, or earlier if it needed condensing.
 
