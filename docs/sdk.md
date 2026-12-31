@@ -162,3 +162,11 @@ A handle works only in the issuing SDK instance, for its tenant, workspace, prin
 The host may set `approval` to `automatic`, `sensitive` or `always`. The session denies review requests without a callback. Restrict files to a relative subtree with `directory`. Paths stay relative to the workspace root. A subtree grant cannot include `sandbox.exec`. A local command runs on the host and can leave the workspace. Use Docker for isolation.
 
 Keep plugin permissions in `grants`. They cannot expand Body access. Omit `bodyAccess` to use the legacy adapter API. Combining it with `body`, `root`, `tools` or `reviewReads` fails at configuration time.
+
+## Recovering from tool failures
+
+A failed call can still produce a useful turn. Friday records an observation for an authorized tool with invalid fields, an unsuccessful read, or a write known to have had no effect. The next request includes the original call ID and a tool result such as `{"ok":false,"error":{"code":"NOT_FOUND","message":"No matching item was found. Check the reference or use a different source."}}`. The model can correct the request, use another authorized tool or answer with the available evidence. Every additional inference consumes the existing step and token budgets.
+
+Import `ToolFailure` from the SDK and throw `new ToolFailure('CONFLICT')` only when the adapter can guarantee that no change took place. A Body can instead emit a failed event with `outcome: 'not_applied'`. Other supported codes are `INVALID_ARGUMENTS`, `NOT_FOUND`, `UNAVAILABLE` and `TOOL_FAILED`. The runtime uses fixed messages to keep exception text and stack traces out of model input. Ordinary string results retain their original content.
+
+Failed observations carry `failed: true` in history and pass a third argument of `true` to `onToolResult`. Store that flag separately from tool output. A file can contain arbitrary JSON. A cancelled run, a denied or revoked grant, or a write with unknown effects still stops automatic execution. Reconcile uncertain writes before continuing.

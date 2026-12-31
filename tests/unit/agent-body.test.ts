@@ -160,7 +160,10 @@ test('a removed capability between model selection and approval prevents dispatc
   const agent = createFriday({ ...opts, body, grants: ['fs.write'], transport: http(write) })
   const pending = await agent.run('write')
   body.capabilities = async () => ['fs.read']
-  expect((await agent.approve('tool-1', pending.approval!)).output).toBe('body_unavailable')
+  const state = await agent.approve('tool-1', pending.approval!)
+  expect(state.output).toBe('OK')
+  expect(JSON.parse(state.history[0]!.result).error.code).toBe('UNAVAILABLE')
+  expect(state.history[0]!.result).not.toContain('secret')
   expect(requests).toEqual([])
   expect(agent.body.calls).toEqual([])
 })
@@ -171,7 +174,10 @@ test('an adapter failure during capability recheck cannot dispatch or expose det
   body.capabilities = async () => {
     throw Error('secret')
   }
-  expect((await agent.approve('tool-1', pending.approval!)).output).toBe('body_unavailable')
+  const state = await agent.approve('tool-1', pending.approval!)
+  expect(state.output).toBe('OK')
+  expect(JSON.parse(state.history[0]!.result).error.code).toBe('UNAVAILABLE')
+  expect(state.history[0]!.result).not.toContain('secret')
   expect(requests).toEqual([])
 })
 test('revocation during the final capability lookup prevents the action', async () => {
@@ -472,4 +478,44 @@ test('SDK hosts share the same sensitive-operation policy as the CLI', () => {
   expect(bodyApi.needsReview({ name: 'sandbox.exec', args: { command: 'npm install' } })).toBe(true)
   expect(bodyApi.needsReview({ name: 'fs.read', args: { path: '.env' } })).toBe(true)
   expect(bodyApi.needsReview({ name: 'mcp.lookup', args: {} })).toBe(true)
+})
+
+test('a failed read returns its exact call ID to the provider which can choose a different action', async () => {
+  const { body } = fixture()
+  const paths: string[] = []
+  body.execute = async function* ({ action, executionId }) {
+    paths.push(action.args.path!)
+    if (paths.length === 1) throw Error('private endpoint details')
+    yield { type: 'completed', executionId, result: 'found' }
+  }
+  const transport = http(call('fs_read', { path: 'a' }), call('fs_read', { path: 'b' }))
+  const onToolResult = vi.fn()
+  const app = createFriday({ ...opts, body, grants: ['fs.read'], transport, onToolResult })
+  const result = await app.run('go')
+  expect(result.output).toBe('OK')
+  expect(paths).toEqual(['a', 'b'])
+  const retry = JSON.parse(String(transport.mock.calls[1]![1]!.body)).messages.at(-1)
+  expect(retry).toMatchObject({ role: 'tool', tool_call_id: 'wire' })
+  expect(JSON.parse(retry.content)).toMatchObject({ ok: false, error: { code: 'TOOL_FAILED' } })
+  expect(onToolResult).toHaveBeenCalledTimes(2)
+  expect(onToolResult.mock.calls[0]![2]).toBe(true)
+  expect(onToolResult.mock.calls[1]![2]).toBeUndefined()
+  expect(JSON.stringify([app.events(), transport.mock.calls[1]])).not.toContain(
+    'private endpoint details',
+  )
+})
+test('a model can repair an invalid tool argument without invoking or approving the invalid proposal', async () => {
+  const { body, requests } = fixture()
+  const transport = http(call('fs_write', { content: 'x' }), write)
+  const review = vi.fn(async () => true)
+  const result = await createFridaySession({ ...opts, body, transport, grants: ['fs.write'] }).send(
+    'save',
+    review,
+  )
+  expect(result.output).toBe('OK')
+  expect(review).toHaveBeenCalledOnce()
+  expect(requests).toHaveLength(1)
+  const retry = JSON.parse(String(transport.mock.calls[1]![1]!.body)).messages.at(-1)
+  expect(JSON.parse(retry.content).error.code).toBe('INVALID_ARGUMENTS')
+  expect(result.history).toHaveLength(2)
 })

@@ -171,3 +171,7 @@ The local V3.1 gate ran 704 unit tests across 27 executable source files. All 1,
 ## Body grants
 
 The shared workspace build passed 720 unit tests and 12 independent checks. All 28 executable sources reached 100% per file across 2,081 statements, 1,647 branches, 418 functions and 1,785 lines. Scripted models cover independent principals sharing a worker, private ownership, expiring loans, revoked approvals, receipt recovery, plugin isolation and explicit absence. The local CLI tests check automatic inspections, sensitive reviews, session cleanup and rejection of absolute or parent paths before approval.
+
+## Recoverable tool failures
+
+The regression suite covers synchronous adapters, plugins, Body failures, retry exhaustion and invalid fields. A synthetic compatible provider checks the tool call ID and chooses another action. Tests also verify redaction, terminal display, explicit no-effect write failures and uncertain write reconciliation. The local gate passed 734 unit tests and 12 independent checks with all 28 executable sources fully covered.

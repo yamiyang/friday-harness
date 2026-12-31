@@ -1359,3 +1359,10 @@ test.each(['../outside', '/etc/passwd'])(
     }
   },
 )
+test('a rejected tool shows its error before the answer even with missing arguments', async () => {
+  const t = setup(['run', 'go'], settings, tool('fs_read', {}), text('done'))
+  t.io.interactive = true
+  expect(await t.run()).toBe(0)
+  expect(t.errors()).toContain('\x1b[31m↳ Result\x1b[0m  fs.read')
+  expect(t.errors()).toContain('INVALID_ARGUMENTS')
+})

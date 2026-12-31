@@ -37,7 +37,7 @@ export function scriptedModel(frames: Frame[], clock = new VirtualClock()) {
   }
 }
 import { MemoryStore, Registry } from '@friday/memory'
-import { journal, coordinator } from '@friday/runtime'
+import { journal, coordinator, WorkerLost } from '@friday/runtime'
 import type { Action, Limits } from '@friday/protocol'
 import type { Tool } from '@friday/protocol'
 export const mockTools: Tool[] = [
@@ -125,7 +125,7 @@ function session(scope: Scope, options: Options, registry: Registry) {
       const result = workspace.execute(a)
       if (drop) {
         drop = false
-        throw Error('WORKER_LOST')
+        throw new WorkerLost('WORKER_LOST')
       }
       return result
     }

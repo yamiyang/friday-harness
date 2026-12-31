@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest'
 import {
   createFriday,
+  ToolFailure,
   createFridaySession,
   type Body,
   type BodyRequest,
@@ -634,7 +635,9 @@ test('invalid host results fail without leaking adapter exceptions', async () =>
     provider: mock(read.name).provider,
     toolProviders: [memory({ ...read, execute: () => 42 as never })],
   })
-  expect((await run.run('test')).output).toBe('body_error')
+  const result = await run.run('test')
+  expect(result.output).toBe('done')
+  expect(JSON.parse(result.history[0]!.result).error.code).toBe('TOOL_FAILED')
 })
 test('the router forwards cancellation and receipt checks to the exact body that executed a write', async () => {
   const started = deferred<string>()
@@ -709,7 +712,7 @@ test('cancelled host writes reconcile late success from the original invocation'
   expect(execute).toHaveBeenCalledOnce()
 })
 
-test('an incomplete delegated stream stays a failed body call', async () => {
+test('an incomplete delegated read is reported to the next model step', async () => {
   const body: Body = {
     id: 'files',
     async capabilities() {
@@ -728,7 +731,9 @@ test('an incomplete delegated stream stays a failed body call', async () => {
     grants: ['job'],
     tools: [{ name: 'job', fields: ['id'], write: false, approval: false }],
   })
-  expect((await run.run('go')).output).toBe('body_error')
+  const result = await run.run('go')
+  expect(result.output).toBe('done')
+  expect(JSON.parse(result.history[0]!.result).error.code).toBe('TOOL_FAILED')
 })
 test('approval binds the registered function even if a plugin replaces its handler while waiting', async () => {
   const tool = { ...read, write: true, approval: true }
@@ -940,4 +945,38 @@ test('a standalone host can construct a compatible model through the public Agen
   const provider = sdk.openAICompatible({ ...compatible, transport })
   expect((await createFriday({ provider }).run('hi')).output).toBe('ready')
   expect(transport).toHaveBeenCalledOnce()
+})
+
+test('host tools can report safe rejection even for a write, without exposing exception internals', async () => {
+  const { inputs, provider } = mock(read.name)
+  const execute = vi.fn(() => {
+    throw new ToolFailure('UNAVAILABLE')
+  })
+  const session = createFridaySession({
+    ...grant,
+    provider,
+    toolProviders: [memory({ ...read, write: true, approval: true, execute })],
+  })
+  const run = await session.send('edit', async () => true)
+  expect(run.output).toBe('done')
+  expect(execute).toHaveBeenCalledOnce()
+  expect(JSON.parse(inputs[1]!.history[0]!.result).error.code).toBe('UNAVAILABLE')
+})
+test('repeated tool failures still consume model budget and end with the last receipt', async () => {
+  const { inputs, provider } = mock(read.name, read.name, read.name)
+  const execute = vi.fn(() => {
+    throw Error('private')
+  })
+  const app = createFriday({
+    ...grant,
+    provider,
+    limits: { steps: 2 },
+    toolProviders: [memory({ ...read, execute })],
+  })
+  const result = await app.run('read')
+  expect(result).toMatchObject({ output: 'budget_exhausted', used: 2 })
+  expect(inputs).toHaveLength(2)
+  expect(result.history).toHaveLength(2)
+  expect(execute).toHaveBeenCalledTimes(2)
+  expect(JSON.stringify(inputs)).not.toContain('private')
 })

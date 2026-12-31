@@ -43,7 +43,7 @@ export type Command =
   | { type: 'pause' | 'resume' | 'cancel' }
   | { type: 'blocked'; reason: string }
   | { type: 'reconcile'; id: string; result: string }
-  | { type: 'observed'; id: string; attempt: number; result: string }
+  | { type: 'observed'; id: string; attempt: number; result: string; failed?: true }
   | { type: 'start'; user: string; manifest: Manifest; limits: Limits }
   | { type: 'error'; id: string; attempt: number; reason: string }
   | { type: 'claim' }
@@ -56,7 +56,7 @@ export type Status =
   | 'running'
   | 'completed'
   | 'failed'
-export type History = { action: Action; result: string }
+export type History = { action: Action; result: string; failed?: true }
 export interface State {
   cancelRequested: boolean
   approval: Action | null
@@ -135,10 +135,31 @@ export interface BodyRequest {
   attempt: number
   action: Action
 }
+const toolErrors = {
+  INVALID_ARGUMENTS: 'Check the tool schema and correct the arguments. The tool did not run.',
+  NOT_FOUND: 'No matching item was found. Check the reference or use a different source.',
+  UNAVAILABLE:
+    'The requested resource is unavailable. Use another permitted source or answer without it.',
+  CONFLICT: 'The operation was not applied. Check the current state before proposing a change.',
+  TOOL_FAILED:
+    'The tool failed. No result is available. Try a different approach or explain the limitation.',
+}
+export type ToolErrorCode = keyof typeof toolErrors
+
+// A trusted adapter may signal a known rejection. Never attach provider data or stack traces.
+export class ToolFailure extends Error {
+  constructor(readonly code: ToolErrorCode) {
+    super(code)
+  }
+}
+export function toolError(code: ToolErrorCode = 'TOOL_FAILED') {
+  const safe = typeof code === 'string' && Object.hasOwn(toolErrors, code) ? code : 'TOOL_FAILED'
+  return JSON.stringify({ ok: false, error: { code: safe, message: toolErrors[safe] } })
+}
 export type BodyEvent = { executionId: string } & (
   | { type: 'progress'; message: string }
   | { type: 'completed'; result: string }
-  | { type: 'failed'; retryable: boolean }
+  | { type: 'failed'; retryable: boolean; outcome?: 'not_applied'; code?: ToolErrorCode }
 )
 export type BodyStatus = { executionId: string } & (
   | { status: 'unknown' | 'running' | 'cancelled' | 'failed' }

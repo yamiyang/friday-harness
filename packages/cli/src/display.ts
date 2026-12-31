@@ -123,9 +123,11 @@ export function display(io: ConsoleIO, quiet: boolean, verbose: boolean, apiKey:
         io.error(prefix + paint(36, '↳ Tool') + '  ' + name + detail + '\n')
       }
     },
-    onToolResult(action: Action, result: string) {
+    onToolResult(action: Action, result: string, rejected?: true) {
       if (!interactive) return
-      const { title, body, failed } = observation(action, terminalText(result))
+      const { title, body, failed } = rejected
+        ? { title: action.name, body: terminalText(result), failed: true }
+        : observation(action, terminalText(result))
       io.error(
         paint(failed ? 31 : 36, '↳ Result') +
           '  ' +

@@ -1,4 +1,4 @@
-import type { State, Fact, Command, Action } from '@friday/protocol'
+import { toolError, type State, type Fact, type Command, type Action } from '@friday/protocol'
 export function canStart(used: number, limit: number) {
   return used < limit
 }
@@ -49,18 +49,38 @@ function request(s: State, changes: Partial<State>): Fact {
 function requireState(valid: unknown): asserts valid {
   if (!valid) throw Error('INVALID_STATE')
 }
+function observe(s: State, action: Action, result: string, failed?: true): Fact {
+  const changes = { history: [...s.history, { action, result, ...(failed && { failed }) }] }
+  if (s.cancelRequested)
+    return { name: 'cancelled', changes: { ...changes, status: 'cancelled', pending: null } }
+  const next = request(s, changes)
+  return next.name === 'model_requested'
+    ? { ...next, name: 'tool_observed' }
+    : { ...next, changes: { ...next.changes, ...changes } }
+}
 function tool(s: State, action: Action, approved: boolean, used: number): Fact {
   const spec = s.manifest.tools.find((t) => t.name === action?.name)
   const args = action?.args
+  if (!spec || !args || typeof args !== 'object' || Array.isArray(args))
+    return { name: 'invalid_tool', changes: { ...stop('invalid_tool').changes, used } }
   if (
-    !spec ||
-    !args ||
-    typeof args !== 'object' ||
-    Array.isArray(args) ||
     Object.keys(args).length !== spec.fields.length ||
     !spec.fields.every((k) => Object.hasOwn(args, k) && typeof args[k] === 'string')
-  )
-    return { name: 'invalid_tool', changes: { ...stop('invalid_tool').changes, used } }
+  ) {
+    // Only registered calls with a valid envelope can be answered. Never
+    // pass an invalid argument to a handler, approval prompt or renderer.
+    const safeArgs = Object.fromEntries(
+      Object.entries(args).filter(([, v]) => typeof v === 'string'),
+    )
+    const event = observe(
+      { ...s, used },
+      { ...action, args: safeArgs },
+      toolError('INVALID_ARGUMENTS'),
+      true,
+    )
+    event.changes.used = used
+    return event
+  }
   const changes = { used, reserved: 0 }
   if (spec.approval && !approved)
     return { name: 'approval_requested', changes: { ...changes, approval: action, pending: null } }
@@ -138,13 +158,7 @@ export function decide(s: State, c: Command): Fact {
       if (!p?.started || p.id !== c.id || p.attempt !== c.attempt) throw Error('STALE')
       if (c.type === 'observed') {
         requireState(p.kind === 'tool')
-        const changes = { history: [...s.history, { action: p.action, result: c.result }] }
-        if (s.cancelRequested)
-          return { name: 'cancelled', changes: { ...changes, status: 'cancelled', pending: null } }
-        const next = request(s, changes)
-        return next.name === 'model_requested'
-          ? { ...next, name: 'tool_observed' }
-          : { ...next, changes: { ...next.changes, ...changes } }
+        return observe(s, p.action, c.result, c.failed)
       }
       if (c.type === 'error' && p.kind === 'tool' && p.write) return unknownWrite(false)
       if (c.type === 'error')

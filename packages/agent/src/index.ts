@@ -32,7 +32,14 @@ import {
 import { openAICompatible, type CompatibleOptions } from '@friday/provider-compatible'
 import { type AsyncPorts, asyncCoordinator, journal, discoverBody } from '@friday/runtime'
 
-export type { Body, BodyEvent, BodyRequest, BodyStatus } from '@friday/protocol'
+export {
+  ToolFailure,
+  type ToolErrorCode,
+  type Body,
+  type BodyEvent,
+  type BodyRequest,
+  type BodyStatus,
+} from '@friday/protocol'
 
 export { openAICompatible }
 export type { CompatibleOptions, PromptOptions }
@@ -68,7 +75,7 @@ export interface RunOptions extends Contributions {
   bodyAccess?: BodyGrant | null
   tools?: Tool[]
   /** Receives a detached action and its committed result before the next model request. */
-  onToolResult?: (action: Action, result: string) => void
+  onToolResult?: (action: Action, result: string, failed?: true) => void
   onBodyEvent?: (event: Extract<BodyEvent, { type: 'progress' }>) => void
   scope?: Scope
   grants?: string[]
@@ -233,7 +240,8 @@ function configure(options: AgentOptions) {
         const entry = changes.history?.at(-1)
         if (!entry || changes.status === 'cancelled' || !allowed(entry.action.name)) return
         try {
-          await onToolResult(entry.action, entry.result)
+          if (entry.failed) await onToolResult(entry.action, entry.result, true)
+          else await onToolResult(entry.action, entry.result)
         } catch {
           // A display failure cannot invalidate an already committed operation.
         }

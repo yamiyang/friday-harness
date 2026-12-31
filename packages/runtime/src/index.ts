@@ -1,5 +1,8 @@
 import {
   digest,
+  ToolFailure,
+  toolError,
+  type ToolErrorCode,
   type State,
   type Reply,
   type Body,
@@ -172,6 +175,7 @@ function driver(log: Journal, ports: CommonPorts) {
         scope: claim.scope,
         action: p.action,
         write: p.write,
+        retries: s.limits.retries,
         manifest: s.manifest,
       }
     // Filter the transient projection only. Replay must retain the original facts.
@@ -239,7 +243,7 @@ export function coordinator(log: Journal, ports: Ports) {
     const step = prepare()
     if (!step) return false
     if (step.kind === 'tool') {
-      step.settle({ type: 'observed', ...step.ref, result: ports.execute(step.action) })
+      step.settle(inline(step, ports.execute))
       return true
     }
     const result = ports.model.call(step.input)
@@ -282,6 +286,29 @@ function identifiers(scope: Scope, ref: { id: string; attempt: number }) {
   return { operationId, executionId: operationId + '/' + ref.attempt }
 }
 
+function rejected(step: ToolStep, code?: ToolErrorCode): Command {
+  return { type: 'observed', ...step.ref, result: toolError(code), failed: true }
+}
+
+function uncertain(step: ToolStep): Command {
+  return { type: 'error', ...step.ref, reason: 'body_error' }
+}
+
+function executionError(step: ToolStep, error: unknown): Command {
+  if (error instanceof ToolFailure) return rejected(step, error.code)
+  return step.write ? uncertain(step) : rejected(step)
+}
+
+// Simulated worker loss must leave a claimed effect for a successor.
+export class WorkerLost extends Error {}
+function inline(step: ToolStep, execute: Ports['execute']): Command {
+  try {
+    return { type: 'observed', ...step.ref, result: execute(step.action) }
+  } catch (error) {
+    if (error instanceof WorkerLost) throw error
+    return executionError(step, error)
+  }
+}
 async function consumeBody(
   body: Body,
   request: BodyRequest,
@@ -289,12 +316,6 @@ async function consumeBody(
   signal: AbortSignal,
   ports: AsyncPorts,
 ): Promise<Command> {
-  function failure(retryable = false): Command {
-    // A missing receipt is never proof that a dispatched write failed.
-    return step.write || retryable
-      ? { type: 'error', ...step.ref, reason: 'body_error' }
-      : { type: 'blocked', reason: 'body_error' }
-  }
   const { executionId } = request
   try {
     for await (const event of body.execute(request, signal)) {
@@ -303,7 +324,7 @@ async function consumeBody(
         body.id !== step.manifest.versions.body ||
         event.executionId !== executionId
       )
-        return failure()
+        return step.write ? uncertain(step) : { type: 'blocked', reason: 'body_error' }
       if (event.type === 'progress' && typeof event.message === 'string') {
         if (ports.allowed(step.action.name))
           ports.onBodyEvent?.({ type: 'progress', executionId, message: event.message })
@@ -311,12 +332,18 @@ async function consumeBody(
       }
       if (event.type === 'completed' && typeof event.result === 'string')
         return { type: 'observed', ...step.ref, result: event.result }
-      return failure(event.type === 'failed' && event.retryable === true)
+      if (event.type === 'failed') {
+        if (step.write && event.outcome !== 'not_applied') return uncertain(step)
+        if (!step.write && event.retryable === true && step.ref.attempt <= step.retries)
+          return uncertain(step)
+        return rejected(step, event.code)
+      }
+      break
     }
-  } catch {
-    return failure()
+  } catch (error) {
+    return executionError(step, error)
   }
-  return failure()
+  return step.write ? uncertain(step) : rejected(step)
 }
 
 export async function discoverBody(
@@ -386,7 +413,7 @@ export function asyncCoordinator(log: Journal, ports: AsyncPorts) {
     const body = ports.body
     if (!body) {
       if (!ports.execute) return step.settle({ type: 'blocked', reason: 'body_unavailable' })
-      step.settle({ type: 'observed', ...step.ref, result: ports.execute(step.action) })
+      step.settle(inline(step, ports.execute))
       return
     }
     const names = await discoverBody(body, step.scope, signal).catch(() => [] as string[])
@@ -395,16 +422,16 @@ export function asyncCoordinator(log: Journal, ports: AsyncPorts) {
       if (step.write) undispatched(step.ref.id)
       return
     }
-    if (!names.includes(step.action.name)) {
-      step.settle({ type: 'blocked', reason: 'body_unavailable' })
-      return
-    }
     if (!ports.allowed(step.action.name)) {
       step.settle({ type: 'blocked', reason: 'revoked' })
       return
     }
     if (body.id !== step.manifest.versions.body) {
       step.settle({ type: 'blocked', reason: 'body_mismatch' })
+      return
+    }
+    if (!names.includes(step.action.name)) {
+      step.settle(rejected(step, 'UNAVAILABLE'))
       return
     }
     const request: BodyRequest = {
