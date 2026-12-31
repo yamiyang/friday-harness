@@ -43,6 +43,7 @@ The control plane owns resource versions, identity, and worker assignment. The r
 | `@friday/provider-compatible` | HTTP requests, streaming decoder and tool correlation | protocol |
 | `@friday/agent` | Async single-run and session composition | protocol, harness, runtime, memory, provider-compatible, body |
 | `@friday/body` | Local project files, host terminal commands, SSH channel, HTTP worker, receipt ledger and Docker driver | protocol, Node built-ins |
+| `@friday/a2a` | A2A 1.0 data model, tasks, JSON-RPC, client and HTTP mapping | None |
 | `@friday/cli` | Configuration, worker lifetime, terminal I/O, prompts and output formatting | agent, body, protocol |
 
 The CLI delegates conversation state to the [session SDK](cli.md#session-api). The SDK reuses the selected workspace within a session and creates a fresh run per turn. The [review decision](decisions/008-review.md) defines how the CLI evaluates file and terminal requests. Provider progress is transient. The SDK emits [tool results](compatible.md#approvals-and-events) from committed journal observations. A display observer cannot authorize an action or cause an extra dispatch by failing.

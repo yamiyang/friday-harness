@@ -31,6 +31,7 @@
     "@friday/agent": "workspace:*",
     "@friday/cli": "workspace:*",
     "rolldown": "1.6.0",
-    "@friday/body": "workspace:*"
+    "@friday/body": "workspace:*",
+    "@friday/a2a": "workspace:*"
   }
 }

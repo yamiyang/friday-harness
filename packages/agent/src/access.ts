@@ -14,6 +14,26 @@ export type BodyPermission = {
   | { relationship: 'borrowed'; expiresAt: number }
 )
 
+/** Check a signature by the body owner over the exact challenge text. */
+export type VerifyOwner = (challenge: string, signature: string) => boolean | Promise<boolean>
+export interface ConsentOptions {
+  verify: VerifyOwner
+  /** How long a challenge stays valid. The default is ten minutes. */
+  lifetimeMs?: number
+}
+export type ConsentRequest = Readonly<{ id: string; challenge: string; expiresAt: number }>
+export type Consent = {
+  id: string
+  bodyId: string
+  grantId: string
+  tenant: string
+  workspace: string
+  principal: string
+  session: string
+  action: { name: string; args: Record<string, string> }
+  expiresAt: number
+}
+
 export type BodyGrant = Readonly<
   Binding & {
     id: string
@@ -25,8 +45,71 @@ export type BodyGrant = Readonly<
     expiresAt?: number
     active(): boolean
     revoke(): void
+    /** Create a single-use text for the body owner to sign. */
+    request(action: Action): ConsentRequest
+    /** Submit the owner's signature. The body then runs this exact action once. */
+    accept(id: string, signature: string): Promise<boolean>
   }
 >
+
+const consentType = 'friday-body-consent@1'
+const consentFields = [
+  'id',
+  'bodyId',
+  'grantId',
+  'tenant',
+  'workspace',
+  'principal',
+  'session',
+] as const
+// One exact text per request. The owner signs what the body will compare.
+function consentText(consent: Consent) {
+  const fields = Object.fromEntries(consentFields.map((key) => [key, consent[key]]))
+  const { name, args } = consent.action
+  const { expiresAt } = consent
+  return JSON.stringify({ type: consentType, ...fields, action: { name, args }, expiresAt })
+}
+/** Read a challenge before showing it to its owner. Hidden or unknown content is refused. */
+export function parseConsent(challenge: string): Consent {
+  try {
+    const { type: _type, ...consent } = JSON.parse(challenge) as Consent & { type: string }
+    const { action, expiresAt } = consent
+    if (
+      consentText(consent) === challenge &&
+      Number.isSafeInteger(expiresAt) &&
+      [
+        action.name,
+        ...consentFields.map((key) => consent[key]),
+        ...Object.values(action.args),
+      ].every((value) => typeof value === 'string')
+    )
+      return consent
+  } catch {
+    // Malformed text and incomplete fields are reported in the same way.
+  }
+  throw Error('INVALID_CONSENT')
+}
+/** Find the grant that decides about an action, and the action as its Body receives it. */
+export function selectBody(
+  grant: BodyGrant | BodyGrantSet,
+  action: Action,
+): { grant: BodyGrant; action: Action } | undefined {
+  return issued.get(grant)?.select(action)
+}
+/** Turn the owner's signature into the review decision of a session. */
+export function ownerReview(
+  bodies: BodyGrant | BodyGrantSet,
+  ask: (request: ConsentRequest, grant: BodyGrant) => Promise<string | undefined>,
+) {
+  return async (call: Action) => {
+    const selected = selectBody(bodies, call)
+    if (!selected) return false
+    const { grant, action } = selected
+    const request = grant.request(action)
+    const signature = await ask(request, grant)
+    return signature !== undefined && grant.accept(request.id, signature)
+  }
+}
 
 const capabilities = ['fs.read', 'fs.write', 'sandbox.exec']
 const defaults = { private: 'automatic', shared: 'sensitive', borrowed: 'always' } as const
@@ -68,15 +151,23 @@ type Access = {
   body: Body
   active(): boolean
   decision(action: Action): 'deny' | 'approve' | 'review'
+  select(action: Action): { grant: BodyGrant; action: Action } | undefined
 }
 // No JSON representation can recreate the runtime capability or expose the worker.
 const issued = new WeakMap<BodyGrant | BodyGrantSet, Access>()
-export function createBodyAuthority(body: Body, owner: Binding, now: () => number = Date.now) {
+export function createBodyAuthority(
+  body: Body,
+  owner: Binding,
+  now: () => number = Date.now,
+  consent?: ConsentOptions,
+) {
   const { tenant, workspace, principal, session } = owner
   const worker = { tenant, workspace, principal, session }
   scopeKey({ ...worker, run: 'binding' })
   const bodyId = body.id
   if (typeof bodyId !== 'string' || !bodyId.trim()) throw Error('INVALID_BODY')
+  const lifetime = consent?.lifetimeMs ?? 600000
+  if (!Number.isSafeInteger(lifetime) || lifetime < 1) throw Error('INVALID_CONSENT_LIFETIME')
 
   function issue(permission: BodyPermission): BodyGrant {
     const { relationship, capabilities: names, directory, expiresAt } = permission
@@ -108,6 +199,19 @@ export function createBodyAuthority(body: Body, owner: Binding, now: () => numbe
     )
       throw Error('INVALID_BODY_GRANT')
     let revoked = false
+    const requests = new Map<
+      string,
+      { challenge: string; action: string; expiresAt: number; signed: boolean }
+    >()
+    const actionKey = ({ name, args }: Action) => JSON.stringify([name, args])
+    function consume(action: Action) {
+      const key = actionKey(action)
+      const time = now()
+      for (const [id, entry] of requests)
+        if (entry.signed && entry.action === key && time < entry.expiresAt)
+          return requests.delete(id)
+      return false
+    }
     const grant: BodyGrant = Object.freeze({
       ...subject,
       id: crypto.randomUUID(),
@@ -120,6 +224,26 @@ export function createBodyAuthority(body: Body, owner: Binding, now: () => numbe
       active,
       revoke() {
         revoked = true
+      },
+      request(action) {
+        if (!consent) throw Error('NO_OWNER_KEY')
+        if (decision(action) === 'deny') throw Error('BODY_ACCESS_DENIED')
+        const time = now()
+        for (const [key, old] of requests) if (old.expiresAt <= time) requests.delete(key)
+        const id = crypto.randomUUID()
+        const until = Math.min(time + lifetime, expiresAt ?? Infinity)
+        const content = { id, bodyId, grantId: grant.id, ...subject, action, expiresAt: until }
+        const challenge = consentText(content)
+        requests.set(id, { challenge, action: actionKey(action), expiresAt: until, signed: false })
+        return Object.freeze({ id, challenge, expiresAt: until })
+      },
+      async accept(id, signature) {
+        const entry = requests.get(id)
+        if (!entry || (await consent!.verify(entry.challenge, signature)) !== true) return false
+        // Verification may take time, so the state is checked only after it.
+        if (entry.signed || !active() || now() >= entry.expiresAt) return false
+        entry.signed = true
+        return true
       },
     })
     function active() {
@@ -157,13 +281,26 @@ export function createBodyAuthority(body: Body, owner: Binding, now: () => numbe
         return active() ? tools.filter((name) => grant.capabilities.some((n) => n === name)) : []
       },
       async *execute(request, signal) {
-        if (decision(request.action) === 'deny') throw Error('BODY_ACCESS_DENIED')
-        yield* body.execute({ ...request, scope: { ...worker, run: request.scope.run } }, signal)
+        const verdict = decision(request.action)
+        if (verdict === 'deny') throw Error('BODY_ACCESS_DENIED')
+        // The body checks the signature itself. A borrower's own decision is not enough.
+        if (verdict === 'review' && consent && !consume(request.action))
+          yield {
+            type: 'failed',
+            executionId: request.executionId,
+            retryable: false,
+            outcome: 'not_applied',
+            code: 'UNAVAILABLE',
+          }
+        else
+          yield* body.execute({ ...request, scope: { ...worker, run: request.scope.run } }, signal)
       },
       cancel: (id) => body.cancel(id),
       inspect: (id) => body.inspect(id),
     }
-    issued.set(grant, { grant, relationship, approval, body: broker, active, decision })
+    const select = (action: Action) =>
+      grant.capabilities.some((n) => n === action.name) ? { grant, action } : undefined
+    issued.set(grant, { grant, relationship, approval, body: broker, active, decision, select })
     return grant
   }
   return { issue }
@@ -253,6 +390,10 @@ export function combineBodyGrants(members: readonly NamedGrant[]): BodyGrantSet 
       const { access, code, action } = route(call)
       // Nothing runs for an unusable choice. The model gets an error and can correct it.
       return code ? 'approve' : access.decision(action)
+    },
+    select(call) {
+      const { access, code, action } = route(call)
+      return code ? undefined : access.select(action)
     },
   })
   return set

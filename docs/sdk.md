@@ -186,7 +186,25 @@ export async function readProject(provider, root, message) {
 
 A handle works only in the issuing SDK instance, for its tenant, workspace, principal and session. It cannot be restored from JSON. The runtime records the grant ID, relationship and approval policy in the manifest. The adapter and the grant must both allow an operation. Revocation and expiry block new dispatches. They do not undo prior effects, stop in-flight work or erase context already delivered to the model.
 
-The host may set `approval` to `automatic`, `sensitive` or `always`. The session denies review requests without a callback. Restrict files to a relative subtree with `directory`. Paths stay relative to the workspace root. A subtree grant cannot include `sandbox.exec`. A local command runs on the host and can leave the workspace. Use Docker for isolation.
+The owner may set `approval` to `automatic`, `sensitive` or `always`. The session denies review requests without a callback. Restrict files to a relative subtree with `directory`. Paths stay relative to the workspace root. A subtree grant cannot include `sandbox.exec`. A local command runs on the host and can leave the workspace. Use Docker for isolation.
+
+### Consent by the Body owner
+
+Pass `verify` when the Body belongs to someone else. Each action that needs review then requires the owner's signature. A `true` from the session callback is not enough.
+
+```js
+import { createBodyAuthority, ownerReview } from 'fridai-sdk'
+
+export function lend(body, owner, permission, verify, askOwner) {
+  const grant = createBodyAuthority(body, owner, Date.now, { verify }).issue(permission)
+  const review = ownerReview(grant, ({ challenge }) => askOwner(challenge))
+  return { grant, review }
+}
+```
+
+Give `review` to `session.send`. `askOwner` delivers the challenge to the owner and returns the signature, or `undefined` after a refusal. The owner's side calls `parseConsent` and displays its result, never a description sent by the borrower. A signature covers one execution of the exact arguments and expires after ten minutes unless `lifetimeMs` is set. Without a valid signature the action does not run. The model receives an `UNAVAILABLE` result and the turn continues.
+
+`ownerReview` also accepts a set of Bodies. It then asks about the Body named in the call and passes that Body's grant as the second argument, so the host can find the right owner. `selectBody(grant, action)` returns the same choice without asking. For conversations with someone other than the owner, pass `consent: { verify }` to `bodyTransfers`. Every action on a shared or borrowed Body then needs a signature, including plain reads. A private Body stays automatic. See [ADR 010](decisions/010-a2a.md).
 
 Keep plugin permissions in `grants`. They cannot expand Body access. Omit `bodyAccess` to use the legacy adapter API. Combining it with `body`, `root`, `tools` or `reviewReads` fails at configuration time.
 

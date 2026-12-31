@@ -7,7 +7,7 @@
 | Command | Purpose |
 | --- | --- |
 | `node scripts/controls.mjs` | Confirm rejection of empty tests, a missed branch, an unimported module, and an omitted coverage record. Verify a complete positive control |
-| `pnpm test` | Build ten workspace packages, type-check tests, run the per-file unit gate, then run independent checks |
+| `pnpm test` | Build eleven workspace packages, type-check tests, run the per-file unit gate, then run independent checks |
 | `pnpm unit` | Run only unit tests and compare the V8 counters to an independent source inventory |
 | `pnpm checks` | Run acceptance, isolation, replay, architecture, and seeded property checks without collecting coverage |
 | `pnpm mutate` | Run a full baseline, then try direct kernel assertions for each mutation and run the full suite on any survivors |
@@ -179,3 +179,14 @@ The regression suite covers synchronous adapters, plugins, Body failures, retry 
 ## Reasoning effort
 
 The local suite passed 738 unit tests and 12 independent checks. Synthetic HTTP requests verify per-turn changes, unchanged messages and budgets, a single compatibility fallback for a rejected parameter, and no such fallback for an unrelated validation error.
+
+## A2A conformance
+
+The official TCK at commit `5e6f37c` ran against `tests/tck-agent.mjs` with the JSON-RPC transport on 31 December 2026. It reported 86 passed, 2 failed, 1 expected failure and 174 skipped checks. The skipped checks mostly cover gRPC, HTTP+JSON and optional features that the card does not declare. At the MUST level 64 requirements passed, 2 failed, 25 were skipped, 17 were not tested and 7 need manual review. This is not a claim of full conformance.
+
+| Requirement | Cause |
+| --- | --- |
+| `DM-MSG-001` | The check expects a direct Message. Friday always returns a Task |
+| `CORE-HIST-001`, `CORE-HIST-002` | The TCK client sends `history_length`, while the JSON binding requires `historyLength`. Both pass after correcting the name in a local copy of the TCK |
+
+The test agent disables redelivery lookup because the TCK repeats equal messages and expects separate tasks.

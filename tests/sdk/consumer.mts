@@ -8,6 +8,16 @@ import {
   type FridayOptions,
 } from 'fridai-sdk'
 import { LocalBody, needsReview } from 'fridai-sdk/body'
+import {
+  createClient,
+  createHttpServer,
+  createRpc,
+  createTasks,
+  discover,
+  httpTransport,
+  memoryTasks,
+  type AgentCard,
+} from 'fridai-sdk/a2a'
 assert.equal(typeof LocalBody, 'function')
 assert.equal(typeof needsReview, 'function')
 
@@ -101,3 +111,30 @@ assert.equal(
   (await createFridaySession({ provider: openAICompatible(legacy) }).send('hello')).output,
   'compatible',
 )
+
+const card: AgentCard = {
+  name: 'Consumer',
+  description: 'Offline',
+  version: '1',
+  supportedInterfaces: [
+    { url: 'https://mock.invalid/a2a', protocolBinding: 'JSONRPC', protocolVersion: '1.0' },
+  ],
+  capabilities: { streaming: true },
+  defaultInputModes: ['text/plain'],
+  defaultOutputModes: ['text/plain'],
+  skills: [{ id: 'chat', name: 'Chat', description: 'Talk', tags: ['chat'] }],
+}
+const tasks = createTasks({
+  store: memoryTasks(),
+  inputModes: card.defaultInputModes,
+  async *executor({ principal }) {
+    yield { artifact: { artifactId: 'a', parts: [{ text: principal }] } }
+    yield { state: 'TASK_STATE_COMPLETED' }
+  },
+})
+const send = createHttpServer({ rpc: createRpc(tasks), card, authenticate: () => 'peer' })
+const { url } = await discover('https://mock.invalid', { send })
+const { task } = await createClient(httpTransport({ url, send })).send({
+  message: { messageId: 'm1', role: 'ROLE_USER', parts: [{ text: 'hi' }] },
+})
+assert.deepEqual(task?.artifacts?.[0]?.parts, [{ text: 'peer' }])

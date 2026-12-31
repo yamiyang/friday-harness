@@ -2,7 +2,7 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   resolve: {
     alias: [
-      { find: /^@friday\/([a-z-]+)$/, replacement: process.cwd() + '/packages/$1/src/index.ts' },
+      { find: /^@friday\/([a-z0-9-]+)$/, replacement: process.cwd() + '/packages/$1/src/index.ts' },
     ],
   },
   test: {

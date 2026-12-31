@@ -23,6 +23,7 @@ import {
   type BodyCapability,
   type BodyGrant,
   type BodyGrantSet,
+  type ConsentOptions,
 } from './access.js'
 
 export type { BodyTarget, LocalPolicy } from '@friday/body'
@@ -56,6 +57,9 @@ export interface BodyTransferOptions {
   enabled?: boolean
   env?: Env
   now?: () => number
+  // For conversations without the owner. Every action on a Body that the agent does not own
+  // then needs the owner's signature. See ownerReview.
+  consent?: ConsentOptions
   open?: (connection: BodyConnection) => Promise<OpenedBody>
 }
 
@@ -80,15 +84,22 @@ export function issueTransfer(
   body: Body,
   policy: LocalPolicy,
   recipient: Binding,
-  { exec, trust, now }: { exec: boolean; trust?: boolean; now?: () => number },
+  {
+    exec,
+    trust,
+    now,
+    consent,
+  }: { exec: boolean; trust?: boolean; now?: () => number; consent?: ConsentOptions },
 ): BodyGrant {
   if (policy.relationship === 'none') throw Error('INVALID_BODY_GRANT')
-  return createBodyAuthority(body, transferOwner(policy, recipient), now).issue({
+  // Someone else is speaking, so the defaults for a present owner are too wide.
+  const absent = consent && policy.relationship !== 'private'
+  return createBodyAuthority(body, transferOwner(policy, recipient), now, consent).issue({
     ...policy,
     principal: recipient.principal,
     session: recipient.session,
     capabilities: tools(exec),
-    approval: trust ? 'automatic' : undefined,
+    approval: trust ? 'automatic' : absent ? 'always' : undefined,
   })
 }
 
@@ -183,6 +194,7 @@ export function bodyTransfers({
   enabled = true,
   env = {},
   now = Date.now,
+  consent,
   open = openTarget,
 }: BodyTransferOptions) {
   const targets = () => listBodies(readRegistry(home), env)
@@ -252,7 +264,7 @@ export function bodyTransfers({
         )
       return {
         ...managed,
-        grant: issueTransfer(managed.body, policy, scope, { exec: allowed, trust, now }),
+        grant: issueTransfer(managed.body, policy, scope, { exec: allowed, trust, now, consent }),
       }
     }
     function grant(session: string): BodyGrant | BodyGrantSet | undefined {

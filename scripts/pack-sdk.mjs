@@ -12,6 +12,7 @@ import {
 import { join, resolve } from 'node:path'
 
 const modules = [
+  'a2a',
   'agent',
   'body',
   'harness',
@@ -37,7 +38,7 @@ try {
     type: 'module',
     engines,
     description: 'Friday Agent SDK with composable model, context and tool providers for Node.js',
-    exports: { '.': entry('agent'), './body': entry('body') },
+    exports: { '.': entry('agent'), './body': entry('body'), './a2a': entry('a2a') },
     repository: { type: 'git', url: 'git+https://github.com/yamiyang/friday.git' },
     license: 'UNLICENSED',
   }
@@ -51,7 +52,7 @@ try {
       for (const suffix of ['.js', '.d.ts']) {
         const artifact = file.slice(0, -3) + suffix
         const compiled = readFileSync(join(root, 'dist', artifact), 'utf8')
-        const source = compiled.replace(/(['"])@friday\/([a-z-]+)\1/g, (_, quote, dep) => {
+        const source = compiled.replace(/(['"])@friday\/([a-z0-9-]+)\1/g, (_, quote, dep) => {
           if (!modules.includes(dep)) throw Error('Unexpected SDK dependency ' + dep)
           return quote + '../' + dep + '/index.js' + quote
         })
