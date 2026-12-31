@@ -165,6 +165,25 @@ function bindModel(options: AgentOptions) {
   }
 }
 
+// A token budget is only known once a response ends. This stops one that never does.
+const RESPONSE_LIMIT = 1048576
+function limited(provider: ModelProvider): ModelProvider {
+  return {
+    async *generate(input, request) {
+      let size = 0
+      for await (const event of provider.generate(input, request)) {
+        if ('text' in event) size += event.text.length
+        if ('fragment' in event) size += event.fragment.length
+        if (event.type === 'completed') size = Math.max(size, JSON.stringify(event.reply).length)
+        // Every consumer stops at an error, which also closes the provider's stream.
+        yield size > RESPONSE_LIMIT
+          ? { type: 'error', code: 'output_limit', retryable: false }
+          : event
+      }
+    },
+  }
+}
+
 function configure(options: AgentOptions) {
   const { onEvent, onBodyEvent, onToolResult } = options
   const timeout = options.extensionTimeoutMs ?? 30000
@@ -173,7 +192,8 @@ function configure(options: AgentOptions) {
   const turnTimeout = options.turnTimeoutMs ?? 999 * 60000
   if (!Number.isSafeInteger(turnTimeout) || turnTimeout < 1 || turnTimeout > 2147483647)
     throw Error('INVALID_TURN_TIMEOUT')
-  const { provider, versions: modelVersions } = bindModel(options)
+  const { provider: model, versions: modelVersions } = bindModel(options)
+  const provider = limited(model)
   const { tenant, workspace, principal, session, run } = options.scope ?? {
     tenant: 'local',
     workspace: 'workspace',
