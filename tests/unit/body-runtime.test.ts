@@ -112,25 +112,37 @@ test.each(['exception', 'empty', 'foreign', 'bad-result', 'bad-progress', 'unkno
     expect(JSON.stringify(run.events())).not.toContain('sensitive')
   },
 )
-test('a lost write remains uncertain until an exact, verified receipt arrives', async () => {
-  const calls: BodyRequest[] = []
-  const { run, body } = setup(async function* (r) {
-    calls.push(r)
-    yield { executionId: r.executionId, type: 'failed', retryable: true }
-  }, true)
-  const s = await run.drain()
-  expect(s.approval).toEqual(action)
-  expect(calls).toHaveLength(0)
-  expect((await run.approve('tool-1', action)).status).toBe('needs_reconciliation')
-  expect(calls).toHaveLength(1)
-  await expect(run.reconcileBody()).rejects.toThrow('UNVERIFIED_BODY_RESULT')
-  body.inspect = async () => ({ executionId: 'foreign', status: 'completed', result: 'no' })
-  await expect(run.reconcileBody()).rejects.toThrow('UNVERIFIED_BODY_RESULT')
-  body.inspect = async (executionId) => ({ executionId, status: 'completed', result: 'verified' })
-  expect((await run.reconcileBody()).history).toEqual([{ action, result: 'verified' }])
-  expect(run.replay().output).toBe('finished')
-  await expect(run.reconcileBody()).rejects.toThrow('INVALID_STATE')
-  expect(calls).toHaveLength(1)
+test('a lost write is answered by its own receipt or reported as unknown, and never repeated', async () => {
+  const receipts: Record<string, (id: string) => unknown> = {
+    missing: (executionId) => ({ executionId, status: 'unknown' }),
+    foreign: () => ({ executionId: 'foreign', status: 'completed', result: 'secret' }),
+    malformed: (executionId) => ({ executionId, status: 'completed', result: null }),
+    unreachable: () => {
+      throw Error('secret')
+    },
+    exact: (executionId) => ({ executionId, status: 'completed', result: 'verified' }),
+  }
+  for (const [kind, receipt] of Object.entries(receipts)) {
+    const calls: BodyRequest[] = []
+    const { run, body } = setup(async function* (r) {
+      calls.push(r)
+      yield { executionId: r.executionId, type: 'failed', retryable: true }
+    }, true)
+    const s = await run.drain()
+    expect(s.approval).toEqual(action)
+    expect(calls).toHaveLength(0)
+    body.inspect = (async (id: string) => receipt(id)) as typeof body.inspect
+    const { output, history } = await run.approve('tool-1', action)
+    expect(output).toBe('finished')
+    if (kind === 'exact') expect(history).toEqual([{ action, result: 'verified' }])
+    else {
+      expect(history[0]!.failed).toBe(true)
+      expect(JSON.parse(history[0]!.result).error.code).toBe('OUTCOME_UNKNOWN')
+    }
+    expect(JSON.stringify(run.events())).not.toContain('secret')
+    expect(calls).toHaveLength(1)
+    await expect(run.reconcileBody()).rejects.toThrow('INVALID_STATE')
+  }
 })
 test('pause allows an in-flight result to settle but no new dispatch until resume', async () => {
   const { run } = setup(async function* ({ executionId }) {
@@ -196,12 +208,15 @@ test('a body with a different identity cannot receive a previously authorized ca
   Object.assign(body, { id: 'changed' })
   expect((await run.drain()).output).toBe('body_mismatch')
 })
-test('a failed receipt lookup never leaks upstream errors or repeats a write', async () => {
+test('a write cancelled midway needs an exact, verified receipt', async () => {
   const { run, body } = setup(async function* () {
+    run.cancel()
     throw Error('lost')
   }, true)
   await run.drain()
+  body.inspect = vi.fn(body.inspect)
   expect((await run.approve('tool-1', action)).status).toBe('needs_reconciliation')
+  expect(body.inspect).not.toHaveBeenCalled()
   body.inspect = async () => {
     throw Error('secret')
   }
@@ -209,7 +224,14 @@ test('a failed receipt lookup never leaks upstream errors or repeats a write', a
   body.inspect = async (executionId) =>
     ({ executionId, status: 'completed', result: null }) as never
   await expect(run.reconcileBody()).rejects.toThrow('UNVERIFIED_BODY_RESULT')
+  body.inspect = async () => ({ executionId: 'foreign', status: 'completed', result: 'no' })
+  await expect(run.reconcileBody()).rejects.toThrow('UNVERIFIED_BODY_RESULT')
   expect(run.replay().status).toBe('needs_reconciliation')
+  body.inspect = async (executionId) => ({ executionId, status: 'completed', result: 'verified' })
+  const end = await run.reconcileBody()
+  expect(end).toMatchObject({ status: 'cancelled', history: [{ action, result: 'verified' }] })
+  await expect(run.reconcileBody()).rejects.toThrow('INVALID_STATE')
+  expect(run.bodyCalls()).toHaveLength(1)
 })
 test('concurrent receipt inspection cannot settle a running operation', async () => {
   const { run } = setup(async function* ({ executionId }) {
@@ -262,19 +284,23 @@ test.each([true, false])(
     expect(body.cancel).not.toHaveBeenCalled()
   },
 )
-test('a receipt from a replaced adapter cannot resolve a write', async () => {
-  const { run, body } = setup(async function* () {
-    throw Error('lost')
-  }, true)
-  await run.drain()
-  await run.approve('tool-1', action)
-  body.inspect = async (executionId) => {
-    Object.assign(body, { id: 'replaced' })
-    return { executionId, status: 'completed', result: 'forged' }
-  }
-  await expect(run.reconcileBody()).rejects.toThrow('UNVERIFIED_BODY_RESULT')
-  expect(run.replay().history).toEqual([])
-})
+test.each([false, true])(
+  'a receipt from a replaced adapter cannot resolve a write, cancelled=%s',
+  async (cancelled) => {
+    const { run, body } = setup(async function* () {
+      if (cancelled) run.cancel()
+      throw Error('lost')
+    }, true)
+    await run.drain()
+    body.inspect = async (executionId) => {
+      Object.assign(body, { id: 'replaced' })
+      return { executionId, status: 'completed', result: 'forged' }
+    }
+    await run.approve('tool-1', action)
+    if (cancelled) await expect(run.reconcileBody()).rejects.toThrow('UNVERIFIED_BODY_RESULT')
+    expect(JSON.stringify(run.replay().history)).not.toContain('forged')
+  },
+)
 test('execution is fenced if the configured Body changes in flight', async () => {
   const { run, body } = setup(async function* ({ executionId }) {
     Object.assign(body, { id: 'replaced' })
@@ -354,7 +380,7 @@ test('unknown failure codes cannot leak upstream text', async () => {
 })
 
 test.each(['missing', 'foreign'])(
-  'writes without a trustworthy receipt stay uncertain (%s)',
+  'writes without a trustworthy reply are reported as unknown (%s)',
   async (kind) => {
     const { run } = setup(async function* () {
       if (kind === 'foreign')
@@ -362,7 +388,33 @@ test.each(['missing', 'foreign'])(
     }, true)
     await run.drain()
     const result = await run.approve('tool-1', action)
-    expect(result.status).toBe('needs_reconciliation')
-    expect(result.history).toEqual([])
+    expect(result.output).toBe('finished')
+    expect(JSON.parse(result.history[0]!.result).error.code).toBe('OUTCOME_UNKNOWN')
+    expect(run.bodyCalls()).toHaveLength(1)
   },
 )
+test('a failing write through a plain port is reported as unknown and never repeated', async () => {
+  const execute = vi.fn(() => {
+    throw Error('private')
+  })
+  let calls = 0
+  const run = asyncCoordinator(journal(new MemoryStore(), scope), {
+    execute,
+    model: {
+      async *generate() {
+        if (++calls === 1) yield { type: 'completed', usage: 1, reply: { kind: 'tool', action } }
+        else yield { type: 'completed', usage: 2, reply: { kind: 'text', text: 'finished' } }
+      },
+    },
+    context: compileContext,
+    strategy: (r) => r,
+    allowed: () => true,
+  })
+  const tools = [{ name: 'read', fields: ['path'], write: true, approval: false }]
+  run.start('go', { digest: 'd', versions: {}, skills: [], tools }, limits)
+  const state = await run.drain()
+  expect(state.output).toBe('finished')
+  expect(JSON.parse(state.history[0]!.result).error.code).toBe('OUTCOME_UNKNOWN')
+  expect(JSON.stringify(run.events())).not.toContain('private')
+  expect(execute).toHaveBeenCalledOnce()
+})

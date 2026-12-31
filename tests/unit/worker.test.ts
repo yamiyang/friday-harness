@@ -130,11 +130,19 @@ test.each([
   expect(() => send(overrides)).toThrow()
   expect(run).not.toHaveBeenCalled()
 })
-test('full receipt table fails closed without evicting tombstones', () => {
-  const { call } = setup()
-  for (let i = 0; i < 256; i++) call('cancel', digest(i) + '/1')
-  expect(() => call('cancel')).toThrow('FULL')
-  expect(call('inspect', digest(0) + '/1')).toMatchObject({ status: 'cancelled' })
+test('the receipt table drops the oldest finished receipt and never a running one', async () => {
+  const { call, send, finish } = setup()
+  expect(send()).toMatchObject({ status: 'running' })
+  for (let i = 0; i < 300; i++) call('cancel', digest(i) + '/1')
+  expect(call('inspect')).toMatchObject({ status: 'running' })
+  expect(call('inspect', digest(0) + '/1')).toMatchObject({ status: 'unknown' })
+  expect(call('inspect', digest(299) + '/1')).toMatchObject({ status: 'cancelled' })
+  await finish()
+  expect(call('inspect')).toMatchObject({ status: 'completed' })
+  const later = digest('later')
+  expect(send({ operationId: later, executionId: later + '/1' })).toMatchObject({
+    status: 'running',
+  })
 })
 test('writes cannot be retried with a fresh attempt number, even before the first delivery', () => {
   const { send, executionId, run } = setup()

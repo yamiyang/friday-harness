@@ -1,3 +1,5 @@
+import { unusable, valid } from './docker.js'
+import { outputs } from './output.js'
 import { runCommand } from './shell.js'
 import {
   closeSync,
@@ -77,6 +79,7 @@ export class LocalBody implements Body {
   readonly #initial: Stats
   readonly #ops: ReturnType<typeof operations>
   readonly #closed = new AbortController()
+  readonly #outputs = outputs()
   constructor({ scope, root = '.', exec = false }: LocalOptions) {
     this.#root = realpathSync(root)
     this.#initial = lstatSync(this.#root)
@@ -93,6 +96,7 @@ export class LocalBody implements Body {
               this.#root,
               action.args.command!,
               AbortSignal.any([signal, this.#closed.signal]),
+              this.#outputs,
             )
           return this.#file(action)
         },
@@ -132,6 +136,10 @@ export class LocalBody implements Body {
     if (this.#closed.signal.aborted) throw Error('CLOSED')
     signal.throwIfAborted()
     const { executionId } = req
+    if (!valid(req.action)) {
+      yield unusable(executionId)
+      return
+    }
     const entry = this.#ops.launch(req)
     const cancel = () => this.#ops.lookup('cancel', executionId)
     signal.addEventListener('abort', cancel, { once: true })
@@ -150,5 +158,6 @@ export class LocalBody implements Body {
   }
   async close() {
     this.#closed.abort()
+    this.#outputs.close()
   }
 }

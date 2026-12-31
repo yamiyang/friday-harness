@@ -18,7 +18,7 @@ type Entry = {
   stop?: AbortController
 }
 
-// A worker owns one session for its lifetime. Never evict an ambiguous write.
+// A worker owns one session for its lifetime.
 export function createWorker({ scope, token, box, exec = false }: Config) {
   const secret = Buffer.from(bearer(token))
   const id = 'docker@1:' + crypto.randomUUID()
@@ -50,7 +50,13 @@ export function operations(id: string, scope: Binding, box: Pick<Sandbox, 'run'>
   const ledger = new Map<string, Entry>()
   let busy = false
   function save(key: string, entry: Entry) {
-    if (ledger.size >= 256) throw Error('FULL')
+    // One operation runs at a time, so an old finished receipt can no longer be asked for.
+    if (ledger.size >= 256)
+      for (const [old, { receipt }] of ledger)
+        if (receipt.status !== 'running') {
+          ledger.delete(old)
+          break
+        }
     ledger.set(key, entry)
   }
   function launch(req: BodyRequest) {

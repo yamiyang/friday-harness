@@ -343,7 +343,7 @@ test('rejects duplicate, colliding or unsafe routes before calling the model', a
   expect(inputs).toHaveLength(0)
 })
 
-test('an unknown host write requires its own verified receipt and is never dispatched twice', async () => {
+test('a failed host write reports its own receipt or an unknown outcome and is never dispatched twice', async () => {
   const execute = vi.fn(async () => {
     throw Error('private')
   })
@@ -359,9 +359,11 @@ test('an unknown host write requires its own verified receipt and is never dispa
       provider: mock(read.name).provider,
       toolProviders: [memory({ ...write, inspect: recoverable ? inspect : undefined })],
     })
-    expect((await session.send('save', async () => true)).status).toBe('needs_reconciliation')
-    if (recoverable) expect((await session.reconcileBody()).history[0]?.result).toBe('confirmed')
-    else await expect(session.reconcileBody()).rejects.toThrow('UNVERIFIED_BODY_RESULT')
+    const { status, history } = await session.send('save', async () => true)
+    expect(status).toBe('completed')
+    if (recoverable) expect(history[0]!.result).toBe('confirmed')
+    else expect(JSON.parse(history[0]!.result).error.code).toBe('OUTCOME_UNKNOWN')
+    expect(JSON.stringify(history)).not.toContain('private')
   }
   expect(execute).toHaveBeenCalledTimes(2)
   expect(inspect).toHaveBeenCalledOnce()
@@ -490,13 +492,14 @@ test('unwinds all initialized plugins on setup or registration failure even when
     expect(order.splice(0)).toEqual(['second', 'first'])
   }
 })
-test('keep plugin resources through approval and reconciliation, dispose after settlement', async () => {
+test('keep plugin resources through approval and reconciliation of a stopped write', async () => {
   const close = vi.fn()
   const write: HostTool = {
     ...read,
     write: true,
     approval: true,
     execute: () => {
+      run.cancel()
       throw Error()
     },
     async inspect(executionId) {
@@ -518,7 +521,7 @@ test('keep plugin resources through approval and reconciliation, dispose after s
   expect(close).not.toHaveBeenCalled()
   expect((await run.approve('tool-1', waiting.approval!)).status).toBe('needs_reconciliation')
   expect(close).not.toHaveBeenCalled()
-  expect((await run.reconcileBody()).status).toBe('completed')
+  expect((await run.reconcileBody()).status).toBe('cancelled')
   expect(close).toHaveBeenCalledOnce()
 })
 test('cancellation during setup stops discovery, cleans up late setup and never calls a model', async () => {
@@ -752,7 +755,9 @@ test('a delegated write cannot reconcile against a replacement body', async () =
     async capabilities() {
       return ['job']
     },
-    async *execute() {},
+    async *execute() {
+      run.cancel()
+    },
     async cancel() {},
     async inspect(executionId) {
       return { executionId, status: 'completed', result: 'substituted' }
@@ -841,13 +846,15 @@ test('bounds stalled context, cleanup, host tool and receipt inspection independ
     const state = await run.run('q')
     const write = run.approve('tool-1', state.approval!)
     await vi.advanceTimersByTimeAsync(11)
-    expect(await Promise.race([write, 'pending'])).toMatchObject({ status: 'needs_reconciliation' })
-    const receipt = run.reconcileBody().catch((e: Error) => e.message)
+    expect(await Promise.race([write, 'pending'])).toBe('pending')
+    // The receipt lookup hangs as well. Its own limit ends it.
     await vi.advanceTimersByTimeAsync(11)
-    expect(await Promise.race([receipt, 'pending'])).toBe('UNVERIFIED_BODY_RESULT')
-    gate.resolve('stored')
+    const { status, history } = await write
+    expect(status).toBe('completed')
+    expect(JSON.parse(history[0]!.result).error.code).toBe('OUTCOME_UNKNOWN')
+    gate.resolve('late')
     await vi.advanceTimersByTimeAsync(0)
-    expect((await run.reconcileBody()).history[0]?.result).toBe('stored')
+    expect(run.replay().history).toEqual(history)
     expect(execute).toHaveBeenCalledOnce()
     expect(vi.getTimerCount()).toBe(0)
   } finally {
@@ -980,33 +987,28 @@ test('repeated tool failures still consume model budget and end with the last re
   expect(execute).toHaveBeenCalledTimes(2)
   expect(JSON.stringify(inputs)).not.toContain('private')
 })
-test('an uncertain write waits without a limit, and work resumed after it gets a new one', async () => {
+test('a write stopped midway waits for its receipt without a limit', async () => {
   vi.useFakeTimers()
   onTestFinished(() => void vi.useRealTimers())
+  const errors: string[] = []
   const body: Body = {
     id: 'one',
     async capabilities() {
       return ['job']
     },
-    async *execute() {},
+    async *execute() {
+      run.cancel()
+    },
     async cancel() {},
     async inspect(executionId) {
       return { executionId, status: 'completed', result: 'saved' }
     },
   }
-  const errors: string[] = []
-  const job = mock('job').provider
-  let calls = 0
   const run = createFriday({
     ...grant,
     body,
     turnTimeoutMs: 1000,
-    provider: {
-      async *generate(input, request) {
-        if (calls++) await new Promise(() => {})
-        yield* job.generate(input, request)
-      },
-    },
+    provider: mock('job').provider,
     grants: ['job'],
     tools: [{ name: 'job', fields: ['id'], write: true, approval: true }],
     onEvent(event) {
@@ -1015,14 +1017,8 @@ test('an uncertain write waits without a limit, and work resumed after it gets a
   })
   const state = await run.run('save')
   expect((await run.approve('tool-1', state.approval!)).status).toBe('needs_reconciliation')
-  await vi.advanceTimersByTimeAsync(5000)
-  expect(run.expired.aborted).toBe(false)
-  const resumed = run.reconcileBody()
-  await vi.advanceTimersByTimeAsync(999)
-  expect(errors).toEqual([])
-  await vi.advanceTimersByTimeAsync(1)
-  expect((await resumed).status).toBe('cancelled')
-  expect(errors).toEqual(['turn_timeout'])
-  await expect(run.reconcileBody()).rejects.toThrow()
   expect(vi.getTimerCount()).toBe(0)
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(errors).toEqual([])
+  expect((await run.reconcileBody()).status).toBe('cancelled')
 })

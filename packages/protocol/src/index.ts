@@ -145,6 +145,8 @@ const toolErrors = {
   UNAVAILABLE:
     'The requested resource is unavailable. Use another permitted source or answer without it.',
   CONFLICT: 'The operation was not applied. Check the current state before proposing a change.',
+  OUTCOME_UNKNOWN:
+    'The tool stopped without a result. It may have run fully, partly or not at all. Check the current state before you repeat it.',
   TOOL_FAILED:
     'The tool failed. No result is available. Try a different approach or explain the limitation.',
 }

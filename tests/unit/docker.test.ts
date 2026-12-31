@@ -5,21 +5,26 @@ const image = 'sha256:' + '1'.repeat(64)
 const id = 'a'.repeat(64)
 const read = { name: 'fs.read', args: { path: 'src/a b' } }
 const signal = new AbortController().signal
+type Runner = Parameters<typeof startDocker>[2]
 function fixture() {
-  const driver = vi
-    .fn(async (_args: string[], _signal?: AbortSignal) => 'output')
-    .mockResolvedValueOnce(id + '\n')
-  return { driver, open: () => startDocker(image, driver) }
+  const driver = vi.fn(async (_args: string[]) => '').mockResolvedValueOnce(id + '\n')
+  const runner = vi.fn(
+    async (_args: string[], _signal: AbortSignal): Promise<Awaited<ReturnType<Runner>>> => ({
+      output: 'output',
+      code: 0,
+    }),
+  )
+  return { driver, runner, open: () => startDocker(image, driver, runner) }
 }
 test('only an immutable local Docker image may be launched', async () => {
   for (const ref of ['--privileged', 'latest', image + '\n', 'sha256:abc']) {
-    const { driver } = fixture()
-    await expect(async () => startDocker(ref, driver)).rejects.toThrow('INVALID_IMAGE')
+    const { driver, runner } = fixture()
+    await expect(async () => startDocker(ref, driver, runner)).rejects.toThrow('INVALID_IMAGE')
     expect(driver).not.toHaveBeenCalled()
   }
 })
 test('one disposable, bounded non-root workspace persists across operations', async () => {
-  const { driver, open } = fixture()
+  const { driver, runner, open } = fixture()
   const box = await open()
   const args = driver.mock.calls[0]![0]
   expect(args).toEqual([
@@ -48,7 +53,7 @@ test('one disposable, bounded non-root workspace persists across operations', as
   const content = "a\n$HOME ' foo"
   await box.run({ name: 'fs.write', args: { path: '-v', content } }, signal)
   await box.run({ name: 'sandbox.exec', args: { command: 'echo ok' } }, signal)
-  const commands = driver.mock.calls.slice(1).map(([argv]) => argv)
+  const commands = runner.mock.calls.map(([argv]) => argv)
   for (const cmd of commands) expect(cmd.slice(0, 4)).toEqual(['exec', id, '/bin/sh', '-c'])
   expect(commands[0]!.at(-1)).toBe('src/a b')
   expect(commands[1]!.slice(-2)).toEqual(['-v', content])
@@ -56,21 +61,47 @@ test('one disposable, bounded non-root workspace persists across operations', as
   expect(commands[2]!.at(-1)).toBe('echo ok')
   await box.close()
   await box.close()
-  expect(driver.mock.calls[4]![0]).toEqual(['rm', '-f', id])
+  expect(driver.mock.calls[1]![0]).toEqual(['rm', '-f', id])
   await expect(box.run(read, signal)).rejects.toThrow('SANDBOX_CLOSED')
-  expect(driver).toHaveBeenCalledTimes(5)
+  expect(driver).toHaveBeenCalledTimes(2)
+  expect(runner).toHaveBeenCalledTimes(3)
 })
 test('reject unrecognized engine responses before exec', async () => {
   const driver = vi.fn(async () => '--help')
-  await expect(startDocker(image, driver)).rejects.toThrow('DOCKER_START')
+  await expect(startDocker(image, driver, vi.fn())).rejects.toThrow('DOCKER_START')
 })
-test('execution errors destroy the sandbox and never expose engine diagnostics', async () => {
-  const { driver, open } = fixture()
+const reap = ['exec', id, '/bin/sh', '-c', 'kill -9 -1']
+test.each(['cancelled', 'engine error'])(
+  'after %s nothing keeps running and the workspace survives',
+  async (why) => {
+    const { driver, runner, open } = fixture()
+    const box = await open()
+    if (why === 'cancelled') runner.mockRejectedValueOnce(Error('private'))
+    else runner.mockResolvedValueOnce({ output: 'private', code: 1 })
+    await expect(box.run(read, signal)).rejects.toThrow(/^SANDBOX_FAILED$/)
+    expect(driver.mock.calls.at(-1)![0]).toEqual(reap)
+    expect(await box.run(read, signal)).toBe('output')
+  },
+)
+test('a command over its limit returns what it wrote, stops in the container and keeps the files', async () => {
+  const { driver, runner, open } = fixture()
   const box = await open()
-  driver.mockRejectedValueOnce(Error('private')).mockRejectedValueOnce(Error('not running'))
-  await expect(box.run(read, signal)).rejects.toThrow('SANDBOX_FAILED')
-  expect(driver.mock.calls[2]![0]).toEqual(['rm', '-f', id])
-  await expect(box.run(read, signal)).rejects.toThrow('SANDBOX_CLOSED')
+  runner.mockResolvedValueOnce({ output: 'half', code: 124, stopped: 'ran longer than 10 minutes' })
+  const result = await box.run({ name: 'sandbox.exec', args: { command: 'make' } }, signal)
+  expect(result).toMatch(/^half\n\[Stopped: .*10 minutes.*\]\nexit=124$/)
+  expect(driver.mock.calls.at(-1)![0]).toEqual(reap)
+  expect(await box.run(read, signal)).toBe('output')
+})
+test('a container that no longer answers is removed', async () => {
+  for (const removal of [async () => '', async () => Promise.reject(Error('gone'))]) {
+    const { driver, runner, open } = fixture()
+    const box = await open()
+    runner.mockRejectedValueOnce(Error('private'))
+    driver.mockRejectedValueOnce(Error('not running')).mockImplementationOnce(removal)
+    await expect(box.run(read, signal)).rejects.toThrow('SANDBOX_FAILED')
+    expect(driver.mock.calls.at(-1)![0]).toEqual(['rm', '-f', id])
+    await expect(box.run(read, signal)).rejects.toThrow('SANDBOX_CLOSED')
+  }
 })
 test.each(['../file', '/abs', 'a//b', '.', 'a/..', 'x\\file', 'bad\x00name', 'x/'.repeat(600)])(
   'reject unsafe paths %j before Docker exec',
@@ -96,10 +127,10 @@ test.each([
 })
 
 test('container inspections use the same fixed scripts and positional operands as local ones', async () => {
-  const { driver, open } = fixture()
+  const { runner, open } = fixture()
   const box = await open()
   await box.run({ name: 'sandbox.exec', args: { command: 'ls -la ./src/' } }, signal)
-  const argv = driver.mock.calls[1]![0]
+  const argv = runner.mock.calls[0]![0]
   expect(argv.slice(-4)).toEqual([expect.stringContaining('exec ls'), 'friday', 'src', '-la'])
   expect(argv[4]).toContain('"$@"')
   await box.close()

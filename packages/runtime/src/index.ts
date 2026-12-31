@@ -300,13 +300,35 @@ function rejected(step: ToolStep, code?: ToolErrorCode): Command {
   return { type: 'observed', ...step.ref, result: toolError(code), failed: true }
 }
 
-function uncertain(step: ToolStep): Command {
-  return { type: 'error', ...step.ref, reason: 'body_error' }
+// A write may have happened even though its reply was lost. Ask once for the receipt.
+// Without one the model decides, knowing that the outcome is unknown. It never repeats by itself.
+async function uncertain(
+  body: Body,
+  step: ToolStep,
+  executionId: string,
+  signal: AbortSignal,
+): Promise<Command> {
+  let receipt
+  try {
+    // A cancelled run is settled through reconcileBody instead.
+    signal.throwIfAborted()
+    receipt = await body.inspect(executionId)
+  } catch {
+    // The receipt is as unreachable as the reply was.
+  }
+  if (
+    receipt?.status === 'completed' &&
+    receipt.executionId === executionId &&
+    typeof receipt.result === 'string' &&
+    body.id === step.manifest.versions.body
+  )
+    return { type: 'observed', ...step.ref, result: receipt.result }
+  return rejected(step, 'OUTCOME_UNKNOWN')
 }
 
 function executionError(step: ToolStep, error: unknown): Command {
   if (error instanceof ToolFailure) return rejected(step, error.code)
-  return step.write ? uncertain(step) : rejected(step)
+  return rejected(step, step.write ? 'OUTCOME_UNKNOWN' : undefined)
 }
 
 // Simulated worker loss must leave a claimed effect for a successor.
@@ -327,6 +349,7 @@ async function consumeBody(
   ports: AsyncPorts,
 ): Promise<Command> {
   const { executionId } = request
+  const unknown = () => uncertain(body, step, executionId, signal)
   try {
     for await (const event of body.execute(request, signal)) {
       if (
@@ -334,7 +357,7 @@ async function consumeBody(
         body.id !== step.manifest.versions.body ||
         event.executionId !== executionId
       )
-        return step.write ? uncertain(step) : { type: 'blocked', reason: 'body_error' }
+        return step.write ? await unknown() : { type: 'blocked', reason: 'body_error' }
       if (event.type === 'progress' && typeof event.message === 'string') {
         if (ports.allowed(step.action.name))
           ports.onBodyEvent?.({ type: 'progress', executionId, message: event.message })
@@ -343,17 +366,17 @@ async function consumeBody(
       if (event.type === 'completed' && typeof event.result === 'string')
         return { type: 'observed', ...step.ref, result: event.result }
       if (event.type === 'failed') {
-        if (step.write && event.outcome !== 'not_applied') return uncertain(step)
+        if (step.write && event.outcome !== 'not_applied') return await unknown()
         if (!step.write && event.retryable === true && step.ref.attempt <= step.retries)
-          return uncertain(step)
+          return { type: 'error', ...step.ref, reason: 'body_error' }
         return rejected(step, event.code)
       }
       break
     }
   } catch (error) {
-    return executionError(step, error)
+    if (!step.write || error instanceof ToolFailure) return executionError(step, error)
   }
-  return step.write ? uncertain(step) : rejected(step)
+  return step.write ? unknown() : rejected(step)
 }
 
 export async function discoverBody(

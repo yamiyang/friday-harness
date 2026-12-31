@@ -87,7 +87,7 @@ Use `friday chat --docker` for an empty disposable Linux container or `friday ch
 | `fridai --help` | Print offline help without opening a profile. |
 
 - Choose one of `--local`, `--body NAME`, `--docker`, `--ssh TARGET` and `--remote` on `run` or `chat`. Omitting all selectors uses the selected default.
-- `--remote` selects a configured Docker worker for `run` or `chat`. In chat, use `/reconcile` to inspect an uncertain write. A new prompt cannot replay it.
+- `--remote` selects a configured Docker worker for `run` or `chat`. In chat, use `/reconcile` to inspect a write that was running when its turn reached the time limit. A new prompt cannot replay it.
 - `--model ID` overrides the selected model for this invocation. It never edits your profile.
 - `--verbose` adds tool requests, step count, charged output tokens and elapsed time on stderr. Chat always shows the summary. Use `--verbose` in an interactive session for longer tool previews. Elapsed time includes time spent reviewing a write.
 - `--json` on `run` and `doctor` emits one JSON record on stdout, suppresses streaming display and never prompts. Ordinary writes still run. Sensitive actions are denied unless you pass `--trust` to `run`. It cannot be combined with `--verbose`.

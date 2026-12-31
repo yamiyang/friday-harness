@@ -13,6 +13,8 @@ export { createWorker, type Binding } from './worker.js'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Body, BodyStatus } from '@friday/protocol'
 import { bearer, bindingKey, type Binding } from './worker.js'
+import { unusable, valid } from './docker.js'
+import { COMMAND_MS } from './shell.js'
 export type RemoteOptions = { scope: Binding; url: string; token: string; transport?: typeof fetch }
 
 export async function connectRemote({
@@ -102,11 +104,15 @@ async function protocol(owner: string, rpc: RPC): Promise<Body> {
       signal.throwIfAborted()
       if (bindingKey(request.scope) !== owner || request.bodyId !== id) throw Error('DENIED')
       const { executionId } = request
-      const deadline = AbortSignal.any([signal, AbortSignal.timeout(40000)])
+      if (!valid(request.action)) {
+        yield unusable(executionId)
+        return
+      }
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(COMMAND_MS + 60000)])
       let state = await receipt('execute', executionId, request, deadline)
-      while (state.status === 'running') {
+      for (let wait = 150; state.status === 'running'; wait = Math.min(1000, wait * 1.5)) {
         yield { type: 'progress', executionId, message: 'Running in Docker' }
-        await delay(150, undefined, { signal: deadline })
+        await delay(wait, undefined, { signal: deadline })
         state = await receipt('inspect', executionId, executionId, deadline)
       }
       signal.throwIfAborted()

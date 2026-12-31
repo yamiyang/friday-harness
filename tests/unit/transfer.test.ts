@@ -306,8 +306,7 @@ test('stopping while a Body connects sends nothing to it, and a lost write stays
     yield { type: 'failed', executionId, retryable: false }
   })
   const lost = start('lost')
-  expect((await lost.run('go')).status).toBe('needs_reconciliation')
-  await expect(lost.reconcileBody()).rejects.toThrow('UNVERIFIED_BODY_RESULT')
+  expect(JSON.parse((await lost.run('go')).history[0]!.result).error.code).toBe('OUTCOME_UNKNOWN')
   const idle = link.release()
   await idle
   expect(grant.active()).toBe(false)
@@ -332,10 +331,9 @@ test('a combined grant forwards cancellation and receipts, and revokes as one', 
       },
     },
   })
-  expect((await run.run('go')).status).toBe('needs_reconciliation')
-  expect(lost).toHaveBeenCalledOnce()
   inspect.mockImplementationOnce(async (executionId) => ({ status: 'unknown', executionId }))
-  await expect(run.reconcileBody()).rejects.toThrow('UNVERIFIED_BODY_RESULT')
+  expect(JSON.parse((await run.run('go')).history[0]!.result).error.code).toBe('OUTCOME_UNKNOWN')
+  expect(lost).toHaveBeenCalledOnce()
   expect(inspect).toHaveBeenCalledOnce()
 
   let started!: () => void
@@ -360,6 +358,27 @@ test('a combined grant forwards cancellation and receipts, and revokes as one', 
   stopped.cancel()
   expect((await result).status).toBe('cancelled')
   expect(cancel).toHaveBeenCalledOnce()
+
+  // The connection is dropped with the stopped write, so nobody can vouch for it.
+  await new Promise((resolve) => setTimeout(resolve))
+  lost.mockImplementationOnce(async function* ({ executionId }) {
+    half.cancel()
+    yield { type: 'failed', executionId, retryable: false }
+  })
+  replies.push(on('build', edit))
+  const half = createFriday({
+    scope: { ...river, session: 'one', run: 'half' },
+    bodyAccess: grant,
+    provider: {
+      async *generate() {
+        const action = replies.shift()!
+        yield { type: 'completed' as const, usage: 1, reply: { kind: 'tool' as const, action } }
+      },
+    },
+  })
+  expect((await half.run('go')).status).toBe('needs_reconciliation')
+  await new Promise((resolve) => setTimeout(resolve))
+  await expect(half.reconcileBody()).rejects.toThrow('UNVERIFIED_BODY_RESULT')
   grant.revoke()
   expect(grant.active()).toBe(false)
 })

@@ -1,4 +1,5 @@
 import { test, expect, vi, beforeEach } from 'vitest'
+import { EventEmitter } from 'node:events'
 import { serveDocker } from '@friday/body'
 const engine = vi.hoisted(() => vi.fn())
 const http = vi.hoisted(() => ({
@@ -8,7 +9,8 @@ const http = vi.hoisted(() => ({
   close: vi.fn(),
   closeAllConnections: vi.fn(),
 }))
-vi.mock('node:child_process', () => ({ execFile: engine }))
+const spawned = vi.hoisted(() => vi.fn())
+vi.mock('node:child_process', () => ({ execFile: engine, spawn: spawned }))
 vi.mock('node:http', () => ({ createServer: http.create }))
 const scope = { tenant: 't', principal: 'p', workspace: 'w', session: 's' }
 const token = 'A'.repeat(40)
@@ -24,6 +26,18 @@ beforeEach(() => {
   http.create.mockReturnValue(http)
   http.listen.mockImplementation((_port, _address, cb) => cb())
   engine.mockImplementation((_file, _args, _opts, cb) => cb(null, container))
+  spawned.mockImplementation(() => {
+    const child = Object.assign(new EventEmitter(), {
+      pid: 1,
+      stdout: new EventEmitter(),
+      stderr: new EventEmitter(),
+    })
+    queueMicrotask(() => {
+      child.stdout.emit('data', Buffer.from('content'))
+      child.emit('close', 0)
+    })
+    return child
+  })
 })
 const hello = { scope, method: 'connect', version: 1 }
 async function request(data: unknown = hello, change: object = {}) {
@@ -129,8 +143,12 @@ test('local Docker uses a pinned image and owns one worker without HTTP', async 
     )
     const iter = stream[Symbol.asyncIterator]()
     expect((await iter.next()).value.type).toBe('progress')
-    expect((await managed.body.inspect(executionId)).status).toBe('completed')
-    expect(engine.mock.calls[1]![1]).toContain('src/info')
+    expect((await iter.next()).value).toMatchObject({ type: 'completed', result: 'content' })
+    expect(await managed.body.inspect(executionId)).toMatchObject({ result: 'content' })
+    const [program, args, options] = spawned.mock.calls[0]!
+    expect(program).toBe('docker')
+    expect(args).toContain('src/info')
+    expect(Object.keys(options.env)).toEqual(['PATH'])
   } finally {
     await managed.close()
   }

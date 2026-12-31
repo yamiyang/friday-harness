@@ -2,9 +2,11 @@ import { createServer } from 'node:http'
 import { execFile } from 'node:child_process'
 import { bearer, bindingKey, createWorker, type Binding } from './worker.js'
 import { startDocker } from './docker.js'
+import { launch } from './shell.js'
 
 type Env = Record<string, string | undefined>
-function docker(args: string[], signal?: AbortSignal) {
+const runner = (args: string[], signal: AbortSignal) => launch('docker', args, { signal })
+function docker(args: string[]) {
   return new Promise<string>((resolve, reject) => {
     execFile(
       'docker',
@@ -12,7 +14,6 @@ function docker(args: string[], signal?: AbortSignal) {
       {
         env: { PATH: '/usr/local/bin:/usr/bin:/bin' },
         shell: false,
-        signal,
         timeout: 30000,
         maxBuffer: 24576,
         encoding: 'utf8',
@@ -34,7 +35,7 @@ export async function serveDocker(env: Env) {
   const port = Number(env.FRIDAY_BODY_PORT ?? 8787)
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw Error('INVALID_BODY_PORT')
   const options = settings(env)
-  const box = await startDocker(env.FRIDAY_BODY_IMAGE!, docker)
+  const box = await startDocker(env.FRIDAY_BODY_IMAGE!, docker, runner)
   const dispatch = createWorker({ ...options, box, exec: env.FRIDAY_BODY_EXEC === '1' })
   const server = createServer({ requestTimeout: 5000, headersTimeout: 5000 }, async (req, res) => {
     try {
@@ -103,7 +104,7 @@ export async function startSession({
 }) {
   bindingKey(scope)
   const token = crypto.randomUUID()
-  const box = await startDocker(image ?? (await defaultImage()), docker)
+  const box = await startDocker(image ?? (await defaultImage()), docker, runner)
   const worker = createWorker({ box, token, scope, exec })
   return { dispatch: (msg: unknown) => worker(bearer(token), msg), close: box.close }
 }

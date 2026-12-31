@@ -133,9 +133,13 @@ test('local calls are bound, idempotent, inspectable and closed with the session
 })
 test('reject traversal, links, special and secret paths and oversized or binary data', async () => {
   const { dir, root } = workspace()
-  const { result } = setup(root)
+  const { result, run, request } = setup(root)
   for (const path of ['../outside', '/etc/passwd', 'bad\\name', './foo', 'a//b', 'a\0b', '..'])
-    await expect(result(read(path))).rejects.toThrow('INVALID_ACTION')
+    expect(await run(request(read(path)))).toMatchObject({
+      type: 'failed',
+      outcome: 'not_applied',
+      code: 'INVALID_ARGUMENTS',
+    })
   symlinkSync('..', root + '/alias')
   symlinkSync('../outside', root + '/link')
   linkSync(dir + '/outside', root + '/hard')
@@ -258,4 +262,44 @@ test('git status inspects a disposable repo without refreshing the index or invo
   expect(readdirSync(root)).not.toContain('ran')
   expect(await result(exec('git config filter.fixture.clean cat'))).toContain('exit=0')
   expect(await result(exec('git status'))).toContain('ACCESS_DENIED')
+})
+
+test('long output is shortened for the model and kept in a private file until the session closes', async () => {
+  const { root } = workspace()
+  const { body, result } = setup(root, true)
+  const short = await result(exec('printf ok; exit 3'))
+  expect(short).toBe('ok\nexit=3')
+  const long = await result(
+    exec('echo first; head -c 90000 /dev/zero | tr "\\0" x; echo; echo last'),
+  )
+  expect(long.length).toBeLessThan(25000)
+  expect(long).toMatch(/^first\nx+\n\[\d+ bytes omitted\. Full output: /)
+  expect(long).toMatch(/x\nlast\n\nexit=0$/)
+  const path = /Full output: (\S+)/.exec(long)![1]!
+  expect(readFileSync(path, 'utf8')).toBe('first\n' + 'x'.repeat(90000) + '\nlast\n')
+  expect(statSync(path).mode & 0o777).toBe(0o600)
+  // The model can read the rest with its own terminal tool.
+  expect(await result(exec('tail -n 1 ' + path))).toBe('last\n\nexit=0')
+  await body.close()
+  expect(() => statSync(path)).toThrow()
+})
+test('a cut never leaves half a character', async () => {
+  const { root } = workspace()
+  const { body, result } = setup(root, true)
+  writeFileSync(root + '/text', 'a' + '汉'.repeat(20000))
+  const output = await result(exec('cat text'))
+  expect(output).toContain('bytes omitted')
+  expect(output).not.toContain('\uFFFD')
+  await body.close()
+})
+test('a killed command reports its signal and a background child does not hold the call', async () => {
+  const { root } = workspace()
+  const { body, result } = setup(root, true)
+  expect(await result(exec('echo a; kill -9 $$'))).toBe('a\n\nexit=137')
+  const started = performance.now()
+  expect(await result(exec('sleep 20 & echo started'))).toMatch(
+    /^started\n\n\[A background job is still running\..*\]\nexit=0$/,
+  )
+  expect(performance.now() - started).toBeLessThan(10000)
+  await body.close()
 })

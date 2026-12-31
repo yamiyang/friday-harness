@@ -94,6 +94,7 @@ A run has one status. While running it also has a phase such as `preparing`, `aw
 | Running | Pause | Reach a safe boundary and keep the pending result and continuation |
 | Paused | Resume | Revalidate authority and continue at the saved boundary |
 | Active | Cancel | Stop new dispatch, signal in-flight work, and account for pending writes |
+| Write outcome unknown | Lost or untrusted reply | Look up the receipt once, then report the result or `OUTCOME_UNKNOWN` to the model. Never dispatch it again |
 | Write outcome unknown | Recovery or cancellation | Enter `needs_reconciliation` until the outcome is verified |
 | Completed, failed, or cancelled | Late response | Preserve the terminal state and emit no new effect |
 

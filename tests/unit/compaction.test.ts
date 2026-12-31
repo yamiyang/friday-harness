@@ -574,3 +574,84 @@ test('explains every failure in the language of the request and warns after a po
   expect(explainFailure('timeout', '你好', true)).toMatch(/重试。操作可能已执行。请先检查结果。$/)
   expect(explainFailure('timeout', 'hello', true)).toMatch(/later\. An action may have completed\./)
 })
+
+test('a turn that stops early leaves its work to the next one, which can recall the originals', async () => {
+  const archive = createContextArchive()
+  const broken = model((_, step) => {
+    if (step > 3) throw Error('offline')
+    return call('data.read', { key: 'k' + step })
+  })
+  const extra = { archive, toolProviders: [reader([900])] }
+  const failed = await createFriday(options(broken.provider, extra)).run('build the site')
+  expect(failed).toMatchObject({ status: 'failed', output: 'provider_error' })
+  const next = model((_, step) =>
+    step === 1 ? call('context.recall', { ref: 'msg#4' }) : text('done'),
+  )
+  const state = await createFriday(options(next.provider, extra)).run('continue')
+  const [{ user, assistant }] = next.inputs[0]!.previous as [{ user: string; assistant: string }]
+  expect(user).toBe('build the site')
+  expect(assistant).toMatch(/^\[Note from the host.*Reason: This turn failed\./)
+  expect(assistant).toContain('It made 3 tool calls, msg#2-4.')
+  expect(assistant).toContain('data.read {"key":"k3"}')
+  expect(next.inputs[0]!.tools).toContain('context.recall')
+  expect(state.history[0]!.result).toContain('k3:' + 'x'.repeat(900))
+  // An answered turn goes back to being just its question and answer.
+  const last = model(() => text('ok'))
+  await createFriday(options(last.provider, extra)).run('more')
+  expect(last.inputs[0]!.previous!.at(-1)).toEqual({ user: 'continue', assistant: 'done' })
+})
+test('a stopped turn names its reason and the call it interrupted', async () => {
+  const tool = (wait: Promise<string>, write: boolean) => ({
+    name: 'jobs',
+    version: '1',
+    tools: [{ name: 'data.read', fields: ['key'], write, approval: write, execute: () => wait }],
+  })
+  const never = new Promise<string>(() => {})
+  const note = async (extra: Partial<AgentOptions>, stop?: 'cancel') => {
+    const archive = createContextArchive()
+    const run = createFriday(options(model(reads(1)).provider, { archive, ...extra }))
+    let state = run.run('go')
+    if (extra.toolProviders) {
+      const { approval } = await state
+      state = run.approve('tool-1', approval!)
+    }
+    if (stop) run.cancel()
+    await state
+    return archive.messages(1, 9).at(-1)!.content
+  }
+  expect(await note({ limits: { ...limits, steps: 0 } })).toMatch(
+    /Reason: .*step limit.*\nNo tool call finished\.\]$/,
+  )
+  expect(await note({ toolProviders: [tool(never, true)] }, 'cancel')).toMatch(
+    /Reason: The turn was cancelled\.\nStopped while running, outcome unknown: data\.read \{"key":"k1"\}/,
+  )
+  expect(await note({ toolProviders: [tool(never, true)], turnTimeoutMs: 30 })).toMatch(
+    /Reason: .*time limit.*\nStopped while running/,
+  )
+})
+test('a long stopped turn is noted within bounds and without output that is no longer allowed', async () => {
+  const archive = createContextArchive()
+  const m = model((_, step) => {
+    if (step > 60) throw Error('offline')
+    return call('data.read', { key: 'k' + step })
+  })
+  await createFriday(
+    options(m.provider, {
+      archive,
+      toolProviders: [reader([700])],
+      limits: { ...limits, context: 60000 },
+    }),
+  ).run('go')
+  const { content } = archive.messages(1, 999).at(-1)!
+  expect(content).toContain('It made 60 tool calls, msg#2-61.')
+  expect(content).toContain('"k60"')
+  expect(content).not.toContain('"k1"')
+  expect(content.length).toBeLessThan(8500)
+})
+test('a run cancelled before it starts leaves no trace in the archive', async () => {
+  const archive = createContextArchive()
+  const run = createFriday(options(model(reads(1)).provider, { archive }))
+  run.cancel()
+  expect((await run.run('go')).status).toBe('cancelled')
+  expect(archive.messages(1, 9)).toEqual([])
+})

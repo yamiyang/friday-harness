@@ -15,6 +15,7 @@ const policy: Record<string, string[]> = {
     './ssh.js',
     './worker.js',
     './host.js',
+    './shell.js',
     'node:crypto',
     'node:timers/promises',
   ],
@@ -73,8 +74,23 @@ const hosts: Record<string, string[]> = {
     'node:fs',
     'node:readline',
   ],
-  'packages/body/src/shell.ts': ['node:child_process', 'node:process', './inspection.js'],
-  'packages/body/src/local.ts': ['./shell.js', 'protocol', './worker.js', 'node:fs', 'node:path'],
+  'packages/body/src/output.ts': ['node:fs', 'node:os', 'node:path'],
+  'packages/body/src/shell.ts': [
+    'node:child_process',
+    'node:os',
+    'node:process',
+    './inspection.js',
+    './output.js',
+  ],
+  'packages/body/src/local.ts': [
+    './docker.js',
+    './output.js',
+    './shell.js',
+    'protocol',
+    './worker.js',
+    'node:fs',
+    'node:path',
+  ],
   'packages/body/src/policy.ts': ['protocol', './registry.js', 'node:fs', 'node:path'],
   'packages/body/src/registry.ts': ['node:fs', 'node:path'],
   'packages/body/src/ssh.ts': [
@@ -84,7 +100,13 @@ const hosts: Record<string, string[]> = {
     'node:crypto',
     'node:fs',
   ],
-  'packages/body/src/host.ts': ['./worker.js', './docker.js', 'node:http', 'node:child_process'],
+  'packages/body/src/host.ts': [
+    './worker.js',
+    './docker.js',
+    './shell.js',
+    'node:http',
+    'node:child_process',
+  ],
 }
 test('workspace graph and offline imports are closed', () => {
   for (const file of globSync(['packages/*/src/**/*.ts', 'tests/**/*.ts'])) {

@@ -87,6 +87,21 @@ test('polling completes a long operation without sending it again', async () => 
     'inspect',
   ])
 })
+test('an unusable call is answered without being sent', async () => {
+  const { connect, transport } = mock(hello)
+  const body = await connect()
+  const action = { name: 'fs.read', args: { path: '/etc/passwd' } }
+  expect(await collect(body.execute({ ...req, action }, signal))).toEqual([
+    {
+      type: 'failed',
+      executionId,
+      retryable: false,
+      outcome: 'not_applied',
+      code: 'INVALID_ARGUMENTS',
+    },
+  ])
+  expect(transport).toHaveBeenCalledOnce()
+})
 test('an abort stops polling', async () => {
   const { connect, transport } = mock(hello, { executionId, status: 'running' })
   const a = new AbortController()

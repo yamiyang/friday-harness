@@ -483,8 +483,10 @@ test.each([
   expect(await t.run()).toBe(2)
   expect(t.wire).not.toHaveBeenCalled()
 })
-test('chat never redispatches an uncertain write and recovers through /reconcile', async () => {
-  const t = setup(['chat', '--remote'], settings, tool(), text('recovered'))
+test('chat never redispatches a write stopped midway and settles it through /reconcile', async () => {
+  vi.useFakeTimers()
+  onTestFinished(() => void vi.useRealTimers())
+  const t = setup(['chat', '--remote'], settings, tool(), text('next turn'))
   const calls = remote(t)
   const base = t.io.bodyTransport!
   let key = ''
@@ -502,19 +504,19 @@ test('chat never redispatches an uncertain write and recovers through /reconcile
     const reply = await base(url, opts)
     if (rpc.method === 'execute') {
       key = rpc.data.executionId
+      // The turn reaches its limit while the write is running.
+      await vi.advanceTimersByTimeAsync(999 * 60000)
       throw Error('lost')
     }
     return reply
   }
   t.io.interactive = true
-  const answers = ['write', 'yes', 'write again', '/reconcile', '/reconcile', '/exit']
+  const answers = ['write', 'yes', 'write again', '/reconcile', '/reconcile', 'go on', '/exit']
   vi.mocked(t.io.ask).mockImplementation(async () => answers.shift())
   expect(await t.run()).toBe(0)
   expect(t.errors()).toContain('/reconcile')
   expect(inspections).toBe(2)
-  expect(t.errors().match(/↳ Result/g)).toHaveLength(1)
-  expect(t.errors()).toContain('written')
-  expect(t.output()).toContain('recovered')
+  expect(t.output()).toContain('next turn')
   expect(calls.filter((c) => c.method === 'execute')).toHaveLength(1)
   expect(t.wire).toHaveBeenCalledTimes(2)
 })

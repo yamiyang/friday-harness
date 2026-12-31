@@ -2,7 +2,7 @@ import { test, expect, vi } from 'vitest'
 import { createWorker, connectRemote } from '@friday/body'
 import { createFriday } from '@friday/agent'
 
-test('a lost Docker reply is reconciled against the original worker after duplicate delivery', async () => {
+test('a lost Docker reply is answered by the original worker after duplicate delivery', async () => {
   const scope = { tenant: 'a', session: 's', workspace: 'w', principal: 'p', run: 'r' }
   const token = crypto.randomUUID()
   const run = vi.fn(async () => 'written')
@@ -56,10 +56,7 @@ test('a lost Docker reply is reconciled against the original worker after duplic
   })
   const state = await agent.run('save note')
   expect(run).not.toHaveBeenCalled()
-  const lost = await agent.approve('tool-1', state.approval!)
-  expect(lost.status).toBe('needs_reconciliation')
-  expect(model).toHaveBeenCalledOnce()
-  const end = await agent.reconcileBody()
+  const end = await agent.approve('tool-1', state.approval!)
   expect(end.output).toBe('written')
   expect(agent.replay()).toEqual(end)
   expect(run).toHaveBeenCalledOnce()

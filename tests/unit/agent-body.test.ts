@@ -110,27 +110,41 @@ test('discovery may be cancelled without calling a model or admitting a parallel
   expect((await pending).status).toBe('cancelled')
   expect(transport).not.toHaveBeenCalled()
 })
-test('completed receipts resume a session and unresolved writes fence later turns', async () => {
+test('a session goes on after a lost write, and only a write stopped midway fences later turns', async () => {
   const { body } = fixture()
   let execution = ''
+  let session: ReturnType<typeof createFridaySession>
+  const over = new AbortController()
   body.execute = async function* ({ executionId }) {
     execution = executionId
     yield { type: 'failed', executionId, retryable: true }
   }
-  const session = createFridaySession({
+  session = createFridaySession({ ...opts, transport: http(write), body, grants: ['fs.write'] })
+  const lost = await session.send('write', async () => true)
+  expect(lost).toMatchObject({ status: 'completed', output: 'OK' })
+  expect(JSON.parse(lost.history[0]!.result).error.code).toBe('OUTCOME_UNKNOWN')
+  expect(lost.history[0]!.failed).toBe(true)
+  expect((await session.send('second')).status).toBe('completed')
+
+  body.execute = async function* ({ executionId }) {
+    execution = executionId
+    await new Promise((resolve) => over.signal.addEventListener('abort', resolve))
+  }
+  session = createFridaySession({
     ...opts,
     transport: http(write),
     body,
     grants: ['fs.write'],
+    turnTimeoutMs: 20,
   })
-  const result = await session.send('write', vi.fn(async () => false).mockResolvedValueOnce(true))
-  expect(result.status).toBe('needs_reconciliation')
+  expect((await session.send('write', async () => true)).status).toBe('needs_reconciliation')
   await expect(session.send('second')).rejects.toThrow('NEEDS_RECONCILIATION')
   await expect(session.reconcileBody()).rejects.toThrow('UNVERIFIED_BODY_RESULT')
   body.inspect = async () => ({ executionId: execution, status: 'completed', result: 'written' })
-  expect((await session.reconcileBody()).output).toBe('OK')
+  expect((await session.reconcileBody()).status).toBe('cancelled')
   expect((await session.send('another')).status).toBe('completed')
   await expect(session.reconcileBody()).rejects.toThrow('INVALID_STATE')
+  over.abort()
 })
 test('two independent clients receive distinct default operation identities', async () => {
   const { body, requests } = fixture()
@@ -349,29 +363,33 @@ test('tool results survive budget exhaustion, retaining empty output', async () 
   )
 })
 
-test('unverified writes emit no result and a matching receipt emits once before resumption', async () => {
-  const { body } = fixture()
-  body.execute = async function* ({ executionId }) {
-    yield { executionId, type: 'failed', retryable: false }
-  }
-  const sequence: string[] = []
-  const session = createFridaySession({
-    ...opts,
-    body,
-    grants: ['fs.write'],
-    transport: http(write),
-    onModelStart: () => sequence.push('model'),
-    onToolResult: (action, result) => sequence.push(action.name + ' ' + result),
-  })
-  expect((await session.send('save', async () => true)).status).toBe('needs_reconciliation')
-  body.inspect = async () => ({ status: 'completed', executionId: 'foreign', result: 'unverified' })
-  await expect(session.reconcileBody()).rejects.toThrow('UNVERIFIED_BODY_RESULT')
-  expect(sequence).toEqual(['model'])
-  body.inspect = async (executionId) => ({ status: 'completed', executionId, result: 'saved' })
-  expect((await session.reconcileBody()).status).toBe('completed')
-  await expect(session.reconcileBody()).rejects.toThrow('INVALID_STATE')
-  expect(sequence).toEqual(['model', 'fs.write saved', 'model'])
-})
+test.each(['foreign', 'matching'])(
+  'a lost write is shown once, with a %s receipt',
+  async (kind) => {
+    const { body } = fixture()
+    body.execute = async function* ({ executionId }) {
+      yield { executionId, type: 'failed', retryable: false }
+    }
+    body.inspect = async (executionId) => ({
+      status: 'completed',
+      executionId: kind === 'foreign' ? 'foreign' : executionId,
+      result: 'saved',
+    })
+    const sequence: string[] = []
+    const session = createFridaySession({
+      ...opts,
+      body,
+      grants: ['fs.write'],
+      transport: http(write),
+      onModelStart: () => sequence.push('model'),
+      onToolResult: (action, result, failed) =>
+        sequence.push(action.name + ' ' + (failed ? JSON.parse(result).error.code : result)),
+    })
+    expect((await session.send('save', async () => true)).status).toBe('completed')
+    const shown = kind === 'foreign' ? 'fs.write OUTCOME_UNKNOWN' : 'fs.write saved'
+    expect(sequence).toEqual(['model', shown, 'model'])
+  },
+)
 
 test('declined tool requests have no result to display', async () => {
   const { body } = fixture()

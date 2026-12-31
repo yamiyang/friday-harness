@@ -107,7 +107,7 @@ Pass `plugins: [notesPlugin(connect)]` in place of `...memory(notes)` and keep t
 - **Cleanup** — Resources stay open through pauses, approvals and uncertain writes. Setup failures unwind earlier bindings. Terminal runs release bindings in reverse order. A late setup result after cancellation is also released. The synchronous `cancel()` starts cleanup. An active run promise normally waits for terminal cleanup. Dispose failures cannot change a committed result.
 - **Turn limit** — `turnTimeoutMs` bounds one turn, including condensing and reviews. It defaults to 999 minutes. At the limit the agent cancels the turn, emits an `error` event with the code `turn_timeout` and aborts the signal passed to the reviewer. In a single run, watch `run.expired` instead. A write in flight still requires reconciliation, which starts a new limit.
 - **Model limits** — One model response may hold up to 1,048,576 characters of text, reasoning and tool arguments. A longer one stops with `output_limit`. A turn has no such limit. The built-in adapter also ends a request after `timeoutMs`, 60 seconds by default, so a silent model cannot hold a turn. An injected provider sets its own deadline.
-- **Deadlines** — `extensionTimeoutMs` defaults to 30,000 ms per setup, context request, host tool call, receipt lookup or disposal. It bounds asynchronous waiting. Blocking JavaScript and external work that ignores a signal can continue. A timed-out write requires reconciliation.
+- **Deadlines** — `extensionTimeoutMs` defaults to 30,000 ms per setup, context request, host tool call, receipt lookup or disposal. It bounds asynchronous waiting. Blocking JavaScript and external work that ignores a signal can continue. A write that times out is reported to the model as `OUTCOME_UNKNOWN`.
 
 ## Context and authority
 
@@ -117,7 +117,7 @@ The host controls scope, grants and instruction privileges. Bind private storage
 2. The compiler reserves the base request, then whole required fragments. Current tool history gets the remaining space and gives way when it is short. Whole optional fragments and recent conversation pairs use what is left. Fragments follow descending priority with stable ties. The context estimator counts UTF-16 code units. It does not predict provider billing.
 3. Fragments default to data. The compatible adapter sends them as a separate user message before the current request. Only providers named in the host's `instructionProviders` list may use `trust: 'instruction'`. Never use instruction privileges for retrieved notes. Invalid context stops inference with `CONTEXT_ERROR`. Required overflow returns `CONTEXT_LIMIT`.
 4. Tools have required string fields. Names must remain unique when dots become underscores on the wire. A write requires `approval: true`. In a session, pass a reviewer as the second argument to `send`. Missing approval denies the action. In a single run, inspect `state.approval` and call `approve` or `deny` with the exact action and tool step ID.
-5. Use `operationId` for idempotency and `executionId` for a particular attempt. Return a string receipt. If a dispatched write loses its receipt, the run enters `needs_reconciliation`. Implement `inspect(executionId)` and call `reconcileBody()` on the original session or run. Only a matching completed receipt can resolve the uncertainty. Never repeat a write to find out whether it succeeded.
+5. Use `operationId` for idempotency and `executionId` for a particular attempt. Return a string receipt. Implement `inspect(executionId)` so a lost receipt can be found again. A failing tool never ends the run. The failure becomes the tool result and the model decides what to do next. If a write fails without a receipt, that result is `OUTCOME_UNKNOWN`, which tells the model to check the current state before repeating it. Throw `ToolFailure` when you know that nothing was applied. A run cancelled during a write enters `needs_reconciliation`. Call `reconcileBody()` on the original session or run to settle it.
 
 `onEvent` streams a turn as typed messages. `reasoning.delta` and `text.delta` come from the model. `completed` can carry a tool call. `system` comes from the agent itself, in Chinese or English to match the request. Display it apart from the answer. It is not part of `output`, the archive or a later request.
 
@@ -152,7 +152,7 @@ The engine picks each merge. The model only writes the note. A first note target
 - **Provider calls** — Summary requests carry `purpose: 'compaction'`. Their text is never sent to `onEvent`. Wrappers that display output must check the field.
 - **Notice** — While a summary is written, `onEvent` receives a `system` message that says so. It grows every ten seconds until the work ends.
 - **Cost** — Summary tokens count toward `limits.tokens`. `onModelStart` runs before each request and `onCompaction` reports `{ type: 'usage', usage }` after it. An unreported cost is charged in full.
-- **Failed turns** — A turn is added to the archive when it completes, or earlier if it needed condensing.
+- **Stopped turns** — A turn that fails, is denied or is cancelled is archived too, with its tool calls and a note that gives the reason and the latest results. The next turn can continue from there and read the originals with `context.recall`. A crash of the host process still loses the current turn, except for what was already condensed.
 
 `CONTEXT_LIMIT` now means the request, instructions and required fragments cannot fit by themselves.
 
@@ -252,11 +252,11 @@ Keep plugin permissions in `grants`. They cannot expand Body access. Omit `bodyA
 
 ## Recovering from tool failures
 
-A failed call can still produce a useful turn. Friday records an observation for an authorized tool with invalid fields, an unsuccessful read, or a write known to have had no effect. The next request includes the original call ID and a tool result such as `{"ok":false,"error":{"code":"NOT_FOUND","message":"No matching item was found. Check the reference or use a different source."}}`. The model can correct the request, use another authorized tool or answer with the available evidence. Every additional inference consumes the existing step and token budgets.
+A failed call can still produce a useful turn. Friday records an observation for an authorized tool with invalid fields, an unsuccessful read, or a write that failed. The next request includes the original call ID and a tool result such as `{"ok":false,"error":{"code":"NOT_FOUND","message":"No matching item was found. Check the reference or use a different source."}}`. The model can correct the request, use another authorized tool or answer with the available evidence. Every additional inference consumes the existing step and token budgets.
 
-Import `ToolFailure` from the SDK and throw `new ToolFailure('CONFLICT')` only when the adapter can guarantee that no change took place. A Body can instead emit a failed event with `outcome: 'not_applied'`. Other supported codes are `INVALID_ARGUMENTS`, `NOT_FOUND`, `UNAVAILABLE` and `TOOL_FAILED`. The runtime uses fixed messages to keep exception text and stack traces out of model input. Ordinary string results retain their original content.
+Import `ToolFailure` from the SDK and throw `new ToolFailure('CONFLICT')` only when the adapter can guarantee that no change took place. A Body can instead emit a failed event with `outcome: 'not_applied'`. Other supported codes are `INVALID_ARGUMENTS`, `NOT_FOUND`, `UNAVAILABLE`, `OUTCOME_UNKNOWN` and `TOOL_FAILED`. The runtime uses fixed messages to keep exception text and stack traces out of model input. Ordinary string results retain their original content.
 
-Failed observations carry `failed: true` in history and pass a third argument of `true` to `onToolResult`. Store that flag separately from tool output. A file can contain arbitrary JSON. A cancelled run, a denied or revoked grant, or a write with unknown effects still stops automatic execution. Reconcile uncertain writes before continuing.
+Failed observations carry `failed: true` in history and pass a third argument of `true` to `onToolResult`. Store that flag separately from tool output. A file can contain arbitrary JSON. Only a cancelled run, a denied action or a revoked grant still stops automatic execution.
 
 ## Reasoning effort
 

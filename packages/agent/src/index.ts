@@ -17,7 +17,7 @@ export {
   type ContextBlock,
   type ContextMessage,
 } from './compaction.js'
-import { localize, type AgentEvent } from './notice.js'
+import { explainFailure, localize, type AgentEvent } from './notice.js'
 export { explainFailure, localize, type AgentEvent } from './notice.js'
 import { routeTools } from './tools.js'
 export type { ToolProvider, HostTool, ToolContext } from './tools.js'
@@ -241,7 +241,7 @@ function configure(options: AgentOptions) {
       'fs.write': 'Create or replace a text file at a relative path.',
       'fs.read': 'Read a text file at a relative path.',
       'sandbox.exec':
-        'Run a terminal command in a fresh /bin/sh in the workspace. Returns combined output and exit status. No interactive input.',
+        'Run a terminal command in a fresh /bin/sh in the workspace. Returns combined output and exit status. No interactive input. A command stops after 10 minutes. Long output is shortened in the middle.',
     }
     for (const tool of files) {
       tool.fields = ['body', ...tool.fields]
@@ -335,14 +335,25 @@ function configure(options: AgentOptions) {
         }
       })
     }
+    const clock = new AbortController()
     let conversation: ReturnType<NonNullable<typeof memory>['begin']> | undefined
     if (memory)
       log.subscribe(({ fact: { changes } }) => {
-        if (changes.status !== 'completed') return
+        const { status } = changes
+        if (!conversation || !status || ['queued', 'running', 'paused'].includes(status)) return
+        const { history, output, pending } = log.state()
         try {
-          conversation!.finish(log.state().history, changes.output!)
+          if (status === 'completed') conversation.finish(history, output)
+          else {
+            const cause = status === 'failed' ? output : clock.signal.aborted ? 'turn_timeout' : ''
+            conversation.stop(
+              history,
+              cause ? explainFailure(cause, '') : 'The turn was cancelled.',
+              pending?.kind === 'tool' ? pending.action : undefined,
+            )
+          }
         } catch {
-          // The answer is already committed. Only the next turn's history is affected.
+          // The outcome is already committed. Only the next turn's history is affected.
         }
       })
     // Clients give up on a silent stream, so this message grows while a summary is written.
@@ -500,7 +511,6 @@ function configure(options: AgentOptions) {
       discovery.abort()
       return runtime.cancel()
     }
-    const clock = new AbortController()
     let limit: ReturnType<typeof setTimeout> | undefined
     function disarm() {
       clearTimeout(limit)
@@ -508,8 +518,8 @@ function configure(options: AgentOptions) {
     }
     function arm() {
       limit ??= setTimeout(() => {
-        cancel()
         clock.abort()
+        cancel()
         try {
           onEvent?.({ type: 'error', code: 'turn_timeout', retryable: false })
         } catch {

@@ -166,7 +166,8 @@ export function deferBody(name: string, exec: boolean, open: () => Promise<Opene
         try {
           const call = { ...request, scope, bodyId: link.body.id }
           for await (const event of link.body.execute(call, signal)) {
-            healthy = event.type !== 'failed'
+            // A call that never ran says nothing about the connection.
+            healthy = event.type !== 'failed' || event.outcome === 'not_applied'
             yield event
           }
         } finally {

@@ -1,10 +1,12 @@
 import { inspection } from './inspection.js'
-import type { Action } from '@friday/protocol'
+import { explain, type launch } from './shell.js'
+import type { Action, BodyEvent } from '@friday/protocol'
 export interface Sandbox {
   run(action: Action, signal: AbortSignal): Promise<string>
   close(): Promise<void>
 }
-type Driver = (args: string[], signal?: AbortSignal) => Promise<string>
+type Driver = (args: string[]) => Promise<string>
+type Runner = (args: string[], signal: AbortSignal) => ReturnType<typeof launch>
 
 // Values travel as positional parameters, never as shell source for file operations.
 const guard = `
@@ -51,7 +53,24 @@ export function command({ name, args }: Action): string[] {
   return name === 'fs.read' ? [read, 'friday', path] : [write, 'friday', path, args.content!]
 }
 
-export async function startDocker(image: string, driver: Driver): Promise<Sandbox> {
+export function valid(action: Action) {
+  try {
+    command(action)
+    return true
+  } catch {
+    return false
+  }
+}
+/** Nothing ran, so the model can simply correct the call. */
+export const unusable = (executionId: string): BodyEvent => ({
+  type: 'failed',
+  executionId,
+  retryable: false,
+  outcome: 'not_applied',
+  code: 'INVALID_ARGUMENTS',
+})
+
+export async function startDocker(image: string, driver: Driver, runner: Runner): Promise<Sandbox> {
   if (!/^sha256:[a-f0-9]{64}$/.test(image)) throw Error('INVALID_IMAGE')
   const id = (
     await driver([
@@ -89,17 +108,27 @@ export async function startDocker(image: string, driver: Driver): Promise<Sandbo
     async run(action, signal) {
       if (closed) throw Error('SANDBOX_CLOSED')
       const argv = command(action)
-      try {
-        return await driver(['exec', id, '/bin/sh', '-c', ...argv], signal)
-      } catch {
-        // Killing the local CLI alone does not stop a remote exec.
+      // Killing the local CLI alone does not stop what runs in the container. Signal
+      // everything there except its init, so the files survive for the next call.
+      async function reap() {
         try {
-          await close()
+          await driver(['exec', id, '/bin/sh', '-c', 'kill -9 -1'])
         } catch {
-          /* The container may already have exited. */
+          // The container no longer answers. Never leave a command running in it.
+          await close().catch(() => {})
         }
+      }
+      let result: Awaited<ReturnType<Runner>>
+      try {
+        result = await runner(['exec', id, '/bin/sh', '-c', ...argv], signal)
+        if (!result.stopped && result.code !== 0) throw Error()
+      } catch {
+        await reap()
         throw Error('SANDBOX_FAILED')
       }
+      if (!result.stopped) return result.output
+      await reap()
+      return result.output + explain(result.stopped) + '\nexit=' + result.code
     },
   }
 }

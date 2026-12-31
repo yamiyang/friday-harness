@@ -65,7 +65,7 @@ function catalog(input: ChatInput) {
         description:
           t.description ??
           (t.name === 'sandbox.exec'
-            ? 'Run a terminal command in a fresh /bin/sh in the workspace. Returns combined output and exit status. No interactive input.'
+            ? 'Run a terminal command in a fresh /bin/sh in the workspace. Returns combined output and exit status. No interactive input. A command stops after 10 minutes. Long output is shortened in the middle.'
             : 'Friday tool: ' + t.name),
         parameters: { type: 'object', properties, required: t.fields, additionalProperties: false },
       },
