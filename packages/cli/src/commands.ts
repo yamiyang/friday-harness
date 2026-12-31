@@ -36,7 +36,8 @@ export interface ConsoleIO {
   saveConfig(value: string): void
   write(text: string): void
   error(text: string): void
-  ask(prompt: string): Promise<string | undefined>
+  /** Resolves to undefined when the input closes or the signal aborts. */
+  ask(prompt: string, signal?: AbortSignal): Promise<string | undefined>
   openBody?(options: Target & { scope: Binding; exec: boolean }): Promise<Managed>
   waitForStop?(): Promise<void>
   bodyTransport?: RemoteOptions['transport']
@@ -305,7 +306,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
       let uncertain = false
       const hint =
         'Write outcome unknown. Use /reconcile to check the original receipt or /exit to stop.\n'
-      async function review(action: Action) {
+      async function review(action: Action, signal: AbortSignal) {
         if (trust || (localGrant?.approval !== 'always' && !needsReview(action))) return true
         if (!io.interactive || json) return false
         const host = action.name === 'sandbox.exec' && target?.type === 'local'
@@ -314,9 +315,10 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
           ui.approval(
             'Approve ' + context + ' ' + action.name + ' ' + visible(action.args) + '? [y/N] ',
           ),
+          signal,
         )
         if (reply === undefined) {
-          closed = true
+          closed = !signal.aborted
           return false
         }
         return /^(y|yes)$/i.test(reply.trim())
@@ -356,7 +358,9 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
         const ok = status === 'completed'
         if (json) record = JSON.stringify({ model, status, output, steps, used }) + '\n'
         else {
-          if (!ok) io.error(ui.failure(output, state.limits.steps))
+          // Only the time limit cancels a turn here.
+          const reason = status === 'cancelled' ? 'turn_timeout' : output
+          if (!ok) io.error(ui.failure(reason, state.limits.steps))
           else io.write(probe ? 'Connected · ' + clean(model) + '\n' : '\n')
           if (chat || verbose) {
             const elapsed = Math.round(io.now() - start)

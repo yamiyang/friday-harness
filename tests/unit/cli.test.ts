@@ -1,4 +1,4 @@
-import { test, expect, vi } from 'vitest'
+import { test, expect, onTestFinished, vi } from 'vitest'
 import { runCLI, type ConsoleIO } from '@friday/cli'
 const provider = {
   type: 'openai-compatible',
@@ -259,6 +259,7 @@ test.each([
   expect(await t.run()).toBe(code)
   expect(t.io.ask).toHaveBeenCalledWith(
     expect.stringMatching(/fs.write.*"path":"package.json".*"content":"v".*y\/N/),
+    expect.any(AbortSignal),
   )
   expect(t.wire).toHaveBeenCalledTimes(code === 0 ? 2 : 1)
 })
@@ -321,8 +322,14 @@ test('approval renders invisible direction and terminal controls as visible esca
   )
   t.io.interactive = true
   await t.run()
-  expect(t.io.ask).toHaveBeenCalledWith(expect.stringContaining('a\\u202eb'))
-  expect(t.io.ask).toHaveBeenCalledWith(expect.stringContaining('\\u009b2J'))
+  expect(t.io.ask).toHaveBeenCalledWith(
+    expect.stringContaining('a\\u202eb'),
+    expect.any(AbortSignal),
+  )
+  expect(t.io.ask).toHaveBeenCalledWith(
+    expect.stringContaining('\\u009b2J'),
+    expect.any(AbortSignal),
+  )
 })
 test('JSON output reports configuration failures as a single object', async () => {
   const t = setup(['run', 'hello', '--json'], settings)
@@ -603,7 +610,10 @@ test('local commands have a separate opt-out and display host approval', async (
     expect(t.io.openBody).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'local', exec: opt }),
     )
-    expect(t.io.ask).toHaveBeenCalledWith(expect.stringContaining('Approve LocalBody'))
+    expect(t.io.ask).toHaveBeenCalledWith(
+      expect.stringContaining('Approve LocalBody'),
+      expect.any(AbortSignal),
+    )
   }
 })
 test.each([true, false])(
@@ -631,6 +641,7 @@ test.each([true, false])(
     if (enabled)
       expect(t.io.ask).toHaveBeenCalledWith(
         expect.stringMatching(/LocalBody.*unsandboxed.*printf hi/),
+        expect.any(AbortSignal),
       )
     else expect(t.io.ask).not.toHaveBeenCalled()
     expect(execute).not.toHaveBeenCalled()
@@ -679,7 +690,7 @@ test.each([
   const t = setup(['run', 'edit'], settings, tool('fs_write', { path, content: 'v' }))
   t.io.interactive = true
   expect(await t.run()).toBe(1)
-  expect(t.io.ask).toHaveBeenCalledWith(expect.stringContaining(path))
+  expect(t.io.ask).toHaveBeenCalledWith(expect.stringContaining(path), expect.any(AbortSignal))
 })
 test.each([
   '.env',
@@ -692,7 +703,7 @@ test.each([
   const t = setup(['run', 'read'], settings, tool('fs_read', { path }))
   t.io.interactive = true
   expect(await t.run()).toBe(1)
-  expect(t.io.ask).toHaveBeenCalledWith(expect.stringContaining(path))
+  expect(t.io.ask).toHaveBeenCalledWith(expect.stringContaining(path), expect.any(AbortSignal))
   expect(t.wire).toHaveBeenCalledTimes(1)
 })
 test.each(['', ' \n', '#!/bin/sh\nexit 0'])(
@@ -923,7 +934,10 @@ test.each([
   t.io.interactive = true
   vi.mocked(t.io.ask).mockResolvedValueOnce('no')
   expect(await t.run()).toBe(1)
-  expect(t.io.ask).toHaveBeenCalledWith(expect.stringContaining(JSON.stringify({ command })))
+  expect(t.io.ask).toHaveBeenCalledWith(
+    expect.stringContaining(JSON.stringify({ command })),
+    expect.any(AbortSignal),
+  )
   expect(calls.some((c) => c.method === 'execute')).toBe(false)
 })
 test('a safe command never approves the next command in the same turn', async () => {
@@ -940,7 +954,7 @@ test('a safe command never approves the next command in the same turn', async ()
   expect(await t.run()).toBe(0)
   expect(vi.mocked(t.io.ask).mock.calls).toEqual([
     ['❯ '],
-    [expect.stringContaining('rm file')],
+    [expect.stringContaining('rm file'), expect.any(AbortSignal)],
     ['❯ '],
   ])
   expect(calls.filter((c) => c.method === 'execute')).toHaveLength(1)
@@ -980,7 +994,10 @@ test('interactive run distinguishes review and denial from tools without printin
   expect(await t.run()).toBe(1)
   expect(t.errors()).toContain('\x1b[36m↳ Tool\x1b[0m  fs.write("package.json")')
   expect(t.errors()).not.toContain('private-text')
-  expect(t.io.ask).toHaveBeenCalledWith(expect.stringContaining('\x1b[33m'))
+  expect(t.io.ask).toHaveBeenCalledWith(
+    expect.stringContaining('\x1b[33m'),
+    expect.any(AbortSignal),
+  )
   expect(t.errors()).toContain('\x1b[31mFridAI failed')
 })
 test.each([{ NO_COLOR: '1' }, { TERM: 'dumb' }])(
@@ -1388,4 +1405,21 @@ test('a system message goes to the progress stream and never into the answer', a
     '  │ This conversation is long. Condensing older content…\n✦ Thinking…\n',
   )
   expect(t.output()).not.toContain('Condensing')
+})
+
+test('a turn that reaches its time limit stops its review and keeps the chat open', async () => {
+  vi.useFakeTimers()
+  onTestFinished(() => void vi.useRealTimers())
+  const t = setup(['chat'], settings, tool())
+  t.io.interactive = true
+  const lines = ['write', undefined, '/exit']
+  t.io.ask = vi.fn(async (_prompt, signal) => {
+    const line = lines.shift()
+    if (signal) await vi.advanceTimersByTimeAsync(999 * 60000)
+    return line
+  })
+  expect(await t.run()).toBe(0)
+  expect(lines).toHaveLength(0)
+  expect(t.errors()).toContain('Time limit reached')
+  expect(t.wire).toHaveBeenCalledOnce()
 })

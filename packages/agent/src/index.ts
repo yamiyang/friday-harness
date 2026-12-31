@@ -1,6 +1,7 @@
 import type { ChatInput } from '@friday/protocol'
 import { compileContext, resolveManifest, systemPrompt, type PromptOptions } from '@friday/harness'
 import { collect, place, register } from './context.js'
+import { unless } from './deadline.js'
 export type { ContextProvider, ContextFragment } from './context.js'
 import {
   compactor,
@@ -105,6 +106,8 @@ export type AgentOptions = FridayOptions | InjectedOptions
 export interface RunOptions extends Contributions {
   plugins?: readonly Plugin[]
   extensionTimeoutMs?: number
+  /** Wall-clock limit for one turn, including reviews. Defaults to 999 minutes. */
+  turnTimeoutMs?: number
   instructionProviders?: readonly string[]
   /** Completed chat pairs from the same authorized conversation, oldest first. */
   previous?: readonly Turn[]
@@ -174,6 +177,9 @@ function configure(options: AgentOptions) {
   const timeout = options.extensionTimeoutMs ?? 30000
   if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 2147483647)
     throw Error('INVALID_EXTENSION_TIMEOUT')
+  const turnTimeout = options.turnTimeoutMs ?? 999 * 60000
+  if (!Number.isSafeInteger(turnTimeout) || turnTimeout < 1 || turnTimeout > 2147483647)
+    throw Error('INVALID_TURN_TIMEOUT')
   const { provider, versions: modelVersions } = bindModel(options)
   const { tenant, workspace, principal, session, run } = options.scope ?? {
     tenant: 'local',
@@ -469,8 +475,36 @@ function configure(options: AgentOptions) {
       onEvent,
     }
     const runtime = asyncCoordinator(log, ports)
-    const { approve, deny, cancel, events, replay, subscribe, pause, resume, reconcileBody } =
-      runtime
+    const { approve, deny, events, replay, subscribe, pause, resume, reconcileBody } = runtime
+    function cancel() {
+      discovery.abort()
+      return runtime.cancel()
+    }
+    const clock = new AbortController()
+    let limit: ReturnType<typeof setTimeout> | undefined
+    function disarm() {
+      clearTimeout(limit)
+      limit = undefined
+    }
+    function arm() {
+      limit ??= setTimeout(() => {
+        cancel()
+        clock.abort()
+        try {
+          onEvent?.({ type: 'error', code: 'turn_timeout', retryable: false })
+        } catch {
+          // The turn has already stopped.
+        }
+      }, turnTimeout)
+      // An abandoned review must not keep the host from exiting.
+      limit.unref()
+    }
+    log.subscribe(({ fact }) => {
+      const { status } = fact.changes
+      // An uncertain write ends the turn for the host. Work resumed after it gets a new limit.
+      if (status === 'running') arm()
+      else if (status && status !== 'paused') disarm()
+    })
     function settled<T extends unknown[]>(action: (...args: T) => Promise<State>) {
       return async (...args: T) => {
         let state = await action(...args)
@@ -496,10 +530,9 @@ function configure(options: AgentOptions) {
       approve: settled(approve),
       reconcileBody: settled(reconcileBody),
       deny: settled(deny),
-      cancel() {
-        discovery.abort()
-        return cancel()
-      },
+      cancel,
+      /** Aborts when the turn reaches its time limit. Stop waiting for a review then. */
+      expired: clock.signal,
       events,
       replay,
       subscribe,
@@ -516,6 +549,7 @@ function configure(options: AgentOptions) {
       async run(user: string) {
         if (started) throw Error('ALREADY_STARTED')
         started = true
+        arm()
         try {
           if (extensions.length)
             await plugins.open(extensions, scope, discovery.signal, contexts, tools)
@@ -543,6 +577,7 @@ function configure(options: AgentOptions) {
           conversation = memory?.begin(user)
           runtime.start(user, manifest, limits)
         } catch (error) {
+          disarm()
           await plugins.close()
           throw error
         }
@@ -571,15 +606,20 @@ export function createFridaySession(options: AgentOptions) {
   scopeKey(base)
   let busy = false
   let seq = 0
-  type Review = (action: Action) => Promise<boolean>
+  /** The signal aborts when the turn reaches its time limit and no longer needs an answer. */
+  type Review = (action: Action, signal: AbortSignal) => Promise<boolean>
   type Run = ReturnType<typeof start>
   let pending: Run | undefined
   async function finish(run: Run, state: State, review?: Review) {
     while (state.approval) {
       const action = state.approval
       try {
-        const decision = (await review?.(structuredClone(action))) === true ? run.approve : run.deny
-        state = await decision('tool-' + state.step, action)
+        const allow = await unless(run.expired, review?.(structuredClone(action), run.expired))
+        if (run.expired.aborted) {
+          state = run.replay()
+          continue
+        }
+        state = await (allow === true ? run.approve : run.deny)('tool-' + state.step, action)
       } catch (error) {
         run.cancel()
         throw error

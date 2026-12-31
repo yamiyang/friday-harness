@@ -295,7 +295,10 @@ test.each(['yes', 'no'])('a lease asks before even an ordinary read (%s)', async
   answers.push(call('fs_read', { path: 'README.md' }))
   vi.mocked(io.ask).mockResolvedValue(reply)
   await run('run', 'read')
-  expect(io.ask).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('README.md'))
+  expect(io.ask).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining('README.md'),
+    expect.any(AbortSignal),
+  )
   expect(body.calls).toHaveLength(reply === 'yes' ? 1 : 0)
 })
 test('an ended lease stops before the workspace or the model is reached', async () => {

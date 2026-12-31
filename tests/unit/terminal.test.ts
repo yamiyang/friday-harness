@@ -1,4 +1,4 @@
-import { beforeEach, expect, test, vi } from 'vitest'
+import { beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { main } from '@friday/cli'
 
 const host = vi.hoisted(() => ({
@@ -81,6 +81,45 @@ test('a fresh interactive prompt closes on an answer', async () => {
   expect(prompt.close).toHaveBeenCalledOnce()
   expect(host.exitCode).toBe(0)
 })
+test('a review closes its prompt at the time limit', async () => {
+  vi.useFakeTimers()
+  onTestFinished(() => void vi.useRealTimers())
+  host.argv = ['node', 'friday', 'chat']
+  lifecycle.capabilities.mockResolvedValue(['fs.write'])
+  const transport = vi.fn<typeof fetch>(async () =>
+    Response.json({
+      choices: [
+        {
+          finish_reason: 'tool_calls',
+          message: {
+            tool_calls: [
+              {
+                type: 'function',
+                id: '1',
+                function: { name: 'fs_write', arguments: '{"path":"package.json","content":"v"}' },
+              },
+            ],
+          },
+        },
+      ],
+    }),
+  )
+  vi.stubGlobal('fetch', transport)
+  onTestFinished(() => void vi.unstubAllGlobals())
+  let closed = () => {}
+  prompt.once.mockImplementation((_name, cb) => (closed = cb))
+  prompt.close.mockImplementation(() => closed())
+  const answers = ['write', undefined, '/exit']
+  prompt.question.mockImplementation((_text, cb) => {
+    const answer = answers.shift()
+    if (answer) cb(answer)
+  })
+  const running = main()
+  await vi.advanceTimersByTimeAsync(999 * 60000)
+  await running
+  expect(answers).toHaveLength(0)
+  expect(host.exitCode).toBe(0)
+})
 test('EOF closes the chat without submitting another turn', async () => {
   host.argv = ['node', 'friday', 'chat']
   prompt.once.mockImplementation((name, cb) => {
@@ -105,6 +144,7 @@ const lifecycle = vi.hoisted(() => ({
   close: vi.fn(),
   local: vi.fn(),
   diskBody: vi.fn(),
+  capabilities: vi.fn(),
   ssh: vi.fn(),
   readPolicy: vi.fn(),
   savePolicy: vi.fn(),
@@ -115,10 +155,12 @@ vi.mock('@friday/body', () => ({
     { name: 'local', type: 'local' },
     { name: 'docker', type: 'docker' },
   ],
+  needsReview: () => true,
   parseRegistry: () => ({ entries: [], selected: 'local' }),
   LocalBody: class {
     id = 'local@1:fixture'
     close = lifecycle.close
+    capabilities = lifecycle.capabilities
     constructor(options: unknown) {
       lifecycle.diskBody(options)
     }

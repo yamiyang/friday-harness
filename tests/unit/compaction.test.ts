@@ -534,7 +534,8 @@ test.each(['finishes', 'closes', 'is cancelled'])(
       if (end === 'is cancelled') run.cancel()
       if (end !== 'finishes') {
         await vi.advanceTimersByTimeAsync(20000)
-        expect(vi.getTimerCount()).toBe(0)
+        // Only the limit of a turn that still runs is left.
+        expect(vi.getTimerCount()).toBe(end === 'closes' ? 1 : 0)
       }
       release()
       const answer = setInterval(() => release(), 1)

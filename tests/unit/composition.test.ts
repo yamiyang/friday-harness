@@ -1,4 +1,4 @@
-import { expect, test, vi } from 'vitest'
+import { expect, onTestFinished, test, vi } from 'vitest'
 import {
   createFriday,
   ToolFailure,
@@ -979,4 +979,50 @@ test('repeated tool failures still consume model budget and end with the last re
   expect(result.history).toHaveLength(2)
   expect(execute).toHaveBeenCalledTimes(2)
   expect(JSON.stringify(inputs)).not.toContain('private')
+})
+test('an uncertain write waits without a limit, and work resumed after it gets a new one', async () => {
+  vi.useFakeTimers()
+  onTestFinished(() => void vi.useRealTimers())
+  const body: Body = {
+    id: 'one',
+    async capabilities() {
+      return ['job']
+    },
+    async *execute() {},
+    async cancel() {},
+    async inspect(executionId) {
+      return { executionId, status: 'completed', result: 'saved' }
+    },
+  }
+  const errors: string[] = []
+  const job = mock('job').provider
+  let calls = 0
+  const run = createFriday({
+    ...grant,
+    body,
+    turnTimeoutMs: 1000,
+    provider: {
+      async *generate(input, request) {
+        if (calls++) await new Promise(() => {})
+        yield* job.generate(input, request)
+      },
+    },
+    grants: ['job'],
+    tools: [{ name: 'job', fields: ['id'], write: true, approval: true }],
+    onEvent(event) {
+      if (event.type === 'error') errors.push(event.code)
+    },
+  })
+  const state = await run.run('save')
+  expect((await run.approve('tool-1', state.approval!)).status).toBe('needs_reconciliation')
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(run.expired.aborted).toBe(false)
+  const resumed = run.reconcileBody()
+  await vi.advanceTimersByTimeAsync(999)
+  expect(errors).toEqual([])
+  await vi.advanceTimersByTimeAsync(1)
+  expect((await resumed).status).toBe('cancelled')
+  expect(errors).toEqual(['turn_timeout'])
+  await expect(run.reconcileBody()).rejects.toThrow()
+  expect(vi.getTimerCount()).toBe(0)
 })

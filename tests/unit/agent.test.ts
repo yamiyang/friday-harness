@@ -1,6 +1,11 @@
 import { MockBody, mockTools } from '@friday/testkit'
-import { expect, test, vi } from 'vitest'
-import { createFriday, createFridaySession, type AgentEvent } from '@friday/agent'
+import { expect, onTestFinished, test, vi } from 'vitest'
+import {
+  createFriday,
+  createFridaySession,
+  type AgentEvent,
+  type ModelProvider,
+} from '@friday/agent'
 
 const options = {
   baseURL: 'https://example.test/gateway/v1',
@@ -159,11 +164,14 @@ test('the session retains approved virtual writes and isolates new sessions', as
   const session = createFridaySession({ ...opts, body: new MockBody() })
   const review = vi.fn(async () => false).mockResolvedValueOnce(true)
   const result = await session.send('write', review)
-  expect(review).toHaveBeenCalledWith({
-    name: 'fs.write',
-    providerCallId: 'external-1',
-    args: { path: 'VERSION', content: 'v2' },
-  })
+  expect(review).toHaveBeenCalledWith(
+    {
+      name: 'fs.write',
+      providerCallId: 'external-1',
+      args: { path: 'VERSION', content: 'v2' },
+    },
+    expect.any(AbortSignal),
+  )
   expect(result.history[0]!.result).toBe('written:1')
   expect((await session.send('read')).history[0]!.result).toBe('v2')
   expect(
@@ -348,4 +356,88 @@ test('an independent token budget still reports budget_exhausted before the step
   const result = await app.run('loop')
   expect(result).toMatchObject({ status: 'failed', output: 'budget_exhausted', step: 5, used: 5 })
   expect(calls).toBe(5)
+})
+
+const day = 24 * 3600000
+function clocked(turnTimeoutMs?: number) {
+  vi.useFakeTimers()
+  onTestFinished(() => void vi.useRealTimers())
+  const events: AgentEvent[] = []
+  return {
+    events,
+    setup: {
+      ...options,
+      body: new MockBody(),
+      grants: ['fs.write'],
+      turnTimeoutMs,
+      onEvent: (e: AgentEvent) => void events.push(e),
+    },
+  }
+}
+const late = { type: 'error', code: 'turn_timeout', retryable: false }
+const write = ask('fs_write', { path: 'a', content: 'hello' })
+
+test('a turn may take 999 minutes by default, then stops a silent model', async () => {
+  const { setup, events } = clocked()
+  const silent: ModelProvider = {
+    async *generate() {
+      await new Promise(() => {})
+    },
+  }
+  const { baseURL: _, apiKey: __, model: ___, ...rest } = setup
+  const run = createFriday({ ...rest, provider: silent })
+  const done = run.run('wait')
+  await vi.advanceTimersByTimeAsync(999 * 60000 - 1)
+  expect(events).toEqual([])
+  expect(run.expired.aborted).toBe(false)
+  await vi.advanceTimersByTimeAsync(1)
+  expect((await done).status).toBe('cancelled')
+  expect(run.expired.aborted).toBe(true)
+  expect(events).toEqual([late])
+})
+test('the limit also ends a review, even if the reviewer ignores the signal', async () => {
+  const { setup, events } = clocked(1000)
+  const session = createFridaySession({ ...setup, transport: mock(write, text) })
+  const review = vi.fn((_: unknown, _signal: AbortSignal) => new Promise<boolean>(() => {}))
+  const turn = session.send('write', review)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(await turn).toMatchObject({ status: 'cancelled', approval: null })
+  expect(review.mock.calls[0]![1].aborted).toBe(true)
+  expect(events.at(-1)).toEqual(late)
+  // The next turn gets its own limit.
+  expect((await session.send('again')).status).toBe('completed')
+  expect(vi.getTimerCount()).toBe(0)
+})
+test('an answer that arrives together with the limit runs nothing', async () => {
+  const { setup } = clocked(1000)
+  const session = createFridaySession({ ...setup, transport: mock(write) })
+  const turn = session.send('write', async () => {
+    vi.advanceTimersByTime(1000)
+    return true
+  })
+  expect((await turn).status).toBe('cancelled')
+  expect(setup.body.revision).toBe(0)
+})
+test('a finished turn has no limit left and a failing listener cannot keep one alive', async () => {
+  const { setup, events } = clocked(1000)
+  const run = createFriday({ ...setup, transport: mock(text) })
+  await run.run('hello')
+  const count = events.length
+  await vi.advanceTimersByTimeAsync(day)
+  expect(events).toHaveLength(count)
+  const broken = createFriday({
+    ...setup,
+    body: new MockBody(),
+    transport: mock(write),
+    onEvent(e) {
+      if (e.type === 'error') throw Error('closed')
+    },
+  })
+  await broken.run('write')
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(broken.replay().status).toBe('cancelled')
+})
+test('rejects unusable turn limits', () => {
+  for (const turnTimeoutMs of [0, -1, 1.5, 2147483648])
+    expect(() => createFriday({ ...options, turnTimeoutMs })).toThrow('INVALID_TURN_TIMEOUT')
 })
