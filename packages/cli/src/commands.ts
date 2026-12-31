@@ -4,6 +4,9 @@ import {
   connectRemote,
   settings,
   serveDocker,
+  createLocalPolicy,
+  localPolicyActive,
+  type LocalPolicy,
   type Managed,
   type Binding,
   type RemoteOptions,
@@ -22,6 +25,8 @@ export interface ConsoleIO {
   env: Record<string, string | undefined>
   now(): number
   interactive: boolean
+  readPolicy?(): LocalPolicy
+  savePolicy?(policy: LocalPolicy): void
   readBodies?(): string | undefined
   saveBodies?(data: string): void
   readConfig(): string | undefined
@@ -70,6 +75,41 @@ function profile(raw: string) {
   > & { apiKeyEnv: string }
 }
 
+const modes = {
+  private: 'Every action runs without confirmation.',
+  shared: 'Sensitive actions need confirmation.',
+  borrowed: 'Every action needs confirmation until the lease ends.',
+}
+function lease(policy: LocalPolicy) {
+  return policy.relationship === 'borrowed'
+    ? ' · until ' + new Date(policy.expiresAt).toISOString()
+    : ''
+}
+function mode(io: ConsoleIO, name?: string, hours?: string, json?: boolean) {
+  let policy: LocalPolicy
+  if (name === undefined) {
+    if (hours !== undefined) throw new BodyError('INVALID_LOCAL_POLICY')
+    policy = io.readPolicy!()
+  } else {
+    policy = createLocalPolicy(name, hours === undefined ? undefined : Number(hours))
+    try {
+      io.savePolicy!(policy)
+    } catch {
+      throw new BodyError('POLICY_IO')
+    }
+  }
+  const active = localPolicyActive(policy)
+  io.write(
+    (json
+      ? JSON.stringify({ ...policy, active })
+      : policy.relationship +
+        lease(policy) +
+        '\n' +
+        (active ? modes[policy.relationship] : 'The lease has ended. LocalBody is unavailable.')) +
+      '\n',
+  )
+}
+
 export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
   let diagnostic = 'USAGE'
   let machine = argv
@@ -87,6 +127,11 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
       return 0
     }
     const { command, json, verbose, trust } = args
+    if (args.key === 'body mode') {
+      diagnostic = 'INVALID_LOCAL_POLICY'
+      mode(io, args.prompt, args.hours, json)
+      return 0
+    }
     if (command === 'body') {
       diagnostic = 'REGISTRY_IO'
       registry(io, args).manage()
@@ -152,11 +197,18 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
       if (target) {
         const local = target.type === 'local'
         const remote = target.type === 'remote'
+        diagnostic = 'INVALID_LOCAL_POLICY'
+        const policy: LocalPolicy = (local && io.readPolicy?.()) || { relationship: 'shared' }
+        if (!localPolicyActive(policy))
+          return fail(
+            'BODY_LEASE_EXPIRED',
+            'The LocalBody lease has ended. Renew it with friday body mode borrowed --hours N, choose another mode or pass --no-body.',
+          )
         const exec = local
           ? (io.env.FRIDAY_LOCAL_EXEC ?? '1') === '1'
           : io.env.FRIDAY_BODY_EXEC === '1'
         label = local
-          ? 'LocalBody (shared · current directory)'
+          ? 'LocalBody (' + policy.relationship + ' · current directory' + lease(policy) + ')'
           : remote
             ? 'Remote Docker'
             : target.type === 'ssh'
@@ -178,7 +230,8 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
           scope = {
             tenant: 'local',
             workspace: 'workspace',
-            principal: 'user',
+            // A private Body belongs to Friday. Otherwise the user owns it and lends it out.
+            principal: policy.relationship === 'private' ? 'friday' : 'user',
             session: crypto.randomUUID(),
           }
           managed = await io.openBody!({
@@ -194,9 +247,9 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
           localGrant = authority.issue({
             principal: scope.principal,
             session: scope.session,
-            relationship: 'shared',
+            ...policy,
             capabilities: exec ? ['fs.read', 'fs.write', 'sandbox.exec'] : ['fs.read', 'fs.write'],
-            approval: trust ? 'automatic' : 'sensitive',
+            approval: trust ? 'automatic' : undefined,
           })
         }
         adapter = {
@@ -236,7 +289,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
       const hint =
         'Write outcome unknown. Use /reconcile to check the original receipt or /exit to stop.\n'
       async function review(action: Action) {
-        if (trust || !needsReview(action)) return true
+        if (trust || (localGrant?.approval !== 'always' && !needsReview(action))) return true
         if (!io.interactive || json) return false
         const host = action.name === 'sandbox.exec' && target?.type === 'local'
         const context = host ? 'LocalBody (unsandboxed host command)' : destination

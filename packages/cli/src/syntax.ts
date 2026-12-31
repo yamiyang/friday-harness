@@ -27,6 +27,11 @@ const routes: Record<string, [string, string, string]> = {
   'body list': ['', 'List built-in and saved targets.', 'json'],
   'body show': ['[name]', 'Inspect the selected or named target.', 'json'],
   'body use': ['<name>', 'Select a default for run and chat.', 'json'],
+  'body mode': [
+    '[private | shared | borrowed --hours N]',
+    'Show or save how you lend LocalBody to Friday.',
+    'hours json',
+  ],
   'body remove': ['<name>', 'Delete an inactive saved target.', 'json'],
 }
 const flags: Record<string, string> = {
@@ -39,6 +44,7 @@ const flags: Record<string, string> = {
   image: '--image ID      Pin a local sha256 image ID on the Docker host.',
   model: '--model ID      Override the configured model.',
   trust: '--trust         Skip all confirmations for this invocation, including shell commands.',
+  hours: '--hours N       Lease length for borrowed access, from 1 to 720.',
   json: '--json          Print one JSON value. Deny sensitive actions unless trusted.',
   verbose: '--verbose       Send diagnostics to stderr. Show longer tool previews on a TTY.',
 }
@@ -92,6 +98,7 @@ export function parse(argv: string[]) {
       ssh: { type: 'string' },
       remote: { type: 'boolean' },
       image: { type: 'string' },
+      hours: { type: 'string' },
     },
   })
   const keys = Object.keys(v)
@@ -127,7 +134,8 @@ export function parse(argv: string[]) {
     (v['no-body'] && v.trust) ||
     selectors.length > 1 ||
     (key === 'body add' && selectors.length !== 1) ||
-    (operands.length !== count && !(key === 'body show' && !operands.length)) ||
+    (operands.length !== count &&
+      !(['body show', 'body mode'].includes(key) && !operands.length)) ||
     operands.some((x) => !x.trim()) ||
     Object.values(v).some((x) => typeof x === 'string' && !x.trim())
   )

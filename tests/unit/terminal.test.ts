@@ -106,6 +106,8 @@ const lifecycle = vi.hoisted(() => ({
   local: vi.fn(),
   diskBody: vi.fn(),
   ssh: vi.fn(),
+  readPolicy: vi.fn(),
+  savePolicy: vi.fn(),
 }))
 vi.mock('@friday/body', () => ({
   LocalBody: class {
@@ -119,6 +121,10 @@ vi.mock('@friday/body', () => ({
   connectDocker: lifecycle.local,
   connectSSH: lifecycle.ssh,
   sshTarget: () => true,
+  createLocalPolicy: (relationship: string) => ({ relationship }),
+  localPolicyActive: () => true,
+  readLocalPolicy: lifecycle.readPolicy,
+  saveLocalPolicy: lifecycle.savePolicy,
 }))
 test.each(['SIGTERM', 'SIGINT', 'ttl'])(
   'standalone worker closes on %s without a model profile',
@@ -162,6 +168,17 @@ test('store defaults separately by private atomic rename', async () => {
   expect(JSON.parse(value).selected).toBe('docker')
   expect(opts).toEqual({ flag: 'wx', mode: 0o600 })
   expect(disk.renameSync).toHaveBeenCalledWith(path, '/fake-home/.friday/bodies.json')
+})
+test('the LocalBody mode is read and saved for this account', async () => {
+  host.argv = ['node', 'friday', 'body', 'mode', 'private']
+  await main()
+  expect(host.exitCode).toBe(0)
+  expect(lifecycle.savePolicy).toHaveBeenCalledWith('/fake-home', { relationship: 'private' })
+  lifecycle.readPolicy.mockReturnValue({ relationship: 'private' })
+  host.argv = ['node', 'friday', 'body', 'mode', '--json']
+  await main()
+  expect(lifecycle.readPolicy).toHaveBeenCalledWith('/fake-home')
+  expect(host.stdout.write).toHaveBeenLastCalledWith(expect.stringContaining('private'))
 })
 test('failed registry writes clean up the private temporary file', async () => {
   host.argv = ['node', 'friday', 'body', 'use', 'docker']

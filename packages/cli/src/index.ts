@@ -3,7 +3,13 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { mkdirSync, readFileSync, writeFileSync, renameSync, rmSync } from 'node:fs'
 import { createInterface } from 'node:readline'
-import { LocalBody, connectDocker, connectSSH } from '@friday/body'
+import {
+  LocalBody,
+  connectDocker,
+  connectSSH,
+  readLocalPolicy,
+  saveLocalPolicy,
+} from '@friday/body'
 import { runCLI } from './commands.js'
 export { runCLI, type ConsoleIO } from './commands.js'
 
@@ -67,6 +73,8 @@ export async function main() {
       })
     },
     readConfig: () => read(file),
+    readPolicy: () => readLocalPolicy(homedir()),
+    savePolicy: (policy) => saveLocalPolicy(homedir(), policy),
     readBodies: () => read(bodies),
     saveBodies(value) {
       mkdirSync(dir, { recursive: true, mode: 0o700 })

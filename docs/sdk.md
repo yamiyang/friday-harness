@@ -119,6 +119,10 @@ The host controls scope, grants and instruction privileges. Bind private storage
 
 Use `onToolResult` for committed tool observations and `subscribe` on a single run for journal events. Replay reconstructs committed state without invoking providers. Run journals and cached receipts live in memory. The application owns durable knowledge, scheduling and cross-run accounting.
 
+## Read the saved LocalBody mode
+
+`fridai-sdk/body` exports `readLocalPolicy(home)`, `saveLocalPolicy(home, policy)`, `createLocalPolicy(relationship, hours)` and `localPolicyActive(policy)`. A personal host uses them to honor the mode saved by `friday body mode`. The policy is a preference, not a grant. Issue a new grant from it at runtime. For `private`, bind the Body to the agent's own principal.
+
 ## Verify the distribution
 
 `pnpm pack:sdk` installs the built archive offline into a temporary directory and compiles a strict TypeScript consumer against its public exports. That consumer exercises an approved memory write, a refreshed index, a later read and the legacy compatible configuration using synthetic responses. No model credentials are needed.

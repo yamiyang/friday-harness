@@ -1,4 +1,12 @@
 export { needsReview } from './permissions.js'
+export {
+  createLocalPolicy,
+  localPolicyActive,
+  readLocalPolicy,
+  saveLocalPolicy,
+  maxLeaseHours,
+  type LocalPolicy,
+} from './policy.js'
 export { inspection, privateName } from './inspection.js'
 export { startDocker } from './docker.js'
 export { createWorker, type Binding } from './worker.js'

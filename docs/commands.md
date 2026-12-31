@@ -55,7 +55,7 @@ friday run --local "Summarize README.md"
 friday body use local
 ```
 
-The CLI grants [shared access](sdk.md#grant-access-to-a-body) for this invocation and revokes it on exit. Use `friday chat --no-body` to opt out. This selector cannot be combined with `--trust`. Use a trusted project. Ordinary file edits run automatically. Simple [terminal inspections](cli.md#automatic-terminal-inspections) run automatically. Other commands and sensitive operations prompt by default. Use `friday chat --trust` or `friday run --trust "Run the tests"` to skip confirmations for that invocation. Set `FRIDAY_LOCAL_EXEC=0` to remove the local terminal. See [review rules](cli.md#when-friday-asks). A host command can reach outside the project. See [LocalBody](local-body.md) for limits.
+The CLI grants [shared access](sdk.md#grant-access-to-a-body) for this invocation and revokes it on exit. Use `friday body mode` to save [full trust or a lease](local-body.md#choose-how-much-access-to-lend) instead. Use `friday chat --no-body` to opt out. This selector cannot be combined with `--trust`. Use a trusted project. Ordinary file edits run automatically. Simple [terminal inspections](cli.md#automatic-terminal-inspections) run automatically. Other commands and sensitive operations prompt by default. Use `friday chat --trust` or `friday run --trust "Run the tests"` to skip confirmations for that invocation. Set `FRIDAY_LOCAL_EXEC=0` to remove the local terminal. See [review rules](cli.md#when-friday-asks). A host command can reach outside the project. See [LocalBody](local-body.md) for limits.
 
 ## Start Docker directly
 

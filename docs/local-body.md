@@ -17,6 +17,27 @@ A fresh profile selects `local`. A saved destination takes precedence. Use `frid
 
 Try asking Friday to create a new `hello.txt` with the text `Hello, world!`. This ordinary write runs automatically. Read the file back, exit with `/exit` and inspect it from your terminal. Changes survive exit. Friday does not undo an earlier write when a later step fails.
 
+## Choose how much access to lend
+
+LocalBody starts out shared. Save a different mode for this account at any time.
+
+```sh
+friday body mode
+friday body mode private
+friday body mode borrowed --hours 8
+friday body mode shared
+```
+
+| Mode | Confirmation | Ends |
+| --- | --- | --- |
+| `private` | None. Every file change and host command runs automatically. | When you choose another mode |
+| `shared` | Sensitive actions | When you choose another mode |
+| `borrowed` | Every action, including reads | After the lease, from 1 to 720 hours |
+
+Friday, Friday Being and the personal edition of Friday Chat read the same setting from `~/.friday/local-body.json`. It survives restarts and applies to every individual on this account. Each host issues a new runtime grant from it. A running `friday` session keeps the grant it started with.
+
+An ended lease never turns back into shared access. `friday run` and `friday chat` stop with `BODY_LEASE_EXPIRED` until you renew it or choose another mode. An invalid file, a symbolic link or a file that other accounts can write stops the session with `INVALID_LOCAL_POLICY`. Saving a mode replaces the file. `--trust` skips confirmations for one invocation and cannot extend a lease. File tools stay inside the project in every mode. Host commands do not.
+
 ## Workspace boundaries
 
 | Tool | Local behavior |
