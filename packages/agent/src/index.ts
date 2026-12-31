@@ -6,6 +6,14 @@ export type { ToolProvider, HostTool, ToolContext } from './tools.js'
 import { plan, registry, type Plugin, type Contributions } from './extensions.js'
 export type { Plugin, PluginBindings, Contributions } from './extensions.js'
 import { MemoryStore } from '@friday/memory'
+import { bindAccess, type BodyGrant } from './access.js'
+export {
+  createBodyAuthority,
+  type BodyGrant,
+  type BodyPermission,
+  type BodyApproval,
+  type BodyCapability,
+} from './access.js'
 import { LocalBody } from '@friday/body'
 import {
   digest,
@@ -57,6 +65,7 @@ export interface RunOptions extends Contributions {
   previous?: readonly Turn[]
   prompt?: PromptOptions
   body?: Body
+  bodyAccess?: BodyGrant | null
   tools?: Tool[]
   /** Receives a detached action and its committed result before the next model request. */
   onToolResult?: (action: Action, result: string) => void
@@ -122,18 +131,32 @@ function configure(options: AgentOptions) {
   }
   const base = { tenant, workspace, principal, session, run }
   scopeKey(base)
+  const managed = 'bodyAccess' in options
+  if (
+    managed &&
+    ('body' in options || 'root' in options || 'tools' in options || 'reviewReads' in options)
+  )
+    throw Error('AMBIGUOUS_BODY')
+  const access = managed ? bindAccess(options.bodyAccess, base) : undefined
   // Old virtual fixtures and service tenants must never inherit host access.
-  if ('files' in options || 'env' in options || (!options.body && tenant !== 'local'))
+  if ('files' in options || 'env' in options || (!managed && !options.body && tenant !== 'local'))
     throw Error('EXPLICIT_BODY_REQUIRED')
-  const baseBody: Body | undefined =
-    options.body ??
-    (options.grants?.some((name) => name === 'fs.read' || name === 'fs.write')
-      ? new LocalBody({ scope: base, root: options.root })
-      : undefined)
+  const baseBody: Body | undefined = managed
+    ? access?.body
+    : (options.body ??
+      (options.grants?.some((name) => name === 'fs.read' || name === 'fs.write')
+        ? new LocalBody({ scope: base, root: options.root })
+        : undefined))
   const files: Tool[] = [
     { name: 'fs.write', fields: ['path', 'content'], write: true, approval: true },
-    { name: 'fs.read', fields: ['path'], write: false, approval: options.reviewReads === true },
+    {
+      name: 'fs.read',
+      fields: ['path'],
+      write: false,
+      approval: managed || options.reviewReads === true,
+    },
   ]
+  if (access) files.push({ name: 'sandbox.exec', fields: ['command'], write: true, approval: true })
   const bodyId = baseBody ? baseBody.id : 'none'
   if (typeof bodyId !== 'string' || !bodyId.trim()) throw Error('INVALID_BODY')
   const extra = structuredClone(options.tools ?? [])
@@ -152,11 +175,22 @@ function configure(options: AgentOptions) {
   const baseCatalog = [...files, ...extra]
   const directTools = [...(options.toolProviders ?? [])]
   const grants = new Set(options.grants)
+  for (const name of access?.grant.capabilities ?? []) grants.add(name)
+  function allowed(name: string) {
+    return grants.has(name) && (!access || !files.some((t) => t.name === name) || access.active())
+  }
   const prompt = structuredClone(options.prompt)
   const baseVersions = {
     ...(prompt ? { prompt: 'system@1:' + digest(prompt) } : {}),
     agent: 'friday@3.1',
     ...modelVersions,
+    ...(access
+      ? {
+          bodyGrant: access.grant.id,
+          relationship: access.grant.relationship,
+          approval: access.grant.approval,
+        }
+      : {}),
     runtime: 'memory@1',
     body: bodyId,
     template: 'chat@1',
@@ -197,7 +231,7 @@ function configure(options: AgentOptions) {
       // The journal delivers detached events after commit, including receipt recovery.
       log.subscribe(async ({ fact: { changes } }) => {
         const entry = changes.history?.at(-1)
-        if (!entry || changes.status === 'cancelled' || !grants.has(entry.action.name)) return
+        if (!entry || changes.status === 'cancelled' || !allowed(entry.action.name)) return
         try {
           await onToolResult(entry.action, entry.result)
         } catch {
@@ -225,7 +259,7 @@ function configure(options: AgentOptions) {
               input.previous = recent(remaining, turns)
             }
           : undefined,
-      allowed: (name) => grants.has(name),
+      allowed,
       strategy: (reply) => reply,
       context(state, skills) {
         const system = prompt ? systemPrompt(prompt, state.manifest.tools) : ''
@@ -247,7 +281,14 @@ function configure(options: AgentOptions) {
       runtime
     function settled<T extends unknown[]>(action: (...args: T) => Promise<State>) {
       return async (...args: T) => {
-        const state = await action(...args)
+        let state = await action(...args)
+        // Only Body calls may inherit this grant. Plugin approvals stay independent.
+        while (access && state.approval && files.some((t) => t.name === state.approval!.name)) {
+          const verdict = access.decision(state.approval)
+          if (verdict === 'review') break
+          const decide = verdict === 'approve' ? approve : deny
+          state = await decide('tool-' + state.step, state.approval)
+        }
         if (closing) await closing
         return state
       }

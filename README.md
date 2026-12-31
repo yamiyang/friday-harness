@@ -32,7 +32,7 @@ pnpm start
 
 Try **“Check git status and explain what changed.”** Type `/exit` to quit. For a global install, follow the [CLI guide](docs/cli.md#install-the-package). The `friday` and `fridai` commands share one profile.
 
-> **Local by default.** Ordinary edits persist in the current project. Files the model reads can reach your provider. Sensitive operations require approval. An approved shell command runs with your account permissions. [Review the boundaries](docs/local-body.md).
+> **Shared LocalBody by default.** Use `friday chat --no-body` to disable workspace access. Ordinary edits persist in the current project. Files the model reads can reach your provider. Sensitive operations require approval. An approved shell command runs with your account permissions. [Review the boundaries](docs/local-body.md).
 
 ## One agent, different workspaces
 

@@ -10,7 +10,12 @@ import {
 } from '@friday/body'
 import { parse } from './syntax.js'
 import { registry, BodyError, type Target } from './registry.js'
-import { createFridaySession, type FridayOptions } from '@friday/agent'
+import {
+  createBodyAuthority,
+  type BodyGrant,
+  createFridaySession,
+  type FridayOptions,
+} from '@friday/agent'
 import type { Action } from '@friday/protocol'
 
 export interface ConsoleIO {
@@ -137,12 +142,13 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
       return fail('MISSING_API_KEY', 'Set ' + provider.apiKeyEnv + ' before calling the model.')
     if (apiKey === io.env.FRIDAY_BODY_TOKEN) throw Error()
     let record: string | undefined
+    let localGrant: BodyGrant | undefined
     let managed: Managed | undefined
     try {
-      let adapter: Partial<FridayOptions> = {}
-      let label = '',
+      let adapter: Partial<FridayOptions> = { bodyAccess: null }
+      let label = 'No Body',
         destination = ''
-      const target = probe ? undefined : registry(io, args).resolve()
+      const target = probe || args['no-body'] ? undefined : registry(io, args).resolve()
       if (target) {
         const local = target.type === 'local'
         const remote = target.type === 'remote'
@@ -150,7 +156,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
           ? (io.env.FRIDAY_LOCAL_EXEC ?? '1') === '1'
           : io.env.FRIDAY_BODY_EXEC === '1'
         label = local
-          ? 'LocalBody'
+          ? 'LocalBody (shared · current directory)'
           : remote
             ? 'Remote Docker'
             : target.type === 'ssh'
@@ -182,13 +188,27 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
           })
           body = managed.body
         }
+        if (local) {
+          const authority = createBodyAuthority(body, scope)
+          scope = { ...scope, principal: 'friday' }
+          localGrant = authority.issue({
+            principal: scope.principal,
+            session: scope.session,
+            relationship: 'shared',
+            capabilities: exec ? ['fs.read', 'fs.write', 'sandbox.exec'] : ['fs.read', 'fs.write'],
+            approval: trust ? 'automatic' : 'sensitive',
+          })
+        }
         adapter = {
-          body,
+          ...(localGrant
+            ? { bodyAccess: localGrant }
+            : {
+                body,
+                reviewReads: true,
+                tools: [{ name: 'sandbox.exec', fields: ['command'], write: true, approval: true }],
+                grants: ['fs.read', 'fs.write', 'sandbox.exec'],
+              }),
           scope: { ...scope, run: crypto.randomUUID() },
-          reviewReads: true,
-          tools: [{ name: 'sandbox.exec', fields: ['command'], write: true, approval: true }],
-          grants:
-            local && !exec ? ['fs.read', 'fs.write'] : ['fs.read', 'fs.write', 'sandbox.exec'],
           prompt: {
             projectRules: local
               ? 'LocalBody operates on real files in the current project. Use relative paths. Writes persist. Host commands are not sandboxed. Use file tools for edits. For terminal inspections, request one command at a time, such as ls, pwd or git status. Friday handles confirmation.'
@@ -286,6 +306,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
       } while (true)
     } finally {
       try {
+        localGrant?.revoke()
         await managed?.close()
       } catch {
         throw new BodyError('CLEANUP_FAILED')

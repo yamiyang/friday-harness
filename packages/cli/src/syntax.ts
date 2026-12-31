@@ -11,12 +11,12 @@ const routes: Record<string, [string, string, string]> = {
   run: [
     '<prompt> [options]',
     'Run one task. Use -- before a prompt beginning with a dash.',
-    'body local ssh docker remote trust model json verbose',
+    'body local no-body ssh docker remote trust model json verbose',
   ],
   chat: [
     '[options]',
     'Open an interactive session. Type /exit to quit.',
-    'body local ssh docker remote trust model verbose',
+    'body local no-body ssh docker remote trust model verbose',
   ],
   worker: ['', 'Serve a private Docker workspace on loopback.', ''],
   'body add': [
@@ -32,6 +32,7 @@ const routes: Record<string, [string, string, string]> = {
 const flags: Record<string, string> = {
   body: '--body NAME     Select a built-in or saved Body for this call.',
   ssh: '--ssh TARGET    Use an OpenSSH host alias or user@host.',
+  'no-body': '--no-body       Chat without a workspace or terminal.',
   local: '--local         Use the current project directory (default).',
   docker: '--docker        Use local Docker.',
   remote: '--remote        Use the configured HTTP worker.',
@@ -85,6 +86,7 @@ export function parse(argv: string[]) {
       json: { type: 'boolean' },
       body: { type: 'string' },
       trust: { type: 'boolean' },
+      'no-body': { type: 'boolean' },
       local: { type: 'boolean' },
       docker: { type: 'boolean' },
       ssh: { type: 'string' },
@@ -116,10 +118,13 @@ export function parse(argv: string[]) {
   const options = routes[key]![2].split(' ')
   const operands = p.slice(group ? 2 : 1)
   const count = command === 'run' || (group && key !== 'body list') ? 1 : 0
-  const selectors = [v.body, v.local, v.ssh, v.docker, v.remote].filter((x) => x !== undefined)
+  const selectors = [v['no-body'], v.body, v.local, v.ssh, v.docker, v.remote].filter(
+    (x) => x !== undefined,
+  )
   if (
     keys.some((k) => !options.includes(k)) ||
     (v.json && v.verbose) ||
+    (v['no-body'] && v.trust) ||
     selectors.length > 1 ||
     (key === 'body add' && selectors.length !== 1) ||
     (operands.length !== count && !(key === 'body show' && !operands.length)) ||
