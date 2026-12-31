@@ -83,7 +83,7 @@ Friday supports one choice and one function call per step. The adapter maps `fs.
 
 When present, a nonempty string in `delta.reasoning_content` or `message.reasoning_content` produces a display event of the form `{ type: 'reasoning.delta', text }`. A string in `reasoning` is the fallback. The adapter ignores unsupported shapes and uses at most one field per frame. These events do not count as an answer. They are transient and do not change the journal, usage, history or subsequent messages. Gateways that require these fields to be sent back for tool continuation may be incompatible.
 
-Default limits are 100 steps, 204,800 output tokens, 2,048 reserved per decision, and zero retries. Step exhaustion fails with `step_limit_reached`; token exhaustion fails with `budget_exhausted`. The context estimator uses 65,536 UTF-16 code units by default. Reported prompt tokens are telemetry. Missing usage consumes the full output reservation. These limits do not estimate a provider bill.
+Default limits are 300 steps, 614,400 output tokens, 2,048 reserved per decision, and zero retries. Step exhaustion fails with `step_limit_reached`; token exhaustion fails with `budget_exhausted`. The context estimator uses 65,536 UTF-16 code units by default. Reported prompt tokens are telemetry. Missing usage consumes the full output reservation. These limits do not estimate a provider bill.
 
 Set `limits.retries` to allow bounded retries of transport failures before a response, HTTP 408, 429 and server errors. A lost response can still have been billed. Authentication failures, timeouts and malformed streams stop the run. Error codes omit upstream bodies and exception details.
 

@@ -291,8 +291,8 @@ function configure(options: AgentOptions) {
   const trusted = new Set(options.instructionProviders)
 
   const limits = {
-    steps: 100,
-    tokens: 204800,
+    steps: 300,
+    tokens: 614400,
     context: 65536,
     reserve: 2048,
     retries: 0,

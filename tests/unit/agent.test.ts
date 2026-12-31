@@ -305,7 +305,7 @@ test('a host can select reasoning effort without modifying actor messages or bud
   expect(a.messages[0]).toEqual(b.messages[0])
   expect(a.max_completion_tokens).toEqual(b.max_completion_tokens)
 })
-test('default limits allow one hundred steps and report step exhaustion distinctly', async () => {
+test('default limits allow three hundred steps and report step exhaustion distinctly', async () => {
   let calls = 0
   const app = createFriday({
     provider: {
@@ -328,11 +328,11 @@ test('default limits allow one hundred steps and report step exhaustion distinct
   expect(result).toMatchObject({
     status: 'failed',
     output: 'step_limit_reached',
-    step: 100,
-    used: 100,
+    step: 300,
+    used: 300,
   })
-  expect(calls).toBe(100)
-}, 15000)
+  expect(calls).toBe(300)
+}, 30000)
 test('an independent token budget still reports budget_exhausted before the step limit', async () => {
   let calls = 0
   const app = createFriday({

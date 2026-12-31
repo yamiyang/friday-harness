@@ -284,6 +284,7 @@ test('stopping while a Body connects sends nothing to it, and a lost write stays
     createFriday({
       scope: { ...river, session: 'one', run },
       bodyAccess: grant,
+      limits: { steps: 3 },
       provider: {
         async *generate() {
           const action = on('build', edit)
