@@ -148,6 +148,7 @@ export function display(io: ConsoleIO, quiet: boolean, verbose: boolean, apiKey:
         step_limit_reached:
           'Step limit reached (' + steps + ' steps). The agent stopped before finishing.',
         turn_timeout: 'Time limit reached. The agent stopped before finishing.',
+        output_limit: 'The model wrote too much in one response and was stopped.',
         CONTEXT_LIMIT: 'The request does not fit in the context. Shorten it and try again.',
         budget_exhausted: 'Output token budget exhausted before the agent finished.',
       }

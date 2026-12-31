@@ -441,3 +441,54 @@ test('rejects unusable turn limits', () => {
   for (const turnTimeoutMs of [0, -1, 1.5, 2147483648])
     expect(() => createFriday({ ...options, turnTimeoutMs })).toThrow('INVALID_TURN_TIMEOUT')
 })
+
+test.each(['text', 'reasoning', 'tool arguments', 'one block'])(
+  'stops a model response that never ends: %s',
+  async (kind) => {
+    const chunk = 'x'.repeat(300000)
+    const closed = vi.fn()
+    const provider: ModelProvider = {
+      async *generate() {
+        try {
+          if (kind === 'one block')
+            yield {
+              type: 'completed',
+              usage: 1,
+              reply: { kind: 'text', text: chunk.repeat(4) },
+            }
+          while (true) {
+            if (kind === 'text') yield { type: 'text.delta', text: chunk }
+            else if (kind === 'reasoning') yield { type: 'reasoning.delta', text: chunk }
+            else yield { type: 'tool.delta', fragment: chunk }
+          }
+        } finally {
+          closed()
+        }
+      },
+    }
+    const events: AgentEvent[] = []
+    const run = createFriday({ provider, onEvent: (e) => void events.push(e) })
+    expect(await run.run('go')).toMatchObject({ status: 'failed', output: 'output_limit' })
+    expect(events.at(-1)).toEqual({ type: 'error', code: 'output_limit', retryable: false })
+    expect(events).toHaveLength(kind === 'one block' ? 1 : 4)
+    expect(closed).toHaveBeenCalledOnce()
+  },
+)
+test('the response limit applies to each model call, not to the whole turn', async () => {
+  let calls = 0
+  const provider: ModelProvider = {
+    async *generate() {
+      yield { type: 'reasoning.delta', text: 'x'.repeat(900000) }
+      yield {
+        type: 'completed',
+        usage: 1,
+        reply:
+          ++calls < 4
+            ? { kind: 'tool', action: { name: 'fs.read', args: { path: 'a' } } }
+            : { kind: 'text', text: 'done' },
+      }
+    },
+  }
+  const run = createFriday({ provider, body: new MockBody({ a: '1' }), grants: ['fs.read'] })
+  expect(await run.run('go')).toMatchObject({ status: 'completed', output: 'done' })
+})

@@ -21,6 +21,7 @@ const failures: Record<string, [chinese: string, english: string]> = {
     '本轮已达到时间上限，回答在完成前停止。',
     'This turn reached its time limit before finishing.',
   ],
+  output_limit: ['输出超过上限，已停止。', 'The output passed its limit and was stopped.'],
   budget_exhausted: [
     '本轮输出 token 预算已用完，回答在完成前停止。',
     'This turn used its output token budget before finishing.',
