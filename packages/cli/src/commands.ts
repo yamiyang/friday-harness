@@ -5,6 +5,7 @@ import {
   settings,
   serveDocker,
   createLocalPolicy,
+  listBodies,
   localPolicyActive,
   type LocalPolicy,
   type Managed,
@@ -26,8 +27,8 @@ export interface ConsoleIO {
   env: Record<string, string | undefined>
   now(): number
   interactive: boolean
-  readPolicy?(being?: string): LocalPolicy
-  savePolicy?(policy: LocalPolicy, being?: string): void
+  readPolicy?(being?: string, body?: Target): LocalPolicy
+  savePolicy?(policy: LocalPolicy, being?: string, body?: Target): void
   readBodies?(): string | undefined
   saveBodies?(data: string): void
   readConfig(): string | undefined
@@ -77,6 +78,7 @@ function profile(raw: string) {
 }
 
 const modes = {
+  none: 'Not lent.',
   private: 'Every action runs without confirmation.',
   shared: 'Sensitive actions need confirmation.',
   borrowed: 'Every action needs confirmation until the lease ends.',
@@ -92,17 +94,25 @@ function mode(
     prompt: name,
     hours,
     being,
+    body,
     json,
-  }: { prompt?: string; hours?: string; being?: string; json?: boolean },
+  }: { prompt?: string; hours?: string; being?: string; body?: string; json?: boolean },
 ) {
   let policy: LocalPolicy
+  let target: Target | undefined
+  if (body !== undefined && body !== 'local') {
+    target = listBodies(io.readBodies?.(), io.env).find((item) => item.name === body)
+    if (!target) throw new BodyError('BODY_NOT_FOUND')
+    // Friday Agent selects one target per run and reviews it there.
+    if (being === undefined) throw new BodyError('BEING_REQUIRED')
+  }
   if (name === undefined) {
     if (hours !== undefined) throw new BodyError('INVALID_LOCAL_POLICY')
-    policy = io.readPolicy!(being)
+    policy = io.readPolicy!(being, target)
   } else {
     policy = createLocalPolicy(name, hours === undefined ? undefined : Number(hours))
     try {
-      io.savePolicy!(policy, being)
+      io.savePolicy!(policy, being, target)
     } catch {
       throw new BodyError('POLICY_IO')
     }
@@ -110,13 +120,15 @@ function mode(
   const active = localPolicyActive(policy)
   io.write(
     (json
-      ? JSON.stringify({ being, ...policy, active })
+      ? JSON.stringify({ being, body: target?.name, ...policy, active })
       : (being === undefined ? '' : clean(being) + ' · ') +
+        (target ? target.name + ' · ' : '') +
         policy.relationship +
         lease(policy) +
         '\n' +
-        (active ? modes[policy.relationship] : 'The lease has ended. LocalBody is unavailable.')) +
-      '\n',
+        (active || policy.relationship === 'none'
+          ? modes[policy.relationship]
+          : 'The lease has ended. This Body is unavailable.')) + '\n',
   )
 }
 
@@ -209,6 +221,11 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
         const remote = target.type === 'remote'
         diagnostic = 'INVALID_LOCAL_POLICY'
         const policy: LocalPolicy = (local && io.readPolicy?.()) || { relationship: 'shared' }
+        if (policy.relationship === 'none')
+          return fail(
+            'BODY_NOT_LENT',
+            'LocalBody is not lent to Friday Agent. Choose a mode with friday body mode or pass --no-body.',
+          )
         if (!localPolicyActive(policy))
           return fail(
             'BODY_LEASE_EXPIRED',

@@ -28,17 +28,22 @@ friday body mode borrowed --hours 8
 friday body mode shared
 friday body mode private --being River
 friday body mode --being River
+friday body mode shared --being River --body build
+friday body mode none --being River --body build
 ```
 
 | Mode | Confirmation | Ends |
 | --- | --- | --- |
+| `none` | No access | When you choose another mode |
 | `private` | None. Every file change and host command runs automatically. | When you choose another mode |
 | `shared` | Sensitive actions | When you choose another mode |
 | `borrowed` | Every action, including reads | After the lease, from 1 to 720 hours |
 
 Without `--being` the command sets the mode for Friday Agent, which is the `friday` command itself. With `--being` it sets the mode for the Being with that exact name in `friday-being` and the personal edition of Friday Chat. No Being inherits another setting, including the one for Friday Agent. The command does not check that the name exists.
 
-Modes survive restarts. Friday Agent uses `~/.friday/local-body.json`. Each Being has its own file in `~/.friday/local-body/`, named by a digest of its name. Each host issues a new runtime grant from the saved mode. A running `friday` session keeps the grant it started with.
+A Being can hold several Bodies at once. Add `--body NAME` to lend any entry from `friday body list`. Every Body except LocalBody starts at `none`. The choice belongs to the exact destination, so pointing the same name at another host closes access again. Friday Agent itself selects one target per run, so `--body` needs `--being` for anything but `local`.
+
+Modes survive restarts. Friday Agent uses `~/.friday/local-body.json`. Each Being has its own file in `~/.friday/local-body/`, named by a digest of its name. Choices for other Bodies live in `~/.friday/body-access/`. Each host issues a new runtime grant from the saved mode. A running `friday` session keeps the grant it started with.
 
 An ended lease never turns back into shared access. `friday run` and `friday chat` stop with `BODY_LEASE_EXPIRED` until you renew it or choose another mode. An invalid file, a symbolic link or a file that other accounts can write stops the session with `INVALID_LOCAL_POLICY`. Saving a mode replaces the file. `--trust` skips confirmations for one invocation and cannot extend a lease. File tools stay inside the project in every mode. Host commands do not.
 

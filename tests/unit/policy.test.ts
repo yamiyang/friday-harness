@@ -85,6 +85,24 @@ test('each Being keeps its own mode and none inherits the setting of Friday Agen
   })
   expect(failures).toHaveLength(1)
 })
+test('another Body stays closed until lent and a reused name grants nothing', () => {
+  const home = directory()
+  const build = { name: 'build', type: 'ssh' as const, target: 'dev@one' }
+  const local = { name: 'local', type: 'local' as const }
+  expect(readLocalPolicy(home, 'River', build)).toEqual({ relationship: 'none' })
+  expect(localPolicyActive({ relationship: 'none' })).toBe(false)
+  saveLocalPolicy(home, { relationship: 'private' }, 'River', build)
+  expect(readLocalPolicy(home, 'River', build)).toEqual({ relationship: 'private' })
+  expect(readLocalPolicy(home, 'Alex', build).relationship).toBe('none')
+  expect(readLocalPolicy(home, undefined, build).relationship).toBe('none')
+  expect(readLocalPolicy(home, 'River', { ...build, target: 'dev@two' }).relationship).toBe('none')
+  expect(readLocalPolicy(home, 'River', local).relationship).toBe('shared')
+  saveLocalPolicy(home, createLocalPolicy('none', undefined), 'River', local)
+  expect(readLocalPolicy(home, 'River')).toEqual({ relationship: 'none' })
+  const file = home + '/.friday/body-access/' + readdirSync(home + '/.friday/body-access')[0]
+  writeFileSync(file, readFileSync(file, 'utf8').replace('"build"', '"other"'))
+  expect(() => readLocalPolicy(home, 'River', build)).toThrow('INVALID_LOCAL_POLICY')
+})
 test('only a bounded lease can be borrowed and it ends at its deadline', () => {
   const lease = createLocalPolicy('borrowed', 2, 1000)
   expect(lease).toEqual({ relationship: 'borrowed', expiresAt: 7201000 })
@@ -189,7 +207,7 @@ test('body mode shows and saves each relationship without a model profile', asyn
   const { io, run } = setup()
   expect((await run('body', 'mode')).out).toMatch(/^shared\nSensitive/)
   expect((await run('body', 'mode', 'private')).out).toMatch(/^private\nEvery action runs without/)
-  expect(io.savePolicy).toHaveBeenLastCalledWith({ relationship: 'private' }, undefined)
+  expect(io.savePolicy).toHaveBeenLastCalledWith({ relationship: 'private' }, undefined, undefined)
   vi.useFakeTimers({ now: 0 })
   expect((await run('body', 'mode', 'borrowed', '--hours', '2')).out).toContain(
     'borrowed · until 1970-01-01T02:00:00.000Z',
@@ -207,15 +225,42 @@ test('body mode names one Being and leaves Friday Agent alone', async () => {
   expect((await run('body', 'mode', 'private', '--being', '小满')).out).toMatch(
     /^小满 · private\nEvery action runs without/,
   )
-  expect(io.savePolicy).toHaveBeenLastCalledWith({ relationship: 'private' }, '小满')
+  expect(io.savePolicy).toHaveBeenLastCalledWith({ relationship: 'private' }, '小满', undefined)
   expect(JSON.parse((await run('body', 'mode', '--being', '小满', '--json')).out)).toEqual({
     being: '小满',
     relationship: 'private',
     active: true,
   })
-  expect(io.readPolicy).toHaveBeenLastCalledWith('小满')
+  expect(io.readPolicy).toHaveBeenLastCalledWith('小满', undefined)
   expect((await run('body', 'mode', 'private', '--being', ' ')).code).toBe(2)
   expect((await run('run', 'hi', '--being', '小满')).code).toBe(2)
+})
+test('body mode names any Body for one Being', async () => {
+  const { io, run } = setup()
+  const build = { name: 'build', type: 'ssh', target: 'dev@one' }
+  io.readBodies = () => JSON.stringify({ version: 1, selected: 'local', entries: [build] })
+  const args = ['--being', '小满', '--body', 'build']
+  expect((await run('body', 'mode', 'private', ...args)).out).toMatch(/^小满 · build · private\n/)
+  expect(io.savePolicy).toHaveBeenLastCalledWith({ relationship: 'private' }, '小满', build)
+  expect((await run('body', 'mode', 'none', ...args)).out).toContain('build · none\nNot lent.')
+  expect(JSON.parse((await run('body', 'mode', ...args, '--json')).out)).toEqual({
+    being: '小满',
+    body: 'build',
+    relationship: 'none',
+    active: false,
+  })
+  expect((await run('body', 'mode', '--being', '小满', '--body', 'gone')).err).toBe(
+    'BODY_NOT_FOUND\n',
+  )
+  expect((await run('body', 'mode', '--body', 'build')).err).toBe('BEING_REQUIRED\n')
+  expect((await run('body', 'mode', 'shared', '--body', 'local')).code).toBe(0)
+  await run('body', 'mode', 'none')
+  expect(await run('run', 'hi')).toMatchObject({
+    code: 2,
+    err: expect.stringContaining('LocalBody is not lent'),
+  })
+  expect((await run('run', 'hi', '--trust')).code).toBe(2)
+  expect(io.openBody).not.toHaveBeenCalled()
 })
 test('invalid modes and failed storage change nothing', async () => {
   const { io, run } = setup()

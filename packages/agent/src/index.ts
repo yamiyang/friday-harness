@@ -7,20 +7,26 @@ export type { ToolProvider, HostTool, ToolContext } from './tools.js'
 import { plan, registry, type Plugin, type Contributions } from './extensions.js'
 export type { Plugin, PluginBindings, Contributions } from './extensions.js'
 import { MemoryStore } from '@friday/memory'
-import { bindAccess, type BodyGrant } from './access.js'
+import { bindAccess, type BodyGrant, type BodyGrantSet } from './access.js'
 export {
   createBodyAuthority,
+  combineBodyGrants,
+  type NamedGrant,
+  type BodyGrantSet,
   type BodyGrant,
   type BodyPermission,
   type BodyApproval,
   type BodyCapability,
 } from './access.js'
 export {
-  localBodyTransfers,
+  bodyTransfers,
   transferOwner,
   issueTransfer,
-  type LocalBodyTransfers,
-  type LocalTransferOptions,
+  type BodyTransfers,
+  type BodyTransferOptions,
+  type BodyConnection,
+  type OpenedBody,
+  type BodyTarget,
   type BodyTransferStatus,
   type LocalPolicy,
 } from './transfer.js'
@@ -82,7 +88,7 @@ export interface RunOptions extends Contributions {
   previous?: readonly Turn[]
   prompt?: PromptOptions
   body?: Body
-  bodyAccess?: BodyGrant | null
+  bodyAccess?: BodyGrant | BodyGrantSet | null
   tools?: Tool[]
   /** Receives a detached action and its committed result before the next model request. */
   onToolResult?: (action: Action, result: string, failed?: true) => void
@@ -175,6 +181,18 @@ function configure(options: AgentOptions) {
     },
   ]
   if (access) files.push({ name: 'sandbox.exec', fields: ['command'], write: true, approval: true })
+  if (access?.choices) {
+    const purpose: Record<string, string> = {
+      'fs.write': 'Create or replace a text file at a relative path.',
+      'fs.read': 'Read a text file at a relative path.',
+      'sandbox.exec':
+        'Run a terminal command in a fresh /bin/sh in the workspace. Returns combined output and exit status. No interactive input.',
+    }
+    for (const tool of files) {
+      tool.fields = ['body', ...tool.fields]
+      tool.description = purpose[tool.name] + ' ' + access.choices
+    }
+  }
   const bodyId = baseBody ? baseBody.id : 'none'
   if (typeof bodyId !== 'string' || !bodyId.trim()) throw Error('INVALID_BODY')
   const extra = structuredClone(options.tools ?? [])
@@ -205,8 +223,8 @@ function configure(options: AgentOptions) {
     ...(access
       ? {
           bodyGrant: access.grant.id,
-          relationship: access.grant.relationship,
-          approval: access.grant.approval,
+          relationship: access.relationship,
+          approval: access.approval,
         }
       : {}),
     runtime: 'memory@1',

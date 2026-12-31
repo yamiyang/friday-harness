@@ -110,6 +110,12 @@ const lifecycle = vi.hoisted(() => ({
   savePolicy: vi.fn(),
 }))
 vi.mock('@friday/body', () => ({
+  BodyError: class extends Error {},
+  builtinBodies: [
+    { name: 'local', type: 'local' },
+    { name: 'docker', type: 'docker' },
+  ],
+  parseRegistry: () => ({ entries: [], selected: 'local' }),
   LocalBody: class {
     id = 'local@1:fixture'
     close = lifecycle.close
@@ -177,11 +183,12 @@ test('the LocalBody mode is read and saved for this account', async () => {
     '/fake-home',
     { relationship: 'private' },
     undefined,
+    undefined,
   )
   lifecycle.readPolicy.mockReturnValue({ relationship: 'private' })
   host.argv = ['node', 'friday', 'body', 'mode', '--json', '--being', 'River']
   await main()
-  expect(lifecycle.readPolicy).toHaveBeenCalledWith('/fake-home', 'River')
+  expect(lifecycle.readPolicy).toHaveBeenCalledWith('/fake-home', 'River', undefined)
   expect(host.stdout.write).toHaveBeenLastCalledWith(expect.stringContaining('private'))
 })
 test('failed registry writes clean up the private temporary file', async () => {

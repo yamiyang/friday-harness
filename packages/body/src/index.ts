@@ -124,12 +124,18 @@ async function protocol(owner: string, rpc: RPC): Promise<Body> {
 }
 export { serveDocker, settings } from './host.js'
 
-export function sshTarget(value: unknown): value is string {
-  return (
-    typeof value === 'string' &&
-    /^(?:[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}@)?[A-Za-z0-9_][A-Za-z0-9_.-]{0,252}$/.test(value)
-  )
-}
+import { sshTarget } from './registry.js'
+export {
+  sshTarget,
+  BodyError,
+  builtinBodies,
+  validateBody,
+  parseRegistry,
+  listBodies,
+  readRegistry,
+  bodyInstalled,
+  type BodyTarget,
+} from './registry.js'
 export type Managed = { body: Body; close(): Promise<void> }
 export type DockerOptions = { scope: Binding; image?: string; exec?: boolean }
 import { startSession } from './host.js'

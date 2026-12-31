@@ -63,9 +63,10 @@ function catalog(input: ChatInput) {
       function: {
         name,
         description:
-          t.name === 'sandbox.exec'
+          t.description ??
+          (t.name === 'sandbox.exec'
             ? 'Run a terminal command in a fresh /bin/sh in the workspace. Returns combined output and exit status. No interactive input.'
-            : (t.description ?? 'Friday tool: ' + t.name),
+            : 'Friday tool: ' + t.name),
         parameters: { type: 'object', properties, required: t.fields, additionalProperties: false },
       },
     }

@@ -28,9 +28,9 @@ const routes: Record<string, [string, string, string]> = {
   'body show': ['[name]', 'Inspect the selected or named target.', 'json'],
   'body use': ['<name>', 'Select a default for run and chat.', 'json'],
   'body mode': [
-    '[private | shared | borrowed --hours N] [--being NAME]',
-    'Show or save how you lend LocalBody to Friday Agent or to one Being.',
-    'being hours json',
+    '[none | private | shared | borrowed --hours N] [--being NAME [--body NAME]]',
+    'Show or save how you lend LocalBody to Friday Agent, or any Body to one Being.',
+    'being body hours json',
   ],
   'body remove': ['<name>', 'Delete an inactive saved target.', 'json'],
 }
