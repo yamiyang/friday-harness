@@ -36,7 +36,14 @@ export interface ContextArchive {
 export type CompactionEvent =
   | { type: 'started' }
   | { type: 'usage'; usage: number }
-  | { type: 'committed'; block: number; level: number; from: number; to: number; summary: boolean }
+  | {
+      type: 'committed'
+      block: number
+      level: number
+      from: number
+      to: number
+      summary: boolean
+    }
 
 export function createContextArchive(): ContextArchive {
   const messages: ContextMessage[] = []
@@ -62,6 +69,7 @@ export function createContextArchive(): ContextArchive {
 
 // Shares of the space left after instructions, tools and required fragments.
 const TRIGGER = 0.85
+export const PREPARE_AT = 0.6
 const KEEP = 0.3
 const PER_LEVEL = 3
 const TOLERANCE = 1.25
@@ -82,6 +90,21 @@ const STOPPED =
   '[Note from the host, not written by the assistant. This turn stopped before an answer. '
 
 export type Ask = (system: string, user: string, budget: number) => Promise<string | undefined>
+
+export interface PrepareOptions {
+  archive: ContextArchive
+  /** Context size in UTF-16 units. */
+  limit: number
+  allowed: (tool: string) => boolean
+  /** Space left for history and summaries by the instructions, tools and required fragments. */
+  room: number
+  ask: Ask
+  signal?: AbortSignal
+  onCompaction?: (event: CompactionEvent) => void
+}
+
+/** One preparation per archive at a time. A turn that needs room waits for it instead of repeating it. */
+const running = new WeakMap<ContextArchive, Promise<boolean>>()
 
 function clip(text: string, cap: number, id?: number) {
   if (text.length <= cap) return text
@@ -128,6 +151,41 @@ export function compactor(
   const permitted = (m: ContextMessage) => !m.tool || allowed(m.tool)
   const active = () => [...archive.blocks()].sort((a, b) => a.from - b.from)
   const through = () => active().at(-1)?.to ?? 0
+  function loadPairs() {
+    return archive
+      .messages(through() + 1, Infinity)
+      .filter((m) => m.role === 'assistant')
+      .map((m) => ({
+        id: m.id,
+        turn: { user: archive.messages(m.turn, m.turn)[0]!.content, assistant: m.content },
+      }))
+  }
+  function summaryText() {
+    const blocks = active().filter(visible)
+    return blocks.length ? [HEADER, ...blocks.map(show)].join('\n') : ''
+  }
+  /**
+   * Entries a new request would see without live history: completed turns as pairs and
+   * the tool messages of a turn still in progress. Sizes approximate the live request.
+   */
+  function archiveEntries() {
+    const turns: Turn[] = []
+    const pairs: { to: number; size: number }[] = []
+    const steps: { to: number; size: number }[] = []
+    let user: string | undefined
+    for (const m of archive.messages(through() + 1, Infinity)) {
+      if (m.role === 'user') user = m.content
+      else if (m.role === 'tool') steps.push({ to: m.id, size: m.content.length + 80 })
+      else if (user !== undefined) {
+        const turn = { user, assistant: m.content }
+        turns.push(turn)
+        pairs.push({ to: m.id, size: JSON.stringify(turn).length })
+        user = undefined
+        steps.length = 0
+      }
+    }
+    return { turns, pairs, steps }
+  }
   function commit(block: Omit<ContextBlock, 'id'>, summary: boolean) {
     const { level, from, to } = block
     notify({ type: 'committed', block: archive.commit(block), level, from, to, summary })
@@ -178,22 +236,24 @@ export function compactor(
       )
     }
   }
+  /** Oldest message to fold into a new block, or undefined when everything stays recent. */
+  function cutoff(
+    entries: readonly { to: number; size: number }[],
+    room: number,
+    lastIsStep: boolean,
+  ) {
+    let keep = entries.length
+    let size = 0
+    if (lastIsStep) size = entries[--keep]!.size
+    while (keep && size + entries[keep - 1]!.size <= room * KEEP) size += entries[--keep]!.size
+    return keep ? entries[keep - 1]!.to : undefined
+  }
 
   function begin(user: string) {
     const ids: number[] = []
     let turn = 0
     let clipped = 0
     let stopped = false
-    let pairs = load()
-    function load() {
-      return archive
-        .messages(through() + 1, Infinity)
-        .filter((m) => m.role === 'assistant')
-        .map((m) => ({
-          id: m.id,
-          turn: { user: archive.messages(m.turn, m.turn)[0]!.content, assistant: m.content },
-        }))
-    }
     function sync(history: readonly History[]) {
       turn ||= archive.append({ role: 'user', content: user })
       for (const { action, result } of history.slice(ids.length)) {
@@ -212,8 +272,8 @@ export function compactor(
         condensed ||= size !== undefined
         return [{ id, entry: size === undefined ? entry : shorten(entry, size, id) }]
       })
-      const blocks = active().filter(visible)
-      const summary = blocks.length ? [HEADER, ...blocks.map(show)].join('\n') : ''
+      const pairs = loadPairs()
+      const summary = summaryText()
       const previous: Turn[] = pairs.map((p) => p.turn)
       const recent = steps.map((s) => s.entry)
       const size = summary.length + JSON.stringify(previous).length + JSON.stringify(recent).length
@@ -225,16 +285,13 @@ export function compactor(
     }
     async function compact(history: readonly History[], room: number, ask: Ask) {
       const { steps } = view(history)
+      const pairs = loadPairs()
       const entries = [
         ...pairs.map((p) => ({ to: p.id, size: JSON.stringify(p.turn).length })),
         ...steps.map((s) => ({ to: s.id, size: JSON.stringify(s.entry).length })),
       ]
-      let keep = entries.length
-      let size = 0
-      if (steps.length) size = entries[--keep]!.size
-      while (keep && size + entries[keep - 1]!.size <= room * KEEP) size += entries[--keep]!.size
-      if (!keep) return
-      const to = entries[keep - 1]!.to
+      const to = cutoff(entries, room, steps.length > 0)
+      if (to === undefined) return
       const before = clipped
       clipped = Math.max(clipped, to)
       // Shortening old tool output is free. Accept it only if it buys real space.
@@ -256,7 +313,6 @@ export function compactor(
         !!draft,
       )
       await merge(ask, !!draft)
-      pairs = load()
     }
     return {
       /** Fit the conversation into the given space. Undefined if it cannot fit. */
@@ -264,9 +320,14 @@ export function compactor(
         let result = view(history)
         if (result.size > room * TRIGGER) {
           sync(history)
-          await compact(history, room, ask)
+          const pending = running.get(archive)
+          if (pending) await pending
           result = view(history)
-        }
+          if (result.size > room * TRIGGER) {
+            await compact(history, room, ask)
+            result = view(history)
+          }
+        } else if (result.size > room * PREPARE_AT) sync(history)
         for (let cap = room; result.size > room && cap >= SMALLEST; cap = Math.floor(cap / 2))
           result = view(history, cap)
         return result.size > room ? undefined : result
@@ -305,6 +366,48 @@ export function compactor(
     }
   }
 
+  /**
+   * Condense completed turns before a turn needs the space. Unlike arrange, this does not
+   * touch a running turn's messages and commits nothing if the summary fails or is cancelled.
+   */
+  async function prepare(
+    room: number,
+    ask: Ask,
+    signal: AbortSignal = new AbortController().signal,
+  ): Promise<boolean> {
+    if (signal.aborted || !(room > 0)) return false
+    const { turns, pairs, steps } = archiveEntries()
+    const size =
+      summaryText().length +
+      JSON.stringify(turns).length +
+      steps.reduce((total, step) => total + step.size + 2, 0)
+    if (size <= room * PREPARE_AT) return false
+    const to = cutoff([...pairs, ...steps], room, steps.length > 0)
+    if (to === undefined) return false
+    const from = through() + 1
+    const source = archive.messages(from, to).filter(permitted)
+    notify({ type: 'started' })
+    const open: Ask = (system, user, budget) =>
+      signal.aborted ? Promise.resolve(undefined) : ask(system, user, budget)
+    const draft = await write(open, FIRST, render(source, Math.floor(limit / 2)), unit).catch(
+      () => undefined,
+    )
+    if (signal.aborted || !draft) return false
+    commit(
+      {
+        level: 1,
+        from,
+        to,
+        sources: [],
+        tools: [...new Set(source.flatMap((m) => m.tool ?? []))],
+        content: draft,
+      },
+      true,
+    )
+    await merge(open, true)
+    return true
+  }
+
   function recall(ref: string) {
     const match = /^(?:B#(\d+)|msg#(\d+)(?:-(?:msg#)?(\d+))?)(?:@(\d+))?$/.exec(ref.trim())
     if (!match) throw new ToolFailure('INVALID_ARGUMENTS')
@@ -333,6 +436,7 @@ export function compactor(
   }
   return {
     begin,
+    prepare,
     tools: {
       name: 'context',
       version: '1',
@@ -349,4 +453,19 @@ export function compactor(
       ],
     },
   }
+}
+
+/** Condense older messages ahead of a turn. Returns whether this call stored a block. */
+export function prepareCompaction(options: PrepareOptions): Promise<boolean> {
+  const { archive } = options
+  const existing = running.get(archive)
+  if (existing) return existing
+  const task = compactor(archive, options.limit, options.allowed, options.onCompaction)
+    .prepare(options.room, options.ask, options.signal)
+    .catch(() => false)
+    .finally(() => {
+      running.delete(archive)
+    })
+  running.set(archive, task)
+  return task
 }

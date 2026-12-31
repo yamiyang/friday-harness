@@ -12,10 +12,14 @@ import {
 } from './compaction.js'
 export {
   createContextArchive,
+  prepareCompaction,
+  PREPARE_AT,
+  type Ask,
   type CompactionEvent,
   type ContextArchive,
   type ContextBlock,
   type ContextMessage,
+  type PrepareOptions,
 } from './compaction.js'
 import { explainFailure, localize, type AgentEvent } from './notice.js'
 export { explainFailure, localize, type AgentEvent } from './notice.js'
@@ -96,6 +100,14 @@ export type {
   RunEvent,
 } from '@friday/protocol'
 
+export interface HistoryUsage {
+  /** UTF-16 units the fitted history, recent turns and summaries take. */
+  size: number
+  /** UTF-16 units available for them. */
+  room: number
+  /** Tool names allowed in this conversation. */
+  allowed: readonly string[]
+}
 export interface FridayOptions extends CompatibleOptions, RunOptions {}
 export interface InjectedOptions extends RunOptions {
   provider: ModelProvider
@@ -117,6 +129,8 @@ export interface RunOptions extends Contributions {
    */
   archive?: ContextArchive
   onCompaction?: (event: CompactionEvent) => void
+  /** Reports the history space in use and available after each fitted request. */
+  onHistory?: (usage: HistoryUsage) => void
   prompt?: PromptOptions
   body?: Body
   bodyAccess?: BodyGrant | BodyGrantSet | null
@@ -454,6 +468,7 @@ function configure(options: AgentOptions) {
                   .arrange(history, room, condense(input, signal, open))
                   .finally(close)
                 if (!fitted) return 'CONTEXT_LIMIT'
+                options.onHistory?.({ size: fitted.size, room, allowed: [...grants] })
                 input.history = fitted.history
                 input.previous = fitted.previous
                 summary = fitted.summary

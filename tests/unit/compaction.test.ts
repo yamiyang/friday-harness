@@ -4,11 +4,14 @@ import {
   createFriday,
   createFridaySession,
   explainFailure,
+  prepareCompaction,
   type AgentOptions,
+  type Ask,
   type ChatInput,
   type CompactionEvent,
   type ContextArchive,
   type ContextProvider,
+  type HistoryUsage,
   type ModelEvent,
   type ModelProvider,
   type Reply,
@@ -654,4 +657,319 @@ test('a run cancelled before it starts leaves no trace in the archive', async ()
   run.cancel()
   expect((await run.run('go')).status).toBe('cancelled')
   expect(archive.messages(1, 9)).toEqual([])
+})
+
+type Config = {
+  provider: ModelProvider
+  archive: ContextArchive
+  limit?: number
+  room: number
+  ask: Ask
+  signal?: AbortSignal
+  onCompaction?: (event: CompactionEvent) => void
+}
+const prepare = (c: Config) =>
+  prepareCompaction({
+    archive: c.archive,
+    limit: c.limit ?? limits.context,
+    allowed: () => true,
+    room: c.room,
+    ask: c.ask,
+    signal: c.signal,
+    onCompaction: c.onCompaction,
+  })
+const deferredAsk = () => {
+  let release!: (value: string | undefined) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<string | undefined>((yes, no) => {
+    release = yes
+    reject = no
+  })
+  const ask: Ask = () => promise
+  return { ask, release, reject }
+}
+/** Fill an archive with completed turns of the given text size. */
+function seeded(archive: ContextArchive, turns: number, size: number) {
+  for (let i = 0; i < turns; i++) {
+    const id = archive.append({ role: 'user', content: 'u'.repeat(size) })
+    archive.append({ role: 'assistant', content: 'a'.repeat(size), turn: id })
+  }
+  return archive
+}
+/** The space available for history without an archive turn. */
+async function measure(prompt = 'go') {
+  let usage: HistoryUsage | undefined
+  const m = model(() => text('ok'))
+  await createFriday(
+    options(m.provider, {
+      archive: createContextArchive(),
+      onHistory: (u) => {
+        usage = u
+      },
+    }),
+  ).run(prompt)
+  return usage!
+}
+
+test('background preparation waits for history to pass the early watermark', async () => {
+  const archive = createContextArchive()
+  const m = model(() => text('ok'))
+  const seen: HistoryUsage[] = []
+  await createFriday(
+    options(m.provider, {
+      archive,
+      onHistory: (usage) => seen.push({ ...usage, allowed: [...usage.allowed] }),
+    }),
+  ).run('short')
+  expect(seen).toHaveLength(1)
+  expect(seen[0]).toEqual({
+    size: expect.any(Number),
+    room: expect.any(Number),
+    allowed: ['data.read', 'context.recall'],
+  })
+  const noArchive = vi.fn()
+  await createFriday(options(m.provider, { onHistory: noArchive })).run('short')
+  expect(noArchive).not.toHaveBeenCalled()
+
+  const ask = vi.fn(async () => 'note')
+  expect(await prepare({ archive, provider: m.provider, room: seen[0]!.room, ask })).toBe(false)
+  expect(ask).not.toHaveBeenCalled()
+  expect(archive.blocks()).toEqual([])
+  expect(await prepare({ archive, provider: m.provider, room: 0, ask })).toBe(false)
+  const signal = AbortSignal.abort()
+  expect(await prepare({ archive, provider: m.provider, room: seen[0]!.room, ask, signal })).toBe(
+    false,
+  )
+  expect(ask).not.toHaveBeenCalled()
+})
+
+test('prepares a summary early and swaps it in without a blocking call or notice', async () => {
+  const archive = createContextArchive()
+  const m = model(
+    (_, step) => text('answer ' + step + ' a'.repeat(300)),
+    () => 'BLOCKING NOTE',
+  )
+  let usage: HistoryUsage | undefined
+  const events: unknown[] = []
+  const run = (user: string) =>
+    createFriday(
+      options(m.provider, {
+        archive,
+        onEvent: (e) => events.push({ ...e }),
+        onHistory: (u) => {
+          usage = u
+        },
+      }),
+    ).run(user)
+  const ask = vi.fn(async () => 'PREPARED NOTE')
+  let prepared = 0
+  let lastTurn = 0
+  for (let i = 1; i <= 12 && !prepared; i++) {
+    lastTurn = i
+    expect((await run('question ' + i + ' q'.repeat(300))).status).toBe('completed')
+    if (await prepare({ archive, provider: m.provider, room: usage!.room, ask })) prepared++
+  }
+  expect(prepared).toBe(1)
+  expect(ask).toHaveBeenCalledOnce()
+  expect(m.notes).toEqual([])
+  expect([...archive.blocks()]).toMatchObject([{ level: 1, content: 'PREPARED NOTE' }])
+  // The prepared block is used by the next request with no summary call from the turn.
+  const next = await run('question 13 ' + 'q'.repeat(300))
+  expect(next.status).toBe('completed')
+  expect(m.notes).toEqual([])
+  expect(m.inputs.at(-1)!.context).toContain('PREPARED NOTE')
+  expect(m.inputs.at(-1)!.tools).toContain('context.recall')
+  expect(JSON.stringify(events)).not.toContain('This conversation is long')
+  for (const e of events) expect((e as { type: string }).type).not.toBe('system')
+  expect(m.inputs.at(-1)!.previous!.at(-1)!.user).toContain('question ' + lastTurn + ' ')
+})
+
+test('background preparation deduplicates a running job and reports events once', async () => {
+  const archive = seeded(createContextArchive(), 4, 500)
+  const { ask, release } = deferredAsk()
+  const events: CompactionEvent[] = []
+  const first = prepare({
+    archive,
+    provider: undefined as never,
+    room: 1000,
+    ask,
+    onCompaction: (e) => events.push(e),
+  })
+  const second = prepare({ archive, provider: undefined as never, room: 1000, ask })
+  expect(second).toBe(first)
+  release('ONCE')
+  expect(await first).toBe(true)
+  expect(await second).toBe(true)
+  expect(events).toEqual([
+    { type: 'started' },
+    { type: 'committed', block: 1, level: 1, from: 1, to: expect.any(Number), summary: true },
+  ])
+  expect(archive.blocks()).toHaveLength(1)
+  expect(archive.block(1)!.content).toBe('ONCE')
+  // Below the limit after the block, a repeated call does nothing until new messages arrive.
+  const askAgain = vi.fn(async () => 'MORE')
+  expect(await prepare({ archive, provider: undefined as never, room: 1000, ask: askAgain })).toBe(
+    false,
+  )
+  expect(askAgain).not.toHaveBeenCalled()
+})
+
+test('a failed, empty or cancelled background summary stores nothing and can be retried', async () => {
+  for (const make of [
+    () => async () => undefined,
+    () => async () => {
+      throw Error('offline')
+    },
+    () => {
+      const controller = new AbortController()
+      let calls = 0
+      const ask: Ask = async () => {
+        calls++
+        controller.abort()
+        return 'L'.repeat(100000)
+      }
+      return Object.assign(ask, { signal: controller.signal, calls: () => calls })
+    },
+  ]) {
+    const archive = seeded(createContextArchive(), 4, 500)
+    const ask = make()
+    const { signal, calls } = ask as unknown as { signal?: AbortSignal; calls?: () => number }
+    const result = await prepare({
+      archive,
+      provider: undefined as never,
+      room: 1000,
+      limit: 4000,
+      ask,
+      ...(signal && { signal }),
+    })
+    expect(result).toBe(false)
+    if (calls) expect(calls()).toBe(1)
+    expect(archive.blocks()).toEqual([])
+  }
+  // Cancellation while the model is answering also commits nothing.
+  const archive = seeded(createContextArchive(), 4, 500)
+  const controller = new AbortController()
+  const { ask, release } = deferredAsk()
+  const pending = prepare({
+    archive,
+    provider: undefined as never,
+    room: 1000,
+    ask,
+    signal: controller.signal,
+  })
+  controller.abort()
+  release('LATE')
+  expect(await pending).toBe(false)
+  expect(archive.blocks()).toEqual([])
+  // An assistant message without a question has no turn to condense.
+  const orphan = createContextArchive()
+  orphan.append({ role: 'assistant', content: 'x'.repeat(1000) })
+  const orphanAsk = vi.fn<Ask>(async () => 'no')
+  expect(
+    await prepare({ archive: orphan, provider: undefined as never, room: 1000, ask: orphanAsk }),
+  ).toBe(false)
+  expect(orphanAsk).not.toHaveBeenCalled()
+  // Nothing to condense when the blocks alone take all the space.
+  const full = createContextArchive()
+  full.commit({ level: 1, from: 1, to: 1, sources: [], tools: [], content: 'x'.repeat(800) })
+  const unused = vi.fn(async () => 'no')
+  expect(
+    await prepare({ archive: full, provider: undefined as never, room: 1000, ask: unused }),
+  ).toBe(false)
+  expect(unused).not.toHaveBeenCalled()
+  const broken: ContextArchive = {
+    ...createContextArchive(),
+    messages: () => {
+      throw Error('closed')
+    },
+  }
+  expect(
+    await prepare({ archive: broken, provider: undefined as never, room: 1000, ask: unused }),
+  ).toBe(false)
+})
+
+test('a turn that reaches the hard limit reuses the background job it started', async () => {
+  const room = (await measure()).room
+  const archive = seeded(createContextArchive(), 4, Math.ceil(room / 4))
+  const { ask, release } = deferredAsk()
+  const job = prepare({ archive, provider: undefined as never, room, ask })
+  const m = model(reads(1))
+  const events: string[] = []
+  setTimeout(() => release('READY NOTE'), 10)
+  const state = await createFriday(
+    options(m.provider, {
+      archive,
+      onEvent: (e) => events.push(e.type),
+      onHistory: vi.fn(),
+      toolProviders: [reader([900])],
+    }),
+  ).run('continue')
+  expect(state.output).toBe('done')
+  expect(await job).toBe(true)
+  expect(m.notes).toEqual([])
+  expect(events).not.toContain('system')
+  expect(m.inputs.at(-1)!.context).toContain('READY NOTE')
+  expect(m.inputs.every((input) => cost(input) <= limits.context)).toBe(true)
+})
+
+test('a turn at the hard limit falls back to a blocking summary when preparation failed', async () => {
+  const room = (await measure()).room
+  const archive = seeded(createContextArchive(), 4, Math.ceil(room / 4))
+  const failed = vi.fn(async () => undefined)
+  const job = prepare({ archive, provider: undefined as never, room, ask: failed })
+  const m = model(reads(2), () => 'FALLBACK NOTE')
+  const events: string[] = []
+  const state = await createFriday(
+    options(m.provider, {
+      archive,
+      onEvent: (e) => events.push(e.type),
+      toolProviders: [reader([900])],
+    }),
+  ).run('continue')
+  expect(state.output).toBe('done')
+  expect(await job).toBe(false)
+  expect(failed).toHaveBeenCalledOnce()
+  expect(m.notes.length).toBeGreaterThan(0)
+  expect(events).toContain('system')
+  expect(m.inputs.at(-1)!.context).toContain('FALLBACK NOTE')
+})
+
+test('background preparation covers older tool messages of a turn in progress', async () => {
+  const archive = createContextArchive()
+  const user = archive.append({ role: 'user', content: 'u'.repeat(400) })
+  for (let i = 0; i < 2; i++)
+    archive.append({ role: 'tool', tool: 'data.read', content: 't'.repeat(400), turn: user })
+  const events: CompactionEvent[] = []
+  const ask = vi.fn<Ask>(async () => 'MID NOTE')
+  expect(
+    await prepareCompaction({
+      archive,
+      limit: 4000,
+      allowed: (tool) => tool === 'data.read',
+      room: 1000,
+      ask,
+      onCompaction: (e) => events.push(e),
+    }),
+  ).toBe(true)
+  expect(archive.block(1)).toMatchObject({
+    level: 1,
+    from: 1,
+    to: 2,
+    tools: ['data.read'],
+    content: 'MID NOTE',
+  })
+  expect(ask.mock.calls[0]![1]).toContain('msg#2 tool')
+  expect(events.map((e) => e.type)).toEqual(['started', 'committed'])
+  // The newest tool result stays verbatim for the running turn.
+  const again = vi.fn(async () => 'MORE')
+  expect(
+    await prepareCompaction({
+      archive,
+      limit: 4000,
+      allowed: (tool) => tool === 'data.read',
+      room: 1000,
+      ask: again,
+    }),
+  ).toBe(false)
+  expect(again).not.toHaveBeenCalled()
 })

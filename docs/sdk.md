@@ -139,19 +139,42 @@ const session = createFridaySession({
 })
 ```
 
-The space for history is what remains after instructions, tools and required fragments. Work starts when history passes 85 percent of it.
+The space for history is what remains after instructions, tools and required fragments. Two watermarks use it, so the user does not wait for a summary at the hard limit.
+
+1. At 60 percent (`PREPARE_AT`), a host may call `prepareCompaction` in the background. It writes one level 1 block for older completed turns and older tool messages of a turn still in progress. The newest messages, up to 30 percent of the space, stay verbatim. Below the watermark, or while a preparation for the same archive is running, the call returns without a second model call. If the model fails or the signal aborts, nothing is stored. The running turn is not touched and receives no notice.
+2. At 85 percent, a turn needs room before its model request. If a background preparation for the archive is in flight, the turn waits for it and reuses its block. Only when no sufficient block exists does the turn condense itself.
+
+When a turn condenses itself:
 
 1. Shorten old tool output first. This needs no model call. It is kept only if it frees enough space.
 2. Otherwise write one level 1 block covering every message since the last block. The newest messages, up to 30 percent of the space, stay verbatim. The current request always stays.
 3. Keep at most three blocks per level. A fourth merges the two oldest into the next level, carrying upward. From old to new, levels never rise.
 4. When all blocks together pass a quarter of the context, up to 24,000, the oldest absorbs its neighbour.
 
-The engine picks each merge. The model only writes the note. A first note targets 3,000 characters and a merged one 1,500, less in a context below 60,000. A note over budget by a quarter is returned for shortening at most twice, then cut. If the model fails or the token budget cannot cover the call, the engine stores an excerpt and the task continues.
+The engine picks each merge. The model only writes the note. A first note targets 3,000 characters and a merged one 1,500, less in a context below 60,000. A note over budget by a quarter is returned for shortening at most twice, then cut. If the model fails or the token budget cannot cover the call, a turn stores an excerpt and continues.
+
+Use `onHistory` to observe `{ size, room, allowed }` after each fitted request. A host can prepare ahead while the conversation is idle or when a turn grows:
+
+```ts
+import { PREPARE_AT, prepareCompaction } from 'fridai-sdk'
+
+const release = new AbortController()
+const prepared = prepareCompaction({
+  archive,
+  limit: context,
+  allowed: (tool) => allowedTools.has(tool),
+  room,
+  ask: (system, user, budget) => summarize(system, user, budget, release.signal),
+  signal: release.signal,
+})
+```
+
+`ask` performs the summary model call. The host owns its concurrency, cancellation and accounting. `prepareCompaction` chains requests for one archive, so a turn that reaches the hard limit awaits the same call instead of starting another. A committed block is an ordinary archive block: the next request uses its note and `context.recall` without running a model call for condensation.
 
 - **Originals** — Every message and block stays in the archive with its lineage. Once history has been condensed, the model can read them through the built-in `context.recall` tool using references such as `B#3`, `msg#12` or `msg#12-20`. Results are paged. Notes are lossy, so the model must recall exact wording. Text from a tool that is no longer granted is withheld.
 - **Provider calls** — Summary requests carry `purpose: 'compaction'`. Their text is never sent to `onEvent`. Wrappers that display output must check the field.
-- **Notice** — While a summary is written, `onEvent` receives a `system` message that says so. It grows every ten seconds until the work ends.
-- **Cost** — Summary tokens count toward `limits.tokens`. `onModelStart` runs before each request and `onCompaction` reports `{ type: 'usage', usage }` after it. An unreported cost is charged in full.
+- **Notice** — While a blocking summary is written inside a turn, `onEvent` receives a `system` message that says so. It grows every ten seconds until the work ends. A background preparation sends no system events.
+- **Cost** — Summary tokens of a blocking condensation count toward `limits.tokens`. `onModelStart` runs before each request and `onCompaction` reports `{ type: 'usage', usage }` after it. An unreported cost is charged in full. A background `ask` reports its own cost to the host.
 - **Stopped turns** — A turn that fails, is denied or is cancelled is archived too, with its tool calls and a note that gives the reason and the latest results. The next turn can continue from there and read the originals with `context.recall`. A crash of the host process still loses the current turn, except for what was already condensed.
 
 `CONTEXT_LIMIT` now means the request, instructions and required fragments cannot fit by themselves.
