@@ -141,17 +141,17 @@ const session = createFridaySession({
 
 The space for history is what remains after instructions, tools and required fragments. Two watermarks use it, so the user does not wait for a summary at the hard limit.
 
-1. At 60 percent (`PREPARE_AT`), a host may call `prepareCompaction` in the background. It writes one level 1 block for older completed turns and older tool messages of a turn still in progress. The newest messages, up to 30 percent of the space, stay verbatim. Below the watermark, or while a preparation for the same archive is running, the call returns without a second model call. If the model fails or the signal aborts, nothing is stored. The running turn is not touched and receives no notice.
+1. At 60 percent (`PREPARE_AT`), a host may call `prepareCompaction` in the background. It writes one level 1 block for older completed turns and older tool messages of a turn still in progress. Recent messages have a target of 15 percent of the available history space. The newest tool result stays even if it exceeds that target. Below the watermark, or while a preparation for the same archive is running, the call returns without a second model call. If the model fails or the signal aborts, nothing is stored. The running turn is not touched and receives no notice.
 2. At 85 percent, a turn needs room before its model request. If a background preparation for the archive is in flight, the turn waits for it and reuses its block. Only when no sufficient block exists does the turn condense itself.
 
 When a turn condenses itself:
 
-1. Shorten old tool output first. This needs no model call. It is kept only if it frees enough space.
-2. Otherwise write one level 1 block covering every message since the last block. The newest messages, up to 30 percent of the space, stay verbatim. The current request always stays.
+1. At the early watermark, if multiple tool results each exceed the recent-history target, show excerpts of the older large results before scheduling a summary. The latest result stays intact if it fits. At the hard watermark, try shortening old tool output first. This needs no model call. Keep this shortcut only if it reduces usage to about 30 percent (up to 40 percent for a large latest result). All originals remain available through `context.recall`.
+2. Otherwise write one level 1 block covering every message since the last block. Recent messages have a target of 15 percent of the available history space. The newest tool result stays even if it exceeds that target. The current request always stays.
 3. Keep at most three blocks per level. A fourth merges the two oldest into the next level, carrying upward. From old to new, levels never rise.
-4. When all blocks together pass a quarter of the context, up to 24,000, the oldest absorbs its neighbour.
+4. When notes and their labels, including the header, exceed 15 percent of the available history space (at most 24,000 characters), the oldest block absorbs its neighbour. This leaves about 70 percent free after a typical summary. The final block and the newest tool call can exceed their targets in tight windows.
 
-The engine picks each merge. The model only writes the note. A first note targets 3,000 characters and a merged one 1,500, less in a context below 60,000. A note over budget by a quarter is returned for shortening at most twice, then cut. If the model fails or the token budget cannot cover the call, a turn stores an excerpt and continues.
+The engine picks each merge. The model only writes the note. A first note targets the smallest of 3,000 characters, a twentieth of the context and a fifteenth of the available history space. A merged note targets half as much. A note over budget by a quarter is returned for shortening at most twice, then cut. If the model fails or the token budget cannot cover the call, a turn stores an excerpt and continues.
 
 Use `onHistory` to observe `{ size, room, allowed }` after each fitted request. A host can prepare ahead while the conversation is idle or when a turn grows:
 

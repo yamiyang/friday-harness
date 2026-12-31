@@ -260,7 +260,7 @@ test('hundreds of turns stay bounded, ordered by level and traceable to every or
 
 test('an oversized summary area makes the oldest block absorb its neighbour', async () => {
   const archive = createContextArchive()
-  // Each note fills its budget, so three per level exceed a quarter of the window.
+  // Each note fills its budget, so the area limit applies before the level limit.
   const m = model(
     () => text('a'.repeat(400)),
     ({ system }) => 'n'.repeat(system!.startsWith('Merge') ? 300 : 620),
@@ -710,6 +710,97 @@ async function measure(prompt = 'go') {
   ).run(prompt)
   return usage!
 }
+
+test('repeated background summaries leave at least 70 percent of the usable history space free', async () => {
+  const archive = createContextArchive()
+  const prompt = 'p'.repeat(4500)
+  const { room } = await measure(prompt)
+  const m = model(() => text('ok'))
+  const ratios: number[] = []
+  for (let i = 0; i < 12; i++) {
+    seeded(archive, 9, 160)
+    expect(
+      await prepareCompaction({
+        archive,
+        limit: limits.context,
+        room,
+        allowed: () => true,
+        ask: async (_, __, budget) => 'n'.repeat(budget),
+      }),
+    ).toBe(true)
+    const run = createFriday(
+      options(m.provider, {
+        archive,
+        onHistory: (u) => ratios.push(u.size / u.room),
+      }),
+    )
+    expect((await run.run(prompt)).output).toBe('ok')
+    expect(m.inputs.at(-1)!.previous!.at(-1)!.assistant).toBe('a'.repeat(160))
+    expect(archive.messages(1, 1)[0]!.content).toBe('u'.repeat(160))
+  }
+  expect(Math.max(...ratios)).toBeLessThanOrEqual(0.3)
+  expect(m.notes).toEqual([])
+})
+
+test('repeated tool bursts leave room for at least ten more normal steps after compaction', async () => {
+  const archive = createContextArchive()
+  const m = model(reads(120), ({ system }) => 'n'.repeat(system!.startsWith('Merge') ? 500 : 1000))
+  const usage: number[] = []
+  const run = createFriday(
+    options(m.provider, {
+      archive,
+      limits: { ...limits, context: 24000 },
+      toolProviders: [reader([1000])],
+      onHistory: ({ size, room }) => usage.push(size / room),
+    }),
+  )
+  expect((await run.run('go')).output).toBe('done')
+  const drops = usage.flatMap((ratio, i) => (ratio < usage[i - 1]! ? [i] : []))
+  expect(drops.length).toBeGreaterThan(3)
+  for (const [i, step] of drops.entries()) {
+    expect(usage[step]).toBeLessThanOrEqual(0.3)
+    if (i) expect(step - drops[i - 1]!).toBeGreaterThanOrEqual(10)
+    expect(m.inputs[step]!.history.at(-1)!.result).toBe('k' + step + ':' + 'x'.repeat(1000))
+  }
+})
+
+test('large consecutive reads do not force a summary every few calls', async () => {
+  const archive = createContextArchive()
+  const m = model(reads(48))
+  const starts: number[] = []
+  const run = createFriday(
+    options(m.provider, {
+      archive,
+      limits: { ...limits, context: 24000 },
+      toolProviders: [reader([5000])],
+      onCompaction: (e) => {
+        if (e.type === 'started') starts.push(m.inputs.length)
+      },
+    }),
+  )
+  expect((await run.run('go')).output).toBe('done')
+  expect(starts.length).toBeLessThanOrEqual(3)
+  for (const [i, input] of m.inputs.slice(1).entries()) {
+    expect(input.history.at(-1)!.result).toBe(`k${i + 1}:` + 'x'.repeat(5000))
+  }
+  expect(m.inputs[4]!.history[0]!.result).toContain('Read msg#2 with context.recall')
+  expect(archive.messages(2, 2)[0]!.content).toContain('k1:' + 'x'.repeat(5000))
+})
+
+test('a turn completed after a partial tool summary counts its answer instead of stale tool output', async () => {
+  const archive = createContextArchive()
+  const turn = archive.append({ role: 'user', content: 'original question' })
+  archive.append({ role: 'tool', turn, content: 'first' })
+  archive.commit({ level: 1, from: 1, to: 2, tools: [], sources: [], content: 'first note' })
+  archive.append({ role: 'tool', turn, content: 'last' })
+  archive.append({ role: 'assistant', turn, content: 'answer'.repeat(1200) })
+  const ask = vi.fn<Ask>(async () => 'completed')
+  expect(
+    await prepareCompaction({ archive, limit: 10000, room: 9000, allowed: () => true, ask }),
+  ).toBe(true)
+  expect(ask.mock.calls[0]![1]).toContain('msg#4 assistant')
+  expect(archive.block(2)).toMatchObject({ from: 3, to: 4 })
+})
 
 test('background preparation waits for history to pass the early watermark', async () => {
   const archive = createContextArchive()

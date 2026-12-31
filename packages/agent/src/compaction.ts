@@ -70,7 +70,8 @@ export function createContextArchive(): ContextArchive {
 // Shares of the space left after instructions, tools and required fragments.
 const TRIGGER = 0.85
 export const PREPARE_AT = 0.6
-const KEEP = 0.3
+const KEEP = 0.15
+const NOTES = 0.15
 const PER_LEVEL = 3
 const TOLERANCE = 1.25
 const SMALLEST = 200
@@ -142,10 +143,10 @@ export function compactor(
   allowed: (tool: string) => boolean,
   notify: (event: CompactionEvent) => void = () => {},
 ) {
-  const unit = Math.min(3000, Math.floor(limit / 20))
-  const area = Math.min(24000, Math.floor(limit / 4))
+  const noteBudget = (room: number) =>
+    Math.max(4, Math.floor(Math.min(3000, limit / 20, room / 15)))
   const page = Math.min(8000, Math.floor(limit / 8))
-  const large = Math.min(2000, Math.floor(limit / 32))
+  const large = Math.min(2000, Math.floor(limit / 48))
   // Withdrawn tools also withdraw what they returned, as in the live history.
   const visible = (b: ContextBlock) => b.tools.every(allowed)
   const permitted = (m: ContextMessage) => !m.tool || allowed(m.tool)
@@ -172,15 +173,15 @@ export function compactor(
     const turns: Turn[] = []
     const pairs: { to: number; size: number }[] = []
     const steps: { to: number; size: number }[] = []
-    let user: string | undefined
     for (const m of archive.messages(through() + 1, Infinity)) {
-      if (m.role === 'user') user = m.content
-      else if (m.role === 'tool') steps.push({ to: m.id, size: m.content.length + 80 })
-      else if (user !== undefined) {
-        const turn = { user, assistant: m.content }
+      if (m.role === 'tool') steps.push({ to: m.id, size: m.content.length + 80 })
+      else if (m.role === 'assistant') {
+        // A mid-turn block may already cover the question. Match loadPairs even then.
+        const question = archive.messages(m.turn, m.turn)[0]
+        if (question?.role !== 'user') continue
+        const turn = { user: question.content, assistant: m.content }
         turns.push(turn)
-        pairs.push({ to: m.id, size: JSON.stringify(turn).length })
-        user = undefined
+        pairs.push({ to: m.id, size: JSON.stringify(turn).length + 1 })
         steps.length = 0
       }
     }
@@ -206,7 +207,9 @@ export function compactor(
     }
     return undefined
   }
-  async function merge(ask: Ask, online: boolean) {
+  async function merge(ask: Ask, online: boolean, room: number) {
+    const area = Math.min(24000, room * NOTES) - HEADER.length
+    const budget = Math.floor(noteBudget(room) / 2)
     // One carry can climb every level. The bound only delays a backlog left by failures.
     for (let calls = 8; ; calls--) {
       const blocks = active()
@@ -215,7 +218,6 @@ export function compactor(
         crowded(blocks) ?? (full && { pair: blocks.slice(0, 2), level: blocks[0]!.level })
       if (!next) return
       const [a, b] = next.pair as [ContextBlock, ContextBlock]
-      const budget = Math.floor(unit / 2)
       const draft =
         online && calls > 0 && visible(a) && visible(b)
           ? await write(ask, MERGE, show(a) + '\n\n' + show(b), budget)
@@ -253,6 +255,7 @@ export function compactor(
     const ids: number[] = []
     let turn = 0
     let clipped = 0
+    const excerpts = new Set<number>()
     let stopped = false
     function sync(history: readonly History[]) {
       turn ||= archive.append({ role: 'user', content: user })
@@ -268,9 +271,9 @@ export function compactor(
         const id = ids[i] ?? 0
         // The provider pairs its next call with the newest result, so that one stays.
         if (!allowed(entry.action.name) || (id && id <= last && i < history.length - 1)) return []
-        const size = cap ?? (id && id <= clipped ? large : undefined)
+        const size = cap ?? (id && (id <= clipped || excerpts.has(id)) ? large : undefined)
         condensed ||= size !== undefined
-        return [{ id, entry: size === undefined ? entry : shorten(entry, size, id) }]
+        return [{ id, index: i, entry: size === undefined ? entry : shorten(entry, size, id) }]
       })
       const pairs = loadPairs()
       const summary = summaryText()
@@ -295,11 +298,14 @@ export function compactor(
       const before = clipped
       clipped = Math.max(clipped, to)
       // Shortening old tool output is free. Accept it only if it buys real space.
-      if (view(history).size <= room * TRIGGER * 0.7) return
+      const newest = steps.length ? entries.at(-1)!.size : 0
+      const target = room * NOTES + Math.max(room * KEEP, newest)
+      if (view(history).size <= Math.min(target, room * 0.4)) return
       clipped = before
       notify({ type: 'started' })
       const from = through() + 1
       const source = archive.messages(from, to).filter(permitted)
+      const unit = noteBudget(room)
       const draft = await write(ask, FIRST, render(source, Math.floor(limit / 2)), unit)
       commit(
         {
@@ -312,7 +318,7 @@ export function compactor(
         },
         !!draft,
       )
-      await merge(ask, !!draft)
+      await merge(ask, !!draft, room)
     }
     return {
       /** Fit the conversation into the given space. Undefined if it cannot fit. */
@@ -327,7 +333,15 @@ export function compactor(
             await compact(history, room, ask)
             result = view(history)
           }
-        } else if (result.size > room * PREPARE_AT) sync(history)
+        } else if (result.size > room * PREPARE_AT) {
+          sync(history)
+          // Several large reads can fill the window before a summary has time to finish.
+          const bulky = result.steps.filter(({ entry }) => entry.result.length > room * KEEP)
+          if (bulky.length > 1) {
+            for (const { index } of bulky.slice(0, -1)) excerpts.add(ids[index]!)
+            result = view(history)
+          }
+        }
         for (let cap = room; result.size > room && cap >= SMALLEST; cap = Math.floor(cap / 2))
           result = view(history, cap)
         return result.size > room ? undefined : result
@@ -389,9 +403,12 @@ export function compactor(
     notify({ type: 'started' })
     const open: Ask = (system, user, budget) =>
       signal.aborted ? Promise.resolve(undefined) : ask(system, user, budget)
-    const draft = await write(open, FIRST, render(source, Math.floor(limit / 2)), unit).catch(
-      () => undefined,
-    )
+    const draft = await write(
+      open,
+      FIRST,
+      render(source, Math.floor(limit / 2)),
+      noteBudget(room),
+    ).catch(() => undefined)
     if (signal.aborted || !draft) return false
     commit(
       {
@@ -404,7 +421,7 @@ export function compactor(
       },
       true,
     )
-    await merge(open, true)
+    await merge(open, true, room)
     return true
   }
 

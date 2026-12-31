@@ -180,6 +180,10 @@ The regression suite covers synchronous adapters, plugins, Body failures, retry 
 
 The local suite passed 738 unit tests and 12 independent checks. Synthetic HTTP requests verify per-turn changes, unchanged messages and budgets, a single compatibility fallback for a rejected parameter, and no such fallback for an unrelated validation error.
 
+## Compaction headroom
+
+`tests/unit/compaction.test.ts` uses synthetic model replies. Across twelve background preparations with a large fixed prompt, history stays within 30 percent of its usable space. In a 24,000-unit context, 120 reads of 1,000 characters leave at least ten steps between compactions. For 48 reads of 5,000 characters, the foreground path starts at most three summaries. The tests also verify recall, the latest result and a completed answer following a mid-turn summary. These are regression cases, not a guarantee for arbitrary tool sizes or model latency.
+
 ## A2A conformance
 
 The official TCK at commit `5e6f37c` ran against `tests/tck-agent.mjs` with the JSON-RPC transport on 31 December 2026. It reported 86 passed, 2 failed, 1 expected failure and 174 skipped checks. The skipped checks mostly cover gRPC, HTTP+JSON and optional features that the card does not declare. At the MUST level 64 requirements passed, 2 failed, 25 were skipped, 17 were not tested and 7 need manual review. This is not a claim of full conformance.
