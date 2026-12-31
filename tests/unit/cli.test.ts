@@ -1366,3 +1366,12 @@ test('a rejected tool shows its error before the answer even with missing argume
   expect(t.errors()).toContain('\x1b[31m↳ Result\x1b[0m  fs.read')
   expect(t.errors()).toContain('INVALID_ARGUMENTS')
 })
+test('reaching the default step limit reports a clear message', async () => {
+  const t = setup(
+    ['run', 'loop'],
+    undefined,
+    ...Array.from({ length: 100 }, () => tool('fs_read', { path: 'VERSION' })),
+  )
+  expect(await t.run()).toBe(1)
+  expect(t.errors()).toContain('Step limit reached (100 steps)')
+}, 20000)

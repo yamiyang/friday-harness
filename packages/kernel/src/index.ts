@@ -29,11 +29,8 @@ function stop(reason: string): Fact {
 }
 function request(s: State, changes: Partial<State>): Fact {
   const { limits, step } = s
-  if (
-    !canStart(step, limits.steps) ||
-    limits.reserve === 0 ||
-    s.used + limits.reserve > limits.tokens
-  )
+  if (!canStart(step, limits.steps)) return stop('step_limit_reached')
+  if (limits.reserve === 0 || s.used + limits.reserve > limits.tokens)
     return stop('budget_exhausted')
   return {
     name: 'model_requested',

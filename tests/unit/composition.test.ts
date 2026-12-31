@@ -974,7 +974,7 @@ test('repeated tool failures still consume model budget and end with the last re
     toolProviders: [memory({ ...read, execute })],
   })
   const result = await app.run('read')
-  expect(result).toMatchObject({ output: 'budget_exhausted', used: 2 })
+  expect(result).toMatchObject({ output: 'step_limit_reached', used: 2 })
   expect(inputs).toHaveLength(2)
   expect(result.history).toHaveLength(2)
   expect(execute).toHaveBeenCalledTimes(2)

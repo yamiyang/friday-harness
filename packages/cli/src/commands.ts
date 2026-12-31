@@ -286,7 +286,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
         const ok = status === 'completed'
         if (json) record = JSON.stringify({ model, status, output, steps, used }) + '\n'
         else {
-          if (!ok) io.error(ui.failure(output))
+          if (!ok) io.error(ui.failure(output, state.limits.steps))
           else io.write(probe ? 'Connected · ' + clean(model) + '\n' : '\n')
           if (chat || verbose) {
             const elapsed = Math.round(io.now() - start)

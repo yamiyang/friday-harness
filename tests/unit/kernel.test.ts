@@ -60,7 +60,10 @@ test('match the attempt, charge once, ignore late responses', () => {
 })
 test('invalid command order and bounds', () => {
   expect(() => decide(initial(), { type: 'claim' })).toThrow('INVALID_STATE')
-  for (const limits of [{ steps: 0 }, { tokens: 3 }, { reserve: 0 }])
+  expect(
+    decide(initial(), { ...begin, limits: { ...begin.limits, steps: 0 } }).name,
+  ).toBe('step_limit_reached')
+  for (const limits of [{ tokens: 3 }, { reserve: 0 }])
     expect(decide(initial(), { ...begin, limits: { ...begin.limits, ...limits } }).name).toBe(
       'budget_exhausted',
     )

@@ -342,7 +342,7 @@ test('tool results survive budget exhaustion, retaining empty output', async () 
     transport: http(call('fs_read', { path: 'a' })),
     onToolResult,
   })
-  expect((await app.run('read')).output).toBe('budget_exhausted')
+  expect((await app.run('read')).output).toBe('step_limit_reached')
   expect(onToolResult).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ name: 'fs.read' }),
     '',

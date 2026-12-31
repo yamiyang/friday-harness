@@ -107,7 +107,7 @@ test('preserve a tool outcome when pausing or exhausting budget', () => {
   expect(advance(advance(active, pause), observed).status).toBe('paused')
   const done = advance({ ...active, limits: { ...limits, steps: 1 } }, observed)
   expect(done.history).toHaveLength(1)
-  expect(done.output).toBe('budget_exhausted')
+  expect(done.output).toBe('step_limit_reached')
 })
 test('invalid text and missing model reply are rejected', () => {
   const pending = advance(begin(), claim)
@@ -141,6 +141,6 @@ test('wrong fields are never executed or approved but count towards the turn', (
   }
   const first = advance(begin(), claim)
   const last = propose({ ...write, args: {} }, { ...first, limits: { ...limits, steps: 1 } })
-  expect(last).toMatchObject({ used: 2, output: 'budget_exhausted', approval: null, pending: null })
+  expect(last).toMatchObject({ used: 2, output: 'step_limit_reached', approval: null, pending: null })
   expect(last.history).toHaveLength(1)
 })

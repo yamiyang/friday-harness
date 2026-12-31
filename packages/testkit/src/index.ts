@@ -153,9 +153,9 @@ function session(scope: Scope, options: Options, registry: Registry) {
         },
       )
       return runtime.start(user, manifest, {
-        steps: 20,
+        steps: 100,
         reserve: 128,
-        tokens: 4096,
+        tokens: 12800,
         retries: 1,
         context: 4096,
         ...limits,
