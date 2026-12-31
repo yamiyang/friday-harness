@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths: &site-paths
       - 'website/**'
+      - 'scripts/site/**'
       - 'tests/site.mjs'
       - 'tests/site.browser.cjs'
       - '.github/workflows/website.yml'

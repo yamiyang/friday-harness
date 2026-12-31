@@ -1,0 +1,214 @@
+[
+  {
+    "id": "agent",
+    "name": "Agent",
+    "repo": "https://github.com/yamiyang/friday",
+    "question": ["大脑能做决定，谁有权动手？", "Who can turn a decision into action?"],
+    "role": ["大脑与 Body", "Brain & Body"],
+    "detail": [
+      [
+        "大脑结合上下文提出操作，Body 负责执行。写代码时用本机目录，跑陌生项目时可以切到 Docker，或通过 SSH 在远程容器里工作。",
+        "The brain uses context to propose an action. A Body carries it out in a local project, a Docker container or a remote container over SSH."
+      ],
+      [
+        "内核用状态机检查权限和预算。一次批准只对应那次操作。通过 SDK 接入的插件可以提供工具，但不能给自己授权。",
+        "The kernel checks permissions and budget through a state machine. Approval binds to one action. SDK plugins can provide tools but cannot grant themselves access."
+      ],
+      [
+        "文件刚写完，网络断了。接手的工作机可以重放日志还原进度。写入结果不明时，先核实，再决定是否重试。",
+        "If a worker disconnects after a write, another worker can replay the journal to reconstruct the run. A missing receipt calls for verification before another write."
+      ]
+    ],
+    "info": [
+      ["从提议到执行", "From plan to action"],
+      [
+        "试着让 Agent 写入项目配置。切换执行环境，再决定是否批准这次敏感写入。",
+        "Ask Agent to write a package manifest. Switch workspaces, then approve or deny this sensitive write."
+      ],
+      [
+        "本机终端会自动执行普通编辑和简单查询，例如",
+        "In the local terminal, ordinary edits run automatically, as do simple checks like"
+      ],
+      ["终端与工具调用", "CLI and tool calls"]
+    ],
+    "more": "https://github.com/yamiyang/friday/blob/main/docs/cli.md#terminal-colors",
+    "install": [
+      [
+        "在本机项目中运行 Agent，或连接隔离的执行环境。",
+        "Work in your project or choose an isolated workspace."
+      ],
+      ["安装指南", "Installation guide"],
+      [
+        "初始化后，在 ~/.friday/config.json 填入兼容 OpenAI 的接口地址和模型，在终端设置 FRIDAY_API_KEY。模型请求可能产生费用。",
+        "After initialization, set your OpenAI-compatible endpoint and model in ~/.friday/config.json. Export FRIDAY_API_KEY in your shell. Model requests may incur charges."
+      ],
+      [
+        "默认在当前目录执行。显式选择本机可用",
+        "The default workspace is your current directory. To force local mode, use"
+      ],
+      ["权限说明", "Local permissions"],
+      [
+        "先启动本机 Docker。容器使用空工作区，不挂载当前项目。",
+        "Start Docker first. The container starts empty with no project mount."
+      ],
+      [
+        "将 dev-server 换成可信的 SSH 别名。远程 Linux 主机需安装 Node.js 和 Docker。",
+        "Replace dev-server with a trusted SSH alias. The Linux host needs Node.js and Docker."
+      ],
+      [
+        "跳过本次会话的确认。仅用于可信输入，本机命令以你的账户权限执行。",
+        "skips all confirmations for this session. Only use trusted inputs. Local commands run with your account permissions."
+      ]
+    ],
+    "cmd": "git clone https://github.com/yamiyang/friday.git\ncd friday\npnpm install --frozen-lockfile --ignore-scripts\npnpm pack:cli\nnpm install -g --ignore-scripts ./dist/fridai-3.1.0.tgz",
+    "guide": "https://github.com/yamiyang/friday/blob/main/docs/cli.md",
+    "legend": "BRAIN / BODY",
+    "flow": [
+      [["大脑 · 模型与上下文", "Brain · model & context"]],
+      [["内核 · 权限与预算", "Kernel · policy & budget"]],
+      [
+        ["本机 Body", "Local Body"],
+        ["隔离容器 · 本地 / SSH", "Docker · local / SSH"]
+      ]
+    ],
+    "focus": 1,
+    "caption": [
+      "同一个大脑，可以在不同的机器上工作。",
+      "The same brain can work on different machines."
+    ],
+    "labels": [
+      ["大脑与执行环境分离", "Brain and Body"],
+      ["状态机掌管权限", "Authorization"],
+      ["从断点恢复", "Recovery"]
+    ]
+  },
+  {
+    "id": "being",
+    "name": "Being",
+    "repo": "https://github.com/yamiyang/friday-being",
+    "question": ["一次奖励，能让它高兴多久？", "How long does a reward last?"],
+    "role": ["情绪、奖惩与记忆", "Emotion & learning"],
+    "detail": [
+      [
+        "顺利答完，愉悦度上升。中途受阻，愉悦度下降。Psyche 里，一次情绪反应减半只要 8 分钟，心境则要 3 小时。",
+        "Finishing a reply lifts pleasure. An interruption lowers it. In Psyche, a feeling fades by half in eight minutes, a mood in three hours."
+      ],
+      [
+        "独立的 Critic 在预算内复盘部分对话，奖惩当时的策略。几次因草率回答被纠正后，它可能更愿意先查证。",
+        "A separately budgeted Critic reviews selected conversations and rewards or penalizes the strategy used. Repeated corrections can make verification more likely."
+      ],
+      [
+        "问它「累了吗」，它可以用 introspect 感知状态。即使你没问，疲劳也会缩小它能同时浏览的记忆索引。",
+        "Ask “Are you tired?” and it can use introspect to check. Fatigue narrows the memory index even when nobody asks."
+      ],
+      [
+        "开启本地时钟后，它会挑你不常说话的时段入睡。它在梦里把相关的记忆连起来，整理白天的反馈。整个过程不调用模型。",
+        "With the local clock running, it learns your quiet hours. During sleep it connects related memories and consolidates feedback without calling the model."
+      ]
+    ],
+    "info": [
+      ["只读需要的记忆", "Recall on demand"],
+      [
+        "你问「上线前要查什么？」模型先看到一份精简索引。点开「发布检查」，看它读取了哪条约定。",
+        "You ask “What should we check before release?” The model sees a short index. Open “Release checks” to see the team rule it retrieves."
+      ],
+      [
+        "其他条目的细节留在本机。即使换一个会话，也无需重放整段历史。",
+        "Other details stay on your machine. Even in a new conversation, the model can answer without replaying the full transcript."
+      ],
+      ["记忆机制", "Memory design"]
+    ],
+    "more": "https://github.com/yamiyang/friday-being/blob/main/docs/memory.md",
+    "install": [
+      [
+        "在终端与一个拥有独立记忆的 Being 对话。",
+        "Meet a Being with private memory in the terminal."
+      ],
+      ["安装指南", "Installation guide"],
+      [
+        "复用 Friday 模型配置，或在终端设置以下环境变量。",
+        "Reuse your Friday profile or set these environment variables in your shell."
+      ],
+      [
+        "全局安装后，可在另一个终端启动本地时钟，安排休息与记忆整理。",
+        "After global installation, run the local clock in a separate terminal for scheduled rest and memory consolidation."
+      ]
+    ],
+    "cmd": "git clone https://github.com/yamiyang/friday-being.git\ncd friday-being\npnpm install --frozen-lockfile --ignore-scripts\npnpm start",
+    "guide": "https://github.com/yamiyang/friday-being/blob/main/docs/cli.md",
+    "legend": "PSYCHE",
+    "labels": [
+      ["情绪与奖惩", "Emotion and reward"],
+      ["习惯的形成", "How habits form"],
+      ["自我感知", "Introspection"],
+      ["睡眠与做梦", "Sleep and dreams"]
+    ]
+  },
+  {
+    "id": "chat",
+    "name": "Chat",
+    "repo": "https://github.com/yamiyang/friday-chat",
+    "question": ["今天它怎么了？", "How is your Being doing?"],
+    "role": ["对话与观察", "Conversation"],
+    "detail": [
+      [
+        "个人版 Chat 和终端可以打开同一个本机 Being，共用身份、长期记忆和预算。新会话有自己的聊天记录。",
+        "Personal Chat and the CLI open the same local Being, sharing identity, memory and budget. Each chat has its own transcript."
+      ],
+      [
+        "点开状态面板，能看到它的情绪、疲劳、记忆之间的联系和睡眠记录。Chat 展示 Being 自己的状态，提示词、工具和长期记忆都由 Being 管理。",
+        "Open the panel to inspect mood, fatigue, memory links and sleep records. Chat displays the state of your Being, which controls its own prompts, tools and long-term memory."
+      ],
+      [
+        "人与人之间的消息端到端加密。发给 Being 的内容可由运行它的服务和模型提供商读取。",
+        "Conversations between people are end-to-end encrypted. Messages to a Being can be read by its operator and model provider."
+      ]
+    ],
+    "info": [
+      ["换个会话，记忆还在", "New chat, same Being"],
+      [
+        "在一个会话里约定上线前要核对的资料。切到新会话，看同一个 Being 如何找回这条约定。",
+        "Agree on a release check in one conversation. Open a new chat and see how the same Being recalls the rule."
+      ],
+      [
+        "Chat 把工具调用和结果展示出来。记忆由 Being 保存，聊天记录单独留在 Chat。",
+        "Chat displays the tool call and its result. Being keeps the memory. Chat keeps the transcript separately."
+      ],
+      ["个人版指南", "Personal Chat"]
+    ],
+    "more": "https://github.com/yamiyang/friday-chat/blob/main/docs/personal.md",
+    "install": [
+      [
+        "启动个人版 Chat，浏览器会自动打开配对页面。",
+        "Launch personal Chat. Your browser opens the local pairing page."
+      ],
+      ["安装指南", "Installation guide"],
+      [
+        "个人版使用本机的 Being，也可在设置中配置模型。共享版只提供网页和加密通信中继。",
+        "Personal Chat uses your local Being and offers model settings. The shared server serves the web app and encrypted relay only."
+      ],
+      ["共享部署", "Shared deployment"]
+    ],
+    "cmd": "git clone https://github.com/yamiyang/friday-chat.git\ncd friday-chat\npnpm install --frozen-lockfile --ignore-scripts\npnpm build\npnpm desktop",
+    "guide": "https://github.com/yamiyang/friday-chat/blob/main/docs/personal.md",
+    "legend": "CONTINUITY",
+    "flow": [
+      [
+        ["个人版 Chat", "Personal Chat"],
+        ["Being 终端", "Being CLI"]
+      ],
+      [["同一个 Being", "One Being"]],
+      [["私有记忆与预算", "Memory & budget"]]
+    ],
+    "focus": 1,
+    "caption": [
+      "聊天记录归 Chat，长期记忆归 Being。",
+      "Chat keeps the transcript. Being keeps the memory."
+    ],
+    "labels": [
+      ["同一个 Being", "One identity"],
+      ["看看它昨晚做了什么梦", "A look inside"],
+      ["和朋友私聊", "Private messages"]
+    ]
+  }
+]

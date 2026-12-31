@@ -1,77 +1,125 @@
-import test from 'node:test'
+import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, existsSync } from 'node:fs'
-const page = () => readFileSync('website/index.html', 'utf8')
-test('the site works under the repository subpath without runtime dependencies', () => {
-  const html = page()
-  const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1])
-  assert.equal(new Set(ids).size, ids.length)
-  for (const [, ref] of html.matchAll(/(?:href|src)="([^"]+)"/g)) {
-    if (ref.startsWith('#')) assert.ok(ids.includes(ref.slice(1)), ref)
-    else if (!ref.startsWith('https://')) {
-      assert.ok(!ref.startsWith('/') && existsSync('website/' + ref), ref)
-    }
-  }
-  assert.match(html, /href="#quickstart"/)
-  assert.match(html, /href="#demo"/)
-  assert.doesNotMatch(html, /<(?:script|img)[^>]+src="https?:/)
+const read = (file) => readFileSync(file, 'utf8')
+const page = read('website/index.html')
+test('every visible section has a Muser canvas host, with no HTML layout or DOM controls', () => {
+  for (const id of ['nav', 'home', 'features', 'demo', 'quickstart', 'footer'])
+    assert.ok(page.replace(/\s+/g, ' ').includes('<canvas id="' + id + '"'), id)
+  assert.doesNotMatch(page, /<(?:article|button|img|section|nav|header|footer|a|div)\b/)
+  assert.match(read('scripts/site/app.js'), /new Muser\(/)
+  assert.match(read('scripts/site/paint.js'), /useElement\(/)
+  assert.match(read('scripts/site/paint.js'), /muser-text/)
+  assert.match(read('scripts/site/machine.js'), /extends ThreeStage/)
 })
-test('the install guide uses a single verified pre-release and supported CLI commands', () => {
-  const html = page()
-  const match = html.match(
-    /npm install -g --ignore-scripts https:\/\/github.com\/yamiyang\/friday\/releases\/download\/(ci-\d+)\/fridai.tgz/,
+test('site assets work under a subpath without external scripts, fonts or images', () => {
+  for (const [, ref] of page.matchAll(/(?:href|src|data-(?:front|split|back))="([^"]+)"/g))
+    assert.ok(!ref.startsWith('/') && existsSync('website/' + ref), ref)
+  for (const [, ref] of read('website/style.css').matchAll(/url\(["']?([^"')]+)/g))
+    assert.ok(existsSync('website/' + ref))
+  const png = readFileSync(
+    'website/' +
+      page.match(
+        /property="og:image"\s+content="https:\/\/yamiyang\.github\.io\/friday\/([^"]+)"/,
+      )[1],
   )
-  assert.ok(match)
-  assert.ok(html.includes('releases/tag/' + match[1]))
-  for (const cmd of ['friday init', 'friday chat --ssh dev-server', 'friday chat --docker'])
-    assert.ok(html.includes(cmd), cmd)
-  assert.doesNotMatch(html, /\bmock\b/i)
-  const cli = JSON.parse(readFileSync('packages/cli/package.json', 'utf8'))
-  assert.ok(html.includes('v' + cli.version + '<'))
-  assert.match(html, /data-example="local">friday chat</)
-  assert.match(html, /friday chat --local/)
-  assert.match(html, /docs\/local-body\.md/)
-  assert.match(html, /FRIDAY_API_KEY/)
-  assert.doesNotMatch(html, /npm (?:install|i) -g frida[iy]\b/)
-})
-test('social previews, fonts and handbook links have matching files', () => {
-  const html = page()
-  const image = html.match(
-    /property="og:image"\s+content="https:\/\/yamiyang\.github\.io\/friday\/([^"]+)"/,
-  )
-  assert.ok(image)
-  const png = readFileSync('website/' + image[1])
   assert.equal(png.readUInt32BE(16), 1200)
   assert.equal(png.readUInt32BE(20), 630)
-  const css = readFileSync('website/style.css', 'utf8')
-  for (const [, asset] of css.matchAll(/url\(["']?([^"')]+)["']?\)/g))
-    assert.ok(existsSync('website/' + asset), asset)
-  const docs = [...html.matchAll(/blob\/main\/(docs\/[^"#]+)/g)].map((m) => m[1])
-  assert.ok(docs.includes('docs/architecture.md'))
-  for (const doc of docs) assert.ok(existsSync(doc), doc)
 })
-test('the tutorial distinguishes ordinary edits from sensitive actions and trust', () => {
-  const html = page().replace(/\s+/g, ' ')
-  assert.ok(html.includes('friday chat --trust'))
-  assert.match(html, /ordinary edits run automatically/i)
-  assert.match(html, /local terminal/i)
-  assert.doesNotMatch(html, /review every write|review the write|approve [^?]*hello\.txt\?/i)
-  assert.match(html, /fs\.write<\/em> → package\.json\?/)
-})
-test('the demo distinguishes model activity from a tool and describes automatic inspections', () => {
-  const html = page()
-  assert.ok(html.includes('✦ Thinking…'))
-  assert.ok(html.includes('↳ Tool'))
-  for (const cmd of ['ls', 'pwd', 'git status'])
-    assert.ok(html.includes('<code>' + cmd + '</code>'))
-  assert.ok(html.includes('docs/cli.md#terminal-colors'))
+test('all layers have distinct architecture descriptions, repositories and working install recipes', () => {
+  const projects = JSON.parse(read('scripts/site/projects.json'))
+  assert.deepEqual(
+    projects.map((p) => p.id),
+    ['agent', 'being', 'chat'],
+  )
+  for (const p of projects) {
+    const repo = 'friday' + (p.id === 'agent' ? '' : '-' + p.id)
+    assert.equal(p.repo, 'https://github.com/yamiyang/' + repo)
+    assert.ok(p.detail.length >= 2 && p.detail.every((pair) => pair.length === 2))
+    for (const link of [p.more, p.guide]) assert.ok(link.startsWith(p.repo + '/blob/main/docs/'))
+    const [clone, change, deps, ...rest] = p.cmd.split('\n')
+    assert.equal(clone, 'git clone ' + p.repo + '.git')
+    assert.equal(change, 'cd ' + repo)
+    assert.equal(deps, 'pnpm install --frozen-lockfile --ignore-scripts')
+    assert.ok(rest.length)
+    for (const line of rest)
+      assert.match(
+        line,
+        /^(pnpm (start|build|desktop|pack:cli)|npm install -g --ignore-scripts .+tgz)$/,
+      )
+  }
+  const version = JSON.parse(read('packages/cli/package.json')).version
+  assert.ok(
+    projects[0].cmd.endsWith('npm install -g --ignore-scripts ./dist/fridai-' + version + '.tgz'),
+  )
+  const content = JSON.stringify(projects) + read('scripts/site/sections.js')
+  for (const word of [
+    'end-to-end encrypted',
+    'model provider',
+    'friday-being start',
+    'FRIDAY_API_KEY',
+    'ordinary edits run automatically',
+    'local terminal',
+    'friday chat --trust',
+    'friday chat --local',
+    'docs/cli.md#terminal-colors',
+    'docs/local-body.md',
+    'docs/architecture.md',
+    'git status',
+    'pwd',
+    'ls',
+  ])
+    assert.ok(content.includes(word), word)
+  assert.doesNotMatch(content, /\bmock\b/i)
 })
 
-test('the simulated session includes a progress update and an approval-only result', () => {
-  const html = page()
-  assert.ok(html.includes('Preparing the manifest.'))
-  const success = html.match(/<template id="approved">([\s\S]+?)<\/template>/)
-  assert.ok(success)
-  assert.match(success[1], /↳ Result.+written[\s\S]+● Friday/)
-  assert.match(html, /id="outcome" aria-live="polite"/)
+test('the committed Muser bundle matches the editable website sources', async () => {
+  const { createHash } = await import('node:crypto')
+  const { readdirSync } = await import('node:fs')
+  const directory = 'scripts/site'
+  const files = readdirSync(directory)
+    .filter((file) => /\.(js|json)$/.test(file))
+    .sort()
+  const hash = createHash('sha256')
+  for (const file of files) hash.update(read(directory + '/' + file))
+  assert.ok(read('website/app.js').startsWith('/*! Friday website ' + hash.digest('hex')))
+})
+
+test('the site uses Muser UI navigation and the Muser site entrance', () => {
+  assert.ok(read('scripts/site/home.js').includes('new NavigationBarPainter('))
+  assert.ok(read('scripts/site/build.mjs').includes('/site/src/entrance.ts'))
+  assert.ok(read('scripts/site/machine.js').includes('.pickObject('))
+  assert.ok(read('website/assets/mark.svg').includes('#ff4b06'))
+})
+
+test('the hero and architecture describe AI life, affect and runtime boundaries in both languages', () => {
+  const projects = JSON.parse(read('scripts/site/projects.json'))
+  assert.ok(page.includes('会高兴的 AI 生命体'))
+  for (const project of projects) {
+    assert.equal(project.detail.length, project.id === 'being' ? 4 : 3)
+    assert.equal(project.labels.length, project.detail.length)
+    if (project.id !== 'being') assert.equal(project.flow.length, 3)
+    for (const row of project.flow ?? []) {
+      assert.ok(row.length === 1 || row.length === 2)
+      for (const label of row) assert.ok(label.length === 2 && label.every(Boolean))
+    }
+    for (const i of [0, 1]) {
+      const summary = project.detail.map((pair) => pair[i]).join(' ')
+      for (const term of {
+        agent: ['Body', 'Docker', 'SSH'],
+        being: ['Critic', 'Psyche', 'introspect'],
+        chat: ['Being', 'Chat'],
+      }[project.id])
+        assert.ok(summary.includes(term), term)
+    }
+  }
+})
+
+test('the Psyche illustration isolates a single pulse and its eight-minute half-life', async () => {
+  const { contribution } = await import('../scripts/site/pulse.js')
+  assert.equal(contribution('delivered', 0), 7)
+  assert.equal(contribution('delivered', 8), 3.5)
+  assert.equal(contribution('repeat', 0), 4.375)
+  assert.equal(contribution('interrupted', 0), -35)
+  assert.equal(contribution('interrupted', 16), -8.75)
 })
