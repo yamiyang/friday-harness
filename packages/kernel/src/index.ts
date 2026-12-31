@@ -146,6 +146,16 @@ export function decide(s: State, c: Command): Fact {
     case 'claim':
       requireState(s.status === 'running' && p && !p.started)
       return { name: 'started', changes: { pending: { ...p, started: true } } }
+    case 'spend':
+      // Host inference beside the pending decision. Its reservation stays intact.
+      requireState(
+        p?.started &&
+          p.kind === 'model' &&
+          Number.isSafeInteger(c.usage) &&
+          c.usage >= 0 &&
+          s.used + s.reserved + c.usage <= s.limits.tokens,
+      )
+      return { name: 'context_compacted', changes: { used: s.used + c.usage } }
     case 'reconcile':
       requireState(s.status === 'needs_reconciliation' && p && p.id === c.id)
       return decide({ ...s, status: 'running' }, { ...c, type: 'observed', attempt: p.attempt })

@@ -64,14 +64,14 @@ export function replay(scope: Scope, events: RunEvent[], snapshot?: Snapshot) {
       snapshot.checksum !== digest([events.slice(0, offset), snapshot.state]))
   )
     throw Error('SNAPSHOT')
-  return events.slice(offset).reduce(
-    (state, e, i) => {
-      if (e.version !== 1 || scopeKey(e.scope) !== scopeKey(scope) || e.seq !== offset + i + 1)
-        throw Error('INVALID_LOG')
-      return evolve(state, e.fact)
-    },
-    structuredClone(snapshot?.state ?? initial()),
-  )
+  return advance(scope, events, offset, structuredClone(snapshot?.state ?? initial()))
+}
+function advance(scope: Scope, events: RunEvent[], offset: number, from: State) {
+  return events.slice(offset).reduce((state, e, i) => {
+    if (e.version !== 1 || scopeKey(e.scope) !== scopeKey(scope) || e.seq !== offset + i + 1)
+      throw Error('INVALID_LOG')
+    return evolve(state, e.fact)
+  }, from)
 }
 export function journal(db: Store, identity: Scope, snapshot?: Snapshot) {
   const listeners = new Set<(e: RunEvent) => void>()
@@ -82,7 +82,17 @@ export function journal(db: Store, identity: Scope, snapshot?: Snapshot) {
   }
   const scope = structuredClone(identity)
   const key = scopeKey(scope)
-  const history = () => db.read(key).events
+  const history = () => structuredClone(db.read(key).events)
+  // Events are append-only, so each read applies the new ones to the last state.
+  // Replaying the whole log per command costs seconds of CPU in a long run.
+  let latest: { seq: number; state: State } | undefined
+  function project(events: RunEvent[]) {
+    const state = latest
+      ? advance(scope, events, latest.seq, latest.state)
+      : replay(scope, events, snapshot)
+    latest = { seq: events.length, state }
+    return state
+  }
   function send(cause: string, c: Command, expected?: number) {
     if (!cause.trim()) throw Error('COMMAND_ID')
     const log = db.read(key)
@@ -94,7 +104,7 @@ export function journal(db: Store, identity: Scope, snapshot?: Snapshot) {
     }
     const revision = log.events.length
     if (expected !== undefined && revision !== expected) throw Error('REVISION')
-    const state = replay(scope, log.events, snapshot)
+    const state = project(log.events)
     const fact = decide(state, c)
     const event: RunEvent = {
       scope: structuredClone(scope),
@@ -116,7 +126,7 @@ export function journal(db: Store, identity: Scope, snapshot?: Snapshot) {
     subscribe,
     history,
     send,
-    state: () => replay(scope, history(), snapshot),
+    state: () => structuredClone(project(db.read(key).events)),
     effect: () => db.read(key).outbox,
   }
 }

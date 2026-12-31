@@ -1,4 +1,11 @@
 import type { Store, Log } from '@friday/runtime'
+function freeze<T>(value: T): T {
+  if (value && typeof value === 'object') {
+    Object.values(value).forEach(freeze)
+    Object.freeze(value)
+  }
+  return value
+}
 export class MemoryStore implements Store {
   private leases = new Map<string, { generation: number; until: number }>()
   acquire(scope: Scope, ttl: number): Store {
@@ -28,15 +35,31 @@ export class MemoryStore implements Store {
   failNext = false
   constructor(readonly time = () => 0) {}
   read(key: string): Log {
-    return structuredClone(this.logs.get(key) ?? { events: [], receipts: new Map(), outbox: null })
+    const log = this.logs.get(key)
+    // Committed records are frozen, so readers can share them without copying the run.
+    return {
+      events: [...(log?.events ?? [])],
+      receipts: new Map(log?.receipts),
+      outbox: structuredClone(log?.outbox ?? null),
+    }
   }
   commit(key: string, next: Log) {
     if (this.failNext) {
       this.failNext = false
       throw Error('COMMIT')
     }
-    if ((this.logs.get(key)?.events.length ?? 0) !== next.events.length - 1) throw Error('REVISION')
-    this.logs.set(key, structuredClone(next))
+    const prior = this.logs.get(key)
+    const events = prior?.events ?? []
+    if (events.length !== next.events.length - 1) throw Error('REVISION')
+    const event = freeze(structuredClone(next.events.at(-1)!))
+    const receipts = new Map(prior?.receipts)
+    for (const [cause, { payload }] of next.receipts)
+      if (!receipts.has(cause)) receipts.set(cause, Object.freeze({ payload, event }))
+    this.logs.set(key, {
+      events: [...events, event],
+      receipts,
+      outbox: structuredClone(next.outbox),
+    })
   }
 }
 import {

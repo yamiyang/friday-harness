@@ -47,6 +47,7 @@ export type Command =
   | { type: 'start'; user: string; manifest: Manifest; limits: Limits }
   | { type: 'error'; id: string; attempt: number; reason: string }
   | { type: 'claim' }
+  | { type: 'spend'; usage: number }
   | { type: 'result'; id: string; attempt: number; reply: Reply; usage: number }
 export type Status =
   | 'paused'
@@ -107,6 +108,8 @@ export function digest(value: unknown) {
 
 export type Turn = { user: string; assistant: string }
 export type ChatInput = ModelInput & {
+  /** Set on host requests that condense history. Their text is never shown to the user. */
+  purpose?: 'compaction'
   reasoningEffort?: 'low' | 'medium' | 'high'
   context?: string
   system?: string
