@@ -1375,3 +1375,17 @@ test('reaching the default step limit reports a clear message', async () => {
   expect(await t.run()).toBe(1)
   expect(t.errors()).toContain('Step limit reached (100 steps)')
 }, 20000)
+
+test('a system message goes to the progress stream and never into the answer', async () => {
+  const t = setup(['chat'], settings, ...Array.from({ length: 8 }, () => text()))
+  t.io.interactive = true
+  t.io.env.NO_COLOR = '1'
+  for (const topic of ['a', 'b', 'c', 'd'])
+    vi.mocked(t.io.ask).mockResolvedValueOnce(topic.repeat(20000))
+  vi.mocked(t.io.ask).mockResolvedValueOnce('/exit')
+  expect(await t.run()).toBe(0)
+  expect(t.errors()).toContain(
+    '  │ This conversation is long. Condensing older content…\n✦ Thinking…\n',
+  )
+  expect(t.output()).not.toContain('Condensing')
+})

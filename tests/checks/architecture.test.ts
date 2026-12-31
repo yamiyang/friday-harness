@@ -36,6 +36,7 @@ const policy: Record<string, string[]> = {
     './extensions.js',
     './context.js',
     './compaction.js',
+    './notice.js',
     './tools.js',
     'body',
     'protocol',

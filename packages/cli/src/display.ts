@@ -1,6 +1,7 @@
 import { inspection, needsReview } from '@friday/body'
 import { stripVTControlCharacters } from 'node:util'
-import type { Action, ModelEvent } from '@friday/protocol'
+import type { Action } from '@friday/protocol'
+import type { AgentEvent } from '@friday/agent'
 import type { ConsoleIO } from './commands.js'
 
 const indent = '  │ '
@@ -91,11 +92,16 @@ export function display(io: ConsoleIO, quiet: boolean, verbose: boolean, apiKey:
   }
   return {
     onModelStart() {
+      endProgress()
       answering = false
       if (interactive) io.error(paint(35, '✦ Thinking…') + '\n')
     },
-    onEvent(event: ModelEvent) {
+    onEvent(event: AgentEvent) {
       if (quiet) return
+      if (event.type === 'system') {
+        progress(terminalText(event.text))
+        return
+      }
       if (event.type === 'reasoning.delta' && interactive) {
         if (answering) {
           io.error('\n' + paint(35, '✦ Thinking…') + '\n')

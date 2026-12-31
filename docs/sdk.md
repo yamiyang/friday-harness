@@ -117,6 +117,10 @@ The host controls scope, grants and instruction privileges. Bind private storage
 4. Tools have required string fields. Names must remain unique when dots become underscores on the wire. A write requires `approval: true`. In a session, pass a reviewer as the second argument to `send`. Missing approval denies the action. In a single run, inspect `state.approval` and call `approve` or `deny` with the exact action and tool step ID.
 5. Use `operationId` for idempotency and `executionId` for a particular attempt. Return a string receipt. If a dispatched write loses its receipt, the run enters `needs_reconciliation`. Implement `inspect(executionId)` and call `reconcileBody()` on the original session or run. Only a matching completed receipt can resolve the uncertainty. Never repeat a write to find out whether it succeeded.
 
+`onEvent` streams a turn as typed messages. `reasoning.delta` and `text.delta` come from the model. `completed` can carry a tool call. `system` comes from the agent itself, in Chinese or English to match the request. Display it apart from the answer. It is not part of `output`, the archive or a later request.
+
+When a run fails, `explainFailure(code, request, acted)` returns the sentence to show. Pass the state's `output` or a model error code. Set `acted` if a tool with side effects may have run. A client can display that text without knowing the codes. `localize(request, chinese, english)` picks the wording for a host's own messages the same way.
+
 Use `onToolResult` for committed tool observations and `subscribe` on a single run for journal events. Replay reconstructs committed state without invoking providers. Run journals and cached receipts live in memory. The application owns durable knowledge, scheduling and cross-run accounting.
 
 ## Long conversations
@@ -144,7 +148,7 @@ The engine picks each merge. The model only writes the note. A first note target
 
 - **Originals** — Every message and block stays in the archive with its lineage. Once history has been condensed, the model can read them through the built-in `context.recall` tool using references such as `B#3`, `msg#12` or `msg#12-20`. Results are paged. Notes are lossy, so the model must recall exact wording. Text from a tool that is no longer granted is withheld.
 - **Provider calls** — Summary requests carry `purpose: 'compaction'`. Their text is never sent to `onEvent`. Wrappers that display output must check the field.
-- **Notice** — While a summary is written, `onEvent` receives an ordinary `text.delta` that says so, in Chinese or English to match the request. It grows every ten seconds and ends with a blank line. Clients display it like any other text. It is not part of `output` or the archive.
+- **Notice** — While a summary is written, `onEvent` receives a `system` message that says so. It grows every ten seconds until the work ends.
 - **Cost** — Summary tokens count toward `limits.tokens`. `onModelStart` runs before each request and `onCompaction` reports `{ type: 'usage', usage }` after it. An unreported cost is charged in full.
 - **Failed turns** — A turn is added to the archive when it completes, or earlier if it needed condensing.
 

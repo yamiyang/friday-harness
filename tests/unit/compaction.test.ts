@@ -3,6 +3,7 @@ import {
   createContextArchive,
   createFriday,
   createFridaySession,
+  explainFailure,
   type AgentOptions,
   type ChatInput,
   type CompactionEvent,
@@ -198,10 +199,10 @@ test('a full context becomes a first-level block and keeps the request and recen
   expect(note).toMatchObject({ definitions: [], history: [], maxOutput: 1000 })
   expect(note.system).toContain('main language of the source')
   expect(note.user).toMatch(/^msg#1 user\n整理资料\n\nmsg#2 tool\ndata\.read/)
-  // The agent announces the work as ordinary text. The summary itself never reaches the display.
-  const shown = deltas.mock.calls.flatMap(([e]) => (e.type === 'text.delta' ? [e.text] : []))
-  expect(shown.slice(0, 2)).toEqual(['对话较长，正在压缩较早的内容…', '\n\n'])
-  expect(new Set(shown).size).toBe(2)
+  // The agent announces the work in a system message. The summary never reaches the display.
+  expect(deltas.mock.calls.some(([e]) => e.type === 'text.delta')).toBe(false)
+  const shown = deltas.mock.calls.flatMap(([e]) => (e.type === 'system' ? [e.text] : []))
+  expect(new Set(shown)).toEqual(new Set(['对话较长，正在压缩较早的内容…']))
   expect(archive.messages(1, 99).some((x) => x.content.includes('正在压缩'))).toBe(false)
   expect(events.slice(0, 3)).toEqual([
     { type: 'started' },
@@ -518,7 +519,7 @@ test.each(['finishes', 'closes', 'is cancelled'])(
           archive: createContextArchive(),
           toolProviders: [reader([900])],
           onEvent(event) {
-            if (event.type !== 'text.delta') return
+            if (event.type !== 'system') return
             if (closed) throw Error('closed')
             shown.push(event.text)
           },
@@ -541,7 +542,7 @@ test.each(['finishes', 'closes', 'is cancelled'])(
       clearInterval(answer)
       const state = await result
       expect(vi.getTimerCount()).toBe(0)
-      if (end === 'finishes') expect(shown.slice(0, 4)).toEqual([...opening, '\n\n'])
+      if (end === 'finishes') expect(shown.slice(0, 4)).toEqual([...opening, opening[0]])
       else expect(shown).toEqual(opening)
       expect(state.status).toBe(end === 'is cancelled' ? 'cancelled' : 'completed')
     } finally {
@@ -549,3 +550,26 @@ test.each(['finishes', 'closes', 'is cancelled'])(
     }
   },
 )
+
+test('explains every failure in the language of the request and warns after a possible action', () => {
+  const say = (code: string) => explainFailure(code, '你好')
+  expect(say('denied')).toBe('已拒绝此操作。')
+  expect(say('CONTEXT_LIMIT')).toContain('上下文已满')
+  for (const [code, text] of [
+    ['http_401', '认证失败'],
+    ['http_403', '认证失败'],
+    ['http_429', '限流'],
+    ['http_408', '超时'],
+    ['http_504', '超时'],
+    ['http_503', '暂时不可用'],
+    ['http_404', '拒绝了请求'],
+    ['transport_error', '无法连接'],
+  ])
+    expect(say(code!)).toContain(text)
+  // An unknown code is never shown, even one that names an object member.
+  for (const code of ['provider_error', 'constructor', 'secret'])
+    expect(say(code)).toBe('本轮执行失败。')
+  expect(explainFailure('denied', 'hello')).toBe('The action was declined.')
+  expect(explainFailure('timeout', '你好', true)).toMatch(/重试。操作可能已执行。请先检查结果。$/)
+  expect(explainFailure('timeout', 'hello', true)).toMatch(/later\. An action may have completed\./)
+})

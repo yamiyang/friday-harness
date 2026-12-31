@@ -1,7 +1,6 @@
 import { MockBody, mockTools } from '@friday/testkit'
 import { expect, test, vi } from 'vitest'
-import { createFriday, createFridaySession } from '@friday/agent'
-import type { ModelEvent } from '@friday/protocol'
+import { createFriday, createFridaySession, type AgentEvent } from '@friday/agent'
 
 const options = {
   baseURL: 'https://example.test/gateway/v1',
@@ -29,7 +28,7 @@ function mock(...choices: object[]) {
   )
 }
 test('configured SDK drives a real request contract against mock files', async () => {
-  const events: ModelEvent[] = []
+  const events: AgentEvent[] = []
   const transport = mock(ask('fs_read', { path: 'VERSION' }), text)
   const app = createFriday({
     ...options,
@@ -318,7 +317,12 @@ test('default limits allow one hundred steps and report step exhaustion distinct
     body: new MockBody({ VERSION: '1.2' }),
   })
   const result = await app.run('loop')
-  expect(result).toMatchObject({ status: 'failed', output: 'step_limit_reached', step: 100, used: 100 })
+  expect(result).toMatchObject({
+    status: 'failed',
+    output: 'step_limit_reached',
+    step: 100,
+    used: 100,
+  })
   expect(calls).toBe(100)
 }, 15000)
 test('an independent token budget still reports budget_exhausted before the step limit', async () => {

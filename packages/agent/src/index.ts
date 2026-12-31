@@ -16,6 +16,8 @@ export {
   type ContextBlock,
   type ContextMessage,
 } from './compaction.js'
+import { localize, type AgentEvent } from './notice.js'
+export { explainFailure, localize, type AgentEvent } from './notice.js'
 import { routeTools } from './tools.js'
 export type { ToolProvider, HostTool, ToolContext } from './tools.js'
 import { plan, registry, type Plugin, type Contributions } from './extensions.js'
@@ -54,7 +56,6 @@ import {
   scopeKey,
   type Limits,
   type Scope,
-  type ModelEvent,
   type ModelProvider,
   type Turn,
   type Action,
@@ -120,7 +121,8 @@ export interface RunOptions extends Contributions {
   limits?: Partial<Limits>
   reasoningEffort?: () => ChatInput['reasoningEffort']
   onModelStart?: () => void
-  onEvent?: (event: ModelEvent) => void
+  /** Model output in order, plus `system` messages from the agent itself. */
+  onEvent?: (event: AgentEvent) => void
 }
 
 // Project only the two text fields. Restoring a conversation never replays an action,
@@ -310,34 +312,30 @@ function configure(options: AgentOptions) {
           // The answer is already committed. Only the next turn's history is affected.
         }
       })
-    // Clients give up on a silent stream. While a summary is written, the agent says so
-    // in ordinary answer text that keeps growing, so no client needs special handling.
+    // Clients give up on a silent stream, so this message grows while a summary is written.
     function notice(user: string, signal: AbortSignal) {
       let timer: ReturnType<typeof setInterval> | undefined
+      const close = () => clearInterval(timer)
       function say(text: string) {
         try {
           signal.throwIfAborted()
-          onEvent?.({ type: 'text.delta', text })
+          onEvent?.({ type: 'system', text })
         } catch {
-          clearInterval(timer)
+          close()
         }
       }
-      return {
-        open() {
-          if (timer) return
-          timer = setInterval(say, 10000, '…')
-          say(
-            /\p{Script=Han}/u.test(user)
-              ? '对话较长，正在压缩较早的内容…'
-              : 'This conversation is long. Condensing older content…',
-          )
-        },
-        close() {
-          if (!timer) return
-          clearInterval(timer)
-          say('\n\n')
-        },
+      function open() {
+        if (timer) return
+        timer = setInterval(say, 10000, '…')
+        say(
+          localize(
+            user,
+            '对话较长，正在压缩较早的内容…',
+            'This conversation is long. Condensing older content…',
+          ),
+        )
       }
+      return { open, close }
     }
     let spending = 0
     function condense(input: ChatInput, signal: AbortSignal, announce: () => void): Ask {
@@ -349,8 +347,8 @@ function configure(options: AgentOptions) {
           limits.tokens - used - reserved,
         )
         if (maxOutput < budget) return undefined
-        options.onModelStart?.()
         announce()
+        options.onModelStart?.()
         let usage = maxOutput
         let text: string | undefined
         try {
