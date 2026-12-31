@@ -15,6 +15,15 @@ export {
   type BodyApproval,
   type BodyCapability,
 } from './access.js'
+export {
+  localBodyTransfers,
+  transferOwner,
+  issueTransfer,
+  type LocalBodyTransfers,
+  type LocalTransferOptions,
+  type BodyTransferStatus,
+  type LocalPolicy,
+} from './transfer.js'
 import { LocalBody } from '@friday/body'
 import {
   digest,

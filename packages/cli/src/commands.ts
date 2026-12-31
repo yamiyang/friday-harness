@@ -14,7 +14,8 @@ import {
 import { parse } from './syntax.js'
 import { registry, BodyError, type Target } from './registry.js'
 import {
-  createBodyAuthority,
+  issueTransfer,
+  transferOwner,
   type BodyGrant,
   createFridaySession,
   type FridayOptions,
@@ -239,28 +240,17 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
           scope = {
             tenant: 'local',
             workspace: 'workspace',
-            // A private Body belongs to Friday. Otherwise the user owns it and lends it out.
-            principal: policy.relationship === 'private' ? 'friday' : 'user',
+            principal: local ? 'friday' : 'user',
             session: crypto.randomUUID(),
           }
           managed = await io.openBody!({
             ...target,
-            scope,
+            scope: local ? transferOwner(policy, scope) : scope,
             exec,
           })
           body = managed.body
         }
-        if (local) {
-          const authority = createBodyAuthority(body, scope)
-          scope = { ...scope, principal: 'friday' }
-          localGrant = authority.issue({
-            principal: scope.principal,
-            session: scope.session,
-            ...policy,
-            capabilities: exec ? ['fs.read', 'fs.write', 'sandbox.exec'] : ['fs.read', 'fs.write'],
-            approval: trust ? 'automatic' : undefined,
-          })
-        }
+        if (local) localGrant = issueTransfer(body, policy, scope, { exec, trust })
         adapter = {
           ...(localGrant
             ? { bodyAccess: localGrant }

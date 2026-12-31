@@ -119,9 +119,27 @@ The host controls scope, grants and instruction privileges. Bind private storage
 
 Use `onToolResult` for committed tool observations and `subscribe` on a single run for journal events. Replay reconstructs committed state without invoking providers. Run journals and cached receipts live in memory. The application owns durable knowledge, scheduling and cross-run accounting.
 
-## Read the saved LocalBody mode
+## Transfer LocalBody to an agent
 
-`fridai-sdk/body` exports `readLocalPolicy(home, being?)`, `saveLocalPolicy(home, policy, being?)`, `createLocalPolicy(relationship, hours)` and `localPolicyActive(policy)`. A personal host uses them to honor the mode saved by `friday body mode`. Pass the Being's exact name to read or change its own mode. Omit it for Friday Agent. The policy is a preference, not a grant. Issue a new grant from it at runtime. For `private`, bind the Body to the agent's own principal.
+`localBodyTransfers` is the owner's interface for deciding who may use this computer. It saves the choice, applies expiry, issues grants and revokes the previous one. A client only calls it and shows the result.
+
+```js
+import { localBodyTransfers } from 'fridai-sdk'
+
+const bodies = localBodyTransfers({ home, root })
+bodies.transfer('River', 'borrowed', 8)
+bodies.inspect('River')
+
+const link = bodies.connect('River', { tenant, workspace, principal })
+const bodyAccess = link.grant(session) ?? null
+link.release()
+```
+
+- `transfer(name, relationship, hours?)` accepts `private`, `shared` or `borrowed`. Only `borrowed` takes a lease, from 1 to 720 hours. Invalid input throws `INVALID_LOCAL_POLICY` and saves nothing.
+- `inspect(name)` returns `policy`, `active`, `available`, `terminal` and `root`. A null policy means the file is unreadable and access is closed.
+- `connect(name, recipient, trust?)` serves one agent. Call `grant(session)` before each turn. A changed transfer replaces the grant. An ended lease returns undefined. An unreadable policy throws.
+
+Each name has an independent transfer and starts out shared. Pass `undefined` as the name for Friday Agent. Hosts can set `enabled: false` or `exec: false`, and no transfer overrides them. Never let a model reach `transfer`.
 
 ## Verify the distribution
 

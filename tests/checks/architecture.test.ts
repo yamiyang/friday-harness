@@ -30,6 +30,7 @@ const policy: Record<string, string[]> = {
   ],
   agent: [
     './access.js',
+    './transfer.js',
     './deadline.js',
     './extensions.js',
     './context.js',
