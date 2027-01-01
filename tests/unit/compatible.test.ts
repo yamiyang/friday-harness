@@ -821,7 +821,7 @@ test.each(['transport', 'json', 'sse', 'unterminated-tool'] as const)(
       await nextTick()
       clock.abort(new DOMException('', 'TimeoutError'))
       const events = await Promise.race([request, nextTick()])
-      expect(events?.at(-1)).toEqual({ type: 'error', code: 'timeout', retryable: false })
+      expect(events?.at(-1)).toEqual({ type: 'error', code: 'timeout', retryable: true })
       expect(events?.some((e) => e.type === 'completed')).toBe(false)
       if (kind === 'sse' || kind === 'unterminated-tool') expect(cancel).toHaveBeenCalledOnce()
     } finally {
@@ -961,7 +961,7 @@ test('release a late response after cancellation when transport ignores abort', 
     })
     clock.abort(new DOMException('', 'TimeoutError'))
     expect(await Promise.race([task, nextTick()])).toEqual([
-      { type: 'error', code: 'timeout', retryable: false },
+      { type: 'error', code: 'timeout', retryable: true },
     ])
     finish(pendingResponse('', cancel))
     await nextTick()

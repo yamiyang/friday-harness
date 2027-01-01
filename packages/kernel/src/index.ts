@@ -145,7 +145,9 @@ export function decide(s: State, c: Command): Fact {
           c.limits.context,
         ].every((v) => Number.isSafeInteger(v) && v >= 0) ||
         (c.limits.responseRetries !== undefined &&
-          (!Number.isSafeInteger(c.limits.responseRetries) || c.limits.responseRetries < 0))
+          (!Number.isSafeInteger(c.limits.responseRetries) || c.limits.responseRetries < 0)) ||
+        (c.limits.timeoutRetries !== undefined &&
+          (!Number.isSafeInteger(c.limits.timeoutRetries) || c.limits.timeoutRetries < 0))
       )
         throw Error('INVALID_LIMIT')
       const changes = { user: c.user, limits: c.limits, manifest: c.manifest }
@@ -200,10 +202,17 @@ export function decide(s: State, c: Command): Fact {
       }
       if (c.type === 'error' && p.kind === 'tool' && p.write) return unknownWrite(false)
       if (c.type === 'error') {
+        const transient =
+          c.reason === 'timeout' ||
+          c.reason === 'http_408' ||
+          c.reason === 'http_504' ||
+          c.reason === 'transport_error'
         const limit =
           p.kind === 'model' && c.reason === 'invalid_response'
             ? (s.limits.responseRetries ?? Number.MAX_SAFE_INTEGER)
-            : s.limits.retries
+            : p.kind === 'model' && transient
+              ? (s.limits.timeoutRetries ?? 2)
+              : s.limits.retries
         return p.attempt > limit ? stop(c.reason) : retry(p)
       }
       requireState(p.kind === 'model')

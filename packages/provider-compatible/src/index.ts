@@ -346,9 +346,10 @@ export function openAICompatible(options: CompatibleOptions): ModelProvider {
       if (promptTokens !== undefined) yield { type: 'usage', input: promptTokens, output }
       yield { type: 'completed', reply: { kind: 'text', text }, usage: output }
     } catch {
-      if (deadline.aborted)
-        yield fault(deadline.reason?.name === 'TimeoutError' ? 'timeout' : 'cancelled')
-      else yield received ? fault('invalid_response', true) : fault('transport_error', true)
+      if (deadline.aborted) {
+        const timedOut = deadline.reason?.name === 'TimeoutError'
+        yield fault(timedOut ? 'timeout' : 'cancelled', timedOut)
+      } else yield received ? fault('invalid_response', true) : fault('transport_error', true)
     }
   }
   return { generate }

@@ -558,8 +558,9 @@ test.each([['--docker'], ['--ssh', 'dev@linux'], ['--body', 'build']])(
       })
     const close = vi.fn()
     t.io.openBody = vi.fn(async () => ({ body: new MockBody(), close }))
-    t.wire.mockRejectedValueOnce(Error('offline'))
+    t.wire.mockRejectedValue(Error('offline'))
     expect(await t.run()).toBe(1)
+    expect(t.wire).toHaveBeenCalledTimes(3)
     expect(t.io.openBody).toHaveBeenCalledWith(
       expect.objectContaining({ type: args[0] === '--docker' ? 'docker' : 'ssh' }),
     )

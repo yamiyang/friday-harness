@@ -18,6 +18,8 @@ export type Limits = {
   retries: number
   /** Retries for a model reply that could not be parsed. Unlimited when omitted. */
   responseRetries?: number
+  /** Retries for model request timeouts and pre-response transport errors. Defaults to 2. */
+  timeoutRetries?: number
   context: number
 }
 export type Tool = {
