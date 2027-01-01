@@ -32,6 +32,11 @@ export interface ContextArchive {
   block(id: number): ContextBlock | undefined
   /** Store a block and retire its sources in one step. */
   commit(block: Omit<ContextBlock, 'id'>): number
+  /**
+   * Optional identity shared by wrappers of the same underlying record. Compactions
+   * coordinate through it; without it the archive object itself is the identity.
+   */
+  readonly shared?: object
 }
 export type CompactionEvent =
   | { type: 'started' }
@@ -105,7 +110,8 @@ export interface PrepareOptions {
 }
 
 /** One preparation per archive at a time. A turn that needs room waits for it instead of repeating it. */
-const running = new WeakMap<ContextArchive, Promise<boolean>>()
+const running = new WeakMap<object, Promise<boolean>>()
+const identity = (archive: ContextArchive): object => archive.shared ?? archive
 
 function clip(text: string, cap: number, id?: number) {
   if (text.length <= cap) return text
@@ -189,7 +195,19 @@ export function compactor(
   }
   function commit(block: Omit<ContextBlock, 'id'>, summary: boolean) {
     const { level, from, to } = block
-    notify({ type: 'committed', block: archive.commit(block), level, from, to, summary })
+    const blocks = active()
+    const sources = new Set(block.sources)
+    if (
+      block.sources.some((id) => !blocks.some((b) => b.id === id)) ||
+      blocks.some((b) => !sources.has(b.id) && b.from <= to && from <= b.to)
+    )
+      return false
+    try {
+      notify({ type: 'committed', block: archive.commit(block), level, from, to, summary })
+      return true
+    } catch {
+      return false
+    }
   }
   async function write(ask: Ask, system: string, source: string, budget: number) {
     const most = Math.floor(budget * TOLERANCE)
@@ -225,17 +243,20 @@ export function compactor(
       online &&= !!draft
       // Without a model, only the size limit justifies losing detail.
       if (!draft && !full) return
-      commit(
-        {
-          level: next.level,
-          from: a.from,
-          to: b.to,
-          sources: [a.id, b.id],
-          tools: [...new Set([...a.tools, ...b.tools])],
-          content: draft ?? [a, b].map((x) => clip(x.content, Math.floor(budget / 2))).join('\n'),
-        },
-        !!draft,
+      if (
+        !commit(
+          {
+            level: next.level,
+            from: a.from,
+            to: b.to,
+            sources: [a.id, b.id],
+            tools: [...new Set([...a.tools, ...b.tools])],
+            content: draft ?? [a, b].map((x) => clip(x.content, Math.floor(budget / 2))).join('\n'),
+          },
+          !!draft,
+        )
       )
+        return
     }
   }
   /** Oldest message to fold into a new block, or undefined when everything stays recent. */
@@ -312,17 +333,20 @@ export function compactor(
       const source = archive.messages(from, to).filter(permitted)
       const unit = noteBudget(room)
       const draft = await write(ask, FIRST, render(source, Math.floor(limit / 2)), unit)
-      commit(
-        {
-          level: 1,
-          from,
-          to,
-          sources: [],
-          tools: [...new Set(source.flatMap((m) => m.tool ?? []))],
-          content: draft ?? 'Automatic excerpt. No summary was written.\n' + render(source, unit),
-        },
-        !!draft,
+      if (
+        !commit(
+          {
+            level: 1,
+            from,
+            to,
+            sources: [],
+            tools: [...new Set(source.flatMap((m) => m.tool ?? []))],
+            content: draft ?? 'Automatic excerpt. No summary was written.\n' + render(source, unit),
+          },
+          !!draft,
+        )
       )
+        return
       await merge(ask, !!draft, room)
     }
     return {
@@ -331,7 +355,7 @@ export function compactor(
         let result = view(history)
         if (result.size > room * TRIGGER) {
           sync(history)
-          const pending = running.get(archive)
+          const pending = running.get(identity(archive))
           if (pending) await pending
           result = view(history)
           if (result.size > room * TRIGGER) {
@@ -415,17 +439,20 @@ export function compactor(
       noteBudget(room),
     ).catch(() => undefined)
     if (signal.aborted || !draft) return false
-    commit(
-      {
-        level: 1,
-        from,
-        to,
-        sources: [],
-        tools: [...new Set(source.flatMap((m) => m.tool ?? []))],
-        content: draft,
-      },
-      true,
+    if (
+      !commit(
+        {
+          level: 1,
+          from,
+          to,
+          sources: [],
+          tools: [...new Set(source.flatMap((m) => m.tool ?? []))],
+          content: draft,
+        },
+        true,
+      )
     )
+      return false
     await merge(open, true, room)
     return true
   }
@@ -480,14 +507,15 @@ export function compactor(
 /** Condense older messages ahead of a turn. Returns whether this call stored a block. */
 export function prepareCompaction(options: PrepareOptions): Promise<boolean> {
   const { archive } = options
-  const existing = running.get(archive)
+  const key = identity(archive)
+  const existing = running.get(key)
   if (existing) return existing
   const task = compactor(archive, options.limit, options.allowed, options.onCompaction)
     .prepare(options.room, options.ask, options.signal)
     .catch(() => false)
     .finally(() => {
-      running.delete(archive)
+      running.delete(key)
     })
-  running.set(archive, task)
+  running.set(key, task)
   return task
 }

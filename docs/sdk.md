@@ -127,7 +127,7 @@ Use `onToolResult` for committed tool observations and `subscribe` on a single r
 
 ## Long conversations
 
-Pass an `archive` to condense old history instead of dropping it. `createContextArchive()` keeps the record in memory. Implement `ContextArchive` to persist it. An archive belongs to one authorized conversation. Supply a new one when that authorization ends. It cannot be combined with `previous`.
+Pass an `archive` to condense old history instead of dropping it. `createContextArchive()` keeps the record in memory. Implement `ContextArchive` to persist it. Wrappers of one record should expose the same `shared` object so background preparation and a turn at the hard limit coordinate instead of condensing it twice. An archive belongs to one authorized conversation. Supply a new one when that authorization ends. It cannot be combined with `previous`.
 
 ```ts
 import { createContextArchive, createFridaySession } from '@kinyo/harness'

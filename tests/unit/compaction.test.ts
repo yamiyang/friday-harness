@@ -1064,3 +1064,130 @@ test('background preparation covers older tool messages of a turn in progress', 
   ).toBe(false)
   expect(again).not.toHaveBeenCalled()
 })
+
+test('a wrapped archive shares its background preparation with a turn at the hard limit', async () => {
+  const raw = createContextArchive() as ContextArchive & { shared?: object }
+  raw.shared = raw
+  const room = (await measure()).room
+  seeded(raw, 4, Math.ceil(room / 4))
+  const { ask, release } = deferredAsk()
+  const events: CompactionEvent[] = []
+  const job = prepareCompaction({
+    archive: raw,
+    limit: limits.context,
+    allowed: () => true,
+    room,
+    ask,
+    onCompaction: (e) => events.push(e),
+  })
+  const wrapper = { ...raw }
+  expect(wrapper.shared).toBe(raw)
+  const m = model(reads(1), () => 'FALLBACK NOTE')
+  setTimeout(() => release('READY NOTE'), 10)
+  const state = await createFriday(
+    options(m.provider, { archive: wrapper, toolProviders: [reader([900])] }),
+  ).run('continue')
+  expect(state.output).toBe('done')
+  expect(await job).toBe(true)
+  expect(m.notes).toEqual([])
+  expect(events.filter((e) => e.type === 'committed')).toHaveLength(1)
+  expect(raw.blocks()).toHaveLength(1)
+  expect(raw.blocks()[0]!.content).toBe('READY NOTE')
+})
+
+test('preparation discards its summary if another block covered the range while the model wrote', async () => {
+  const archive = seeded(createContextArchive(), 4, 500)
+  const events: CompactionEvent[] = []
+  const ask: Ask = async () => {
+    archive.commit({ level: 1, from: 1, to: 2000, sources: [], tools: [], content: 'OTHER' })
+    return 'NOTE'
+  }
+  expect(
+    await prepareCompaction({
+      archive,
+      limit: 4000,
+      allowed: () => true,
+      room: 1000,
+      ask,
+      onCompaction: (e) => events.push(e),
+    }),
+  ).toBe(false)
+  expect(events).toEqual([{ type: 'started' }])
+  expect(archive.blocks()).toHaveLength(1)
+  expect(archive.blocks()[0]!.content).toBe('OTHER')
+})
+
+test('a failed archive commit stores nothing and reports no committed event', async () => {
+  const raw = seeded(createContextArchive(), 4, 500)
+  const archive: ContextArchive = {
+    ...raw,
+    commit() {
+      throw Error('STALE_COMPACTION')
+    },
+  }
+  const events: CompactionEvent[] = []
+  expect(
+    await prepareCompaction({
+      archive,
+      limit: 4000,
+      allowed: () => true,
+      room: 1000,
+      ask: async () => 'NOTE',
+      onCompaction: (e) => events.push(e),
+    }),
+  ).toBe(false)
+  expect(events).toEqual([{ type: 'started' }])
+  expect(raw.blocks()).toEqual([])
+})
+
+test('a merge yields when another writer retired its sources while the model wrote', async () => {
+  const archive = createContextArchive()
+  for (let i = 0; i < 4; i++) {
+    const id = archive.append({ role: 'user', content: 'q '.repeat(200) })
+    archive.append({ role: 'assistant', turn: id, content: 'a '.repeat(200) })
+  }
+  for (let i = 0; i < 4; i++)
+    archive.commit({
+      level: 1,
+      from: i * 2 + 1,
+      to: i * 2 + 2,
+      sources: [],
+      tools: [],
+      content: 'n '.repeat(150),
+    })
+  const id = archive.append({ role: 'user', content: 'new '.repeat(200) })
+  archive.append({ role: 'assistant', turn: id, content: 'ans '.repeat(200) })
+  const ask = vi.fn<Ask>(async (system) => {
+    if (system.startsWith('Merge')) {
+      archive.commit({ level: 2, from: 1, to: 4, sources: [1, 2], tools: [], content: 'RACE' })
+      return 'MERGED'
+    }
+    return 'NEW NOTE'
+  })
+  expect(
+    await prepareCompaction({
+      archive,
+      limit: 4000,
+      allowed: () => true,
+      room: 1000,
+      ask,
+    }),
+  ).toBe(true)
+  expect(ask).toHaveBeenCalledTimes(2)
+  expect(archive.blocks().some((b) => b.content === 'MERGED')).toBe(false)
+  expect(archive.blocks().some((b) => b.content === 'RACE')).toBe(true)
+})
+
+test('a blocking summary yields when another writer covered its range while the model wrote', async () => {
+  const archive = seeded(createContextArchive(), 4, 3000)
+  const m = model(reads(1), () => {
+    archive.commit({ level: 1, from: 1, to: 9999, sources: [], tools: [], content: 'RACE' })
+    return 'NOTE'
+  })
+  const state = await createFriday(
+    options(m.provider, { archive, toolProviders: [reader([900])] }),
+  ).run('continue')
+  expect(state.output).toBe('done')
+  expect(m.notes).toHaveLength(1)
+  expect(archive.blocks().map((b) => b.content)).toEqual(['RACE'])
+})
