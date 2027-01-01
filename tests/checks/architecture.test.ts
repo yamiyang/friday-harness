@@ -2,7 +2,7 @@ import { test, expect } from 'vitest'
 import { globSync, readFileSync } from 'node:fs'
 import ts from 'typescript'
 const policy: Record<string, string[]> = {
-  'provider-compatible': ['protocol', './http.js', './responses.js', './signin.js'],
+  'provider-compatible': ['protocol', './http.js', './images.js', './responses.js', './signin.js'],
   body: [
     'protocol',
     './policy.js',

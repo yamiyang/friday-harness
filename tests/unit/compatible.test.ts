@@ -1057,3 +1057,50 @@ test('abort prevents another rejected request from being sent', async () => {
   await collect({ ...config, timeoutMs: 5, transport: http, retryRejected: true })
   expect(http).toHaveBeenCalledOnce()
 })
+
+const image = { mime: 'image/png' as const, data: 'iVBORw0KGgo=' }
+test('sends current and prior images as OpenAI multimodal content and degrades when vision is off', async () => {
+  const request = {
+    ...input,
+    user: 'look',
+    images: [image],
+    previous: [{ user: 'earlier', assistant: 'seen', images: [image] }],
+  }
+  const http = transport(json)
+  await collect({ ...config, transport: http }, request)
+  expect(JSON.parse(String(http.mock.calls[0]![1]?.body)).messages).toEqual([
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'earlier' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } },
+      ],
+    },
+    { role: 'assistant', content: 'seen' },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'look' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } },
+      ],
+    },
+  ])
+  const degraded = transport(json)
+  await collect(
+    { ...config, transport: degraded, vision: false },
+    {
+      ...input,
+      user: '',
+      images: [image],
+      previous: [{ user: 'earlier', assistant: 'seen', images: [image] }],
+    },
+  )
+  expect(JSON.parse(String(degraded.mock.calls[0]![1]?.body)).messages).toEqual([
+    { role: 'user', content: 'earlier\n[图片]' },
+    { role: 'assistant', content: 'seen' },
+    { role: 'user', content: '[图片]' },
+  ])
+})
+test('rejects a non-boolean vision option', () => {
+  expect(() => openAICompatible({ ...config, vision: 'yes' as never })).toThrow('INVALID_CONFIG')
+})

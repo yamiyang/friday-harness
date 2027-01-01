@@ -1,5 +1,12 @@
-import type { Action, ChatInput, ModelProvider, ModelEvent } from '@friday/protocol'
+import type {
+  Action,
+  ChatInput,
+  ImageAttachment,
+  ModelEvent,
+  ModelProvider,
+} from '@friday/protocol'
 import { fault, frames, headers, release, validTokens } from './http.js'
+import { dataUrl, placeholder } from './images.js'
 export { openAIChatGPT, type ChatGPTOptions } from './responses.js'
 export { chatGPTAuthorization } from './signin.js'
 
@@ -14,6 +21,8 @@ export interface CompatibleOptions {
   tokenParameter?: 'max_tokens' | 'max_completion_tokens'
   allowInsecureHTTP?: boolean
   retryRejected?: boolean
+  /** Send image attachments as image_url parts. When false, use a text placeholder. Defaults to true. */
+  vision?: boolean
   transport?: typeof fetch
 }
 
@@ -77,16 +86,24 @@ function catalog(input: ChatInput) {
   })
   return { tools, names }
 }
-function messages(input: ChatInput) {
+function userContent(text: string, images: readonly ImageAttachment[] | undefined, vision: boolean) {
+  if (!images?.length) return text
+  if (!vision) return placeholder(text, images)
+  return [
+    { type: 'text', text },
+    ...images.map((image) => ({ type: 'image_url', image_url: { url: dataUrl(image) } })),
+  ]
+}
+function messages(input: ChatInput, vision: boolean) {
   const result: object[] = []
   if (input.system) result.push({ role: 'system', content: input.system })
   for (const turn of input.previous ?? [])
     result.push(
-      { role: 'user', content: turn.user },
+      { role: 'user', content: userContent(turn.user, turn.images, vision) },
       { role: 'assistant', content: turn.assistant },
     )
   if (input.context) result.push({ role: 'user', content: input.context })
-  result.push({ role: 'user', content: input.user })
+  result.push({ role: 'user', content: userContent(input.user, input.images, vision) })
   for (const { action, result: content } of input.history) {
     const id = action.providerCallId
     const fn = { name: alias(action.name), arguments: JSON.stringify(action.args) }
@@ -110,10 +127,12 @@ export function openAICompatible(options: CompatibleOptions): ModelProvider {
     allowTextStop = false,
     tokenParameter = 'max_completion_tokens',
     timeoutMs = 60000,
+    vision = true,
   } = options
   if (
     typeof stream !== 'boolean' ||
     typeof allowTextStop !== 'boolean' ||
+    typeof vision !== 'boolean' ||
     !['max_completion_tokens', 'max_tokens'].includes(tokenParameter)
   )
     throw Error('INVALID_CONFIG')
@@ -180,7 +199,7 @@ export function openAICompatible(options: CompatibleOptions): ModelProvider {
               stream,
               ...(stream ? { stream_options: { include_usage: true } } : {}),
               [tokenParameter]: input.maxOutput,
-              messages: messages(input),
+              messages: messages(input, vision),
               ...(tools.length ? { tools, parallel_tool_calls: false } : {}),
             }),
           }),

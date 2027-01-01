@@ -1,4 +1,13 @@
-import { toolError, ToolFailure, type Action, type History, type Turn } from '@friday/protocol'
+import {
+  IMAGE_UNITS,
+  toolError,
+  ToolFailure,
+  turnUnits,
+  type Action,
+  type History,
+  type ImageAttachment,
+  type Turn,
+} from '@friday/protocol'
 
 export interface ContextMessage {
   id: number
@@ -7,6 +16,7 @@ export interface ContextMessage {
   role: 'user' | 'assistant' | 'tool'
   tool?: string
   content: string
+  images?: ImageAttachment[]
 }
 export interface ContextBlock {
   id: number
@@ -132,6 +142,9 @@ function shorten(entry: History, cap: number, id: number): History {
     result: clip(entry.result, cap, id),
   }
 }
+const turnsSize = (turns: readonly Turn[]) =>
+  JSON.stringify(turns.map(({ user, assistant }) => ({ user, assistant }))).length +
+  turns.reduce((total, turn) => total + (turn.images?.length ?? 0) * IMAGE_UNITS, 0)
 function render(messages: readonly ContextMessage[], room: number) {
   let text = ''
   for (let cap = room; cap >= SMALLEST; cap = Math.floor(cap / 2)) {
@@ -162,10 +175,13 @@ export function compactor(
     return archive
       .messages(through() + 1, Infinity)
       .filter((m) => m.role === 'assistant')
-      .map((m) => ({
-        id: m.id,
-        turn: { user: archive.messages(m.turn, m.turn)[0]!.content, assistant: m.content },
-      }))
+      .map((m) => {
+        const question = archive.messages(m.turn, m.turn)[0]!
+        const turn: Turn = question.images?.length
+          ? { user: question.content, assistant: m.content, images: question.images }
+          : { user: question.content, assistant: m.content }
+        return { id: m.id, turn }
+      })
   }
   function summaryText() {
     const blocks = active().filter(visible)
@@ -185,9 +201,11 @@ export function compactor(
         // A mid-turn block may already cover the question. Match loadPairs even then.
         const question = archive.messages(m.turn, m.turn)[0]
         if (question?.role !== 'user') continue
-        const turn = { user: question.content, assistant: m.content }
+        const turn: Turn = question.images?.length
+          ? { user: question.content, assistant: m.content, images: question.images }
+          : { user: question.content, assistant: m.content }
         turns.push(turn)
-        pairs.push({ to: m.id, size: JSON.stringify(turn).length + 1 })
+        pairs.push({ to: m.id, size: turnUnits(turn) + 1 })
         steps.length = 0
       }
     }
@@ -272,14 +290,18 @@ export function compactor(
     return keep ? entries[keep - 1]!.to : undefined
   }
 
-  function begin(user: string) {
+  function begin(user: string, images?: ImageAttachment[]) {
     const ids: number[] = []
     let turn = 0
     let clipped = 0
     const excerpts = new Set<number>()
     let stopped = false
     function sync(history: readonly History[]) {
-      turn ||= archive.append({ role: 'user', content: user })
+      turn ||= archive.append({
+        role: 'user',
+        content: user,
+        ...(images?.length ? { images } : {}),
+      })
       for (const { action, result } of history.slice(ids.length)) {
         const content = action.name + ' ' + JSON.stringify(action.args) + '\n' + result
         ids.push(archive.append({ turn, role: 'tool', tool: action.name, content }))
@@ -305,7 +327,7 @@ export function compactor(
       const summary = summaryText()
       const previous: Turn[] = pairs.map((p) => p.turn)
       const recent = steps.map((s) => s.entry)
-      const size = summary.length + JSON.stringify(previous).length + JSON.stringify(recent).length
+      const size = summary.length + turnsSize(previous) + JSON.stringify(recent).length
       // The note of a stopped turn can point to original messages, so it needs recall as well.
       condensed ||=
         !!summary ||
@@ -316,7 +338,7 @@ export function compactor(
       const { steps } = view(history)
       const pairs = loadPairs()
       const entries = [
-        ...pairs.map((p) => ({ to: p.id, size: JSON.stringify(p.turn).length })),
+        ...pairs.map((p) => ({ to: p.id, size: turnUnits(p.turn) })),
         ...steps.map((s) => ({ to: s.id, size: JSON.stringify(s.entry).length })),
       ]
       const to = cutoff(entries, room, steps.length > 0)
@@ -422,7 +444,7 @@ export function compactor(
     const { turns, pairs, steps } = archiveEntries()
     const size =
       summaryText().length +
-      JSON.stringify(turns).length +
+      turnsSize(turns) +
       steps.reduce((total, step) => total + step.size + 2, 0)
     if (size <= room * PREPARE_AT) return false
     const to = cutoff([...pairs, ...steps], room, steps.length > 0)
