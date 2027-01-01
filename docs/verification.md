@@ -190,11 +190,8 @@ The local suite passed 738 unit tests and 12 independent checks. Synthetic HTTP 
 
 ## A2A conformance
 
-The official TCK at commit `5e6f37c` ran against `tests/tck-agent.mjs` with the JSON-RPC transport on 31 December 2026. It reported 86 passed, 2 failed, 1 expected failure and 174 skipped checks. The skipped checks mostly cover gRPC, HTTP+JSON and optional features that the card does not declare. At the MUST level 64 requirements passed, 2 failed, 25 were skipped, 17 were not tested and 7 need manual review. This is not a claim of full conformance.
+On 1 January 2027, the unmodified official TCK at `5e6f37c` ran against `tests/tck-agent.mjs` over JSON-RPC. It reported 89 passed, 0 failed and 174 skipped. The MUST breakdown was 66 passed, 0 failed, 25 skipped, 17 untested and 7 requiring manual review. This does not certify all bindings or optional features.
 
-| Requirement | Cause |
-| --- | --- |
-| `DM-MSG-001` | The check expects a direct Message. Friday always returns a Task |
-| `CORE-HIST-001`, `CORE-HIST-002` | The TCK client sends `history_length`, while the JSON binding requires `historyLength`. Both pass after correcting the name in a local copy of the TCK |
+The direct-message fixture now returns the requested text through the SDK's completed-task projection. The history probe uses the original client's protobuf field name. Unit tests exercise both request shapes and conflicting limits. The scripted TCK host disables duplicate lookup because its scenarios reuse IDs. The production store separately proves that resending an identical message retains one task, including for direct responses. The integrated Harness run covered 984 unit tests and 12 independent checks.
 
-The test agent disables redelivery lookup because the TCK repeats equal messages and expects separate tasks.
+The reverse direction used the TCK Python SUT on loopback with a2a-sdk 1.4.1. `node tests/tck-client.mjs 19487` passed discovery, a text artifact, GetTask with zero history and an SSE task against that peer. The generated Python fixture queues a Task before its direct Message, which this SDK rejects with INVALID_AGENT_RESPONSE. The optional `--direct` probe passed after a local fixture change that omitted the initial Task for that case. This separate probe made no change to the official server conformance run.

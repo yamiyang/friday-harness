@@ -33,6 +33,7 @@ const link = {
   mediaType: 'text/plain',
 }
 const scripts = {
+  'tck-message-response': [{ ...done, parts: [{ text: 'Direct message response' }] }],
   'tck-artifact-text': [artifact({ text: 'Generated text content' }), done],
   'tck-artifact-file-url': [artifact(link), done],
   'tck-artifact-file': [artifact(file), done],
@@ -65,7 +66,13 @@ async function* executor({ message, signal }) {
 // The TCK repeats equal messages and expects separate tasks, so redelivery lookup is off here.
 const store = { ...memoryTasks(), find: () => [] }
 const tasks = createTasks({ executor, store, inputModes: card.defaultInputModes })
-const handle = createHttpServer({ rpc: createRpc(tasks), card, authenticate: () => 'tck' })
+const handle = createHttpServer({
+  rpc: createRpc(tasks, {
+    direct: ({ message }) => message.messageId.startsWith('tck-message-response-'),
+  }),
+  card,
+  authenticate: () => 'tck',
+})
 
 createServer(async (incoming, outgoing) => {
   const control = new AbortController()

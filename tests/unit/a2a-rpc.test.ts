@@ -221,3 +221,52 @@ test('leaving before the first event still releases the task listener', async ()
   expect(await iterator.return!()).toEqual({ done: true, value: undefined })
   expect(released).toBe(1)
 })
+
+test('a direct reply can project a completed task without losing its replay receipt', async () => {
+  const store = memoryTasks()
+  const service = createTasks({
+    store,
+    inputModes: ['text/plain'],
+    executor: async function* () {
+      yield { state: 'TASK_STATE_COMPLETED', parts: [{ text: 'hello' }] }
+    },
+  })
+  const rpc = createRpc(service, {
+    direct: (req) => req.message.messageId.startsWith('tck-message-response'),
+  })
+  const send = async (id: string) =>
+    one(
+      await rpc(request('SendMessage', message('TCK artifact test', id)), {
+        principal: 'peer',
+        version: '1.0',
+      }),
+    ).result
+  const first = await send('tck-message-response-123')
+  expect(first.message).toMatchObject({ role: 'ROLE_AGENT', parts: [{ text: 'hello' }] })
+  expect(first.message).not.toHaveProperty('taskId')
+  expect(await send('tck-message-response-123')).toEqual(first)
+  expect(await store.list('peer')).toHaveLength(1)
+  expect(await send('normal')).toHaveProperty('task')
+  const fallback = createRpc(createTasks({ store, executor: answer, inputModes: ['text/plain'] }), {
+    direct: () => true,
+  })
+  expect(
+    one(
+      await fallback(request('SendMessage', message('other')), {
+        principal: 'peer',
+        version: '1.0',
+      }),
+    ).result,
+  ).toHaveProperty('task')
+})
+
+test('GetTask accepts the TCK proto field spelling and rejects conflicting aliases', async () => {
+  const { call } = setup()
+  const id = (await call('SendMessage', message('history'))).result.task.id
+  expect((await call('GetTask', { id, history_length: 0 })).result).not.toHaveProperty('history')
+  expect((await call('GetTask', { id, history_length: 1 })).result.history).toHaveLength(1)
+  expect((await call('GetTask', { id, history_length: -1 })).error.code).toBe(-32602)
+  expect((await call('GetTask', { id, history_length: 0, historyLength: 1 })).error.code).toBe(
+    -32602,
+  )
+})

@@ -1,5 +1,6 @@
 import { A2AError, type Reason } from './errors.js'
 import {
+  type SendRequest,
   parseCancelRequest,
   parseGetRequest,
   parseListRequest,
@@ -7,7 +8,7 @@ import {
   parseSubscribeRequest,
   PROTOCOL_VERSION,
 } from './model.js'
-import { InvalidField, type JsonObject } from './schema.js'
+import { InvalidField, struct, type JsonObject } from './schema.js'
 import type { TaskService } from './tasks.js'
 
 export interface Caller {
@@ -58,18 +59,39 @@ function decode(body: string): JsonObject {
   return { ...(value as JsonObject) }
 }
 
-export function createRpc(tasks: TaskService): Rpc {
+export function createRpc(
+  tasks: TaskService,
+  options: { direct?(request: SendRequest): boolean } = {},
+): Rpc {
   const unary = new Map<unknown, Method>([
     [
       'SendMessage',
-      async (params, { principal, signal }) => ({
-        task: await tasks.send(principal, parseSendRequest(params, 'params'), signal),
-      }),
+      async (params, { principal, signal }) => {
+        const request = parseSendRequest(params, 'params')
+        const direct = options.direct?.(request)
+        const task = await tasks.send(principal, request, signal)
+        // Project only a finished message. The durable task still owns redelivery.
+        if (
+          direct &&
+          task.status.state === 'TASK_STATE_COMPLETED' &&
+          task.status.message &&
+          !task.artifacts?.length
+        ) {
+          const { taskId: _, ...message } = task.status.message
+          return { message }
+        }
+        return { task }
+      },
     ],
     [
       'GetTask',
       async (params, { principal }) => {
-        const { id, historyLength } = parseGetRequest(params, 'params')
+        const wire = struct(params, 'params')
+        if ('history_length' in wire) {
+          if ('historyLength' in wire) throw new InvalidField('params.historyLength')
+          wire.historyLength = wire.history_length
+        }
+        const { id, historyLength } = parseGetRequest(wire, 'params')
         return tasks.get(principal, id, historyLength)
       },
     ],

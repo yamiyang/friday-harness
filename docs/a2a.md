@@ -15,7 +15,7 @@
 | Protocol 0.3, including an empty `A2A-Version`      | Refused with `VERSION_NOT_SUPPORTED` |
 | gRPC, HTTP+JSON and signed cards                    | Not implemented                      |
 
-A Friday agent always answers with a Task. A direct Message is legal in A2A, but it leaves no record that could stop a redelivered request from repeating its work. The client accepts both forms.
+Friday defaults to a Task. A host can opt into a direct unary Message with `createRpc(tasks, { direct: request => ... })`. Only a completed reply with a status message and no artifacts qualifies. The task store still owns redelivery. Streaming continues to use task events. GetTask accepts the protobuf spelling `history_length` on input and rejects ambiguous duplicate spellings.
 
 ## Serve an agent
 
@@ -79,3 +79,5 @@ node tests/tck-agent.mjs 9999
 ```
 
 The TCK is not part of `pnpm test`. See the [verification record](verification.md#a2a-conformance) for the last result and its known failures.
+
+For the reverse direction, run the TCK's scripted Python agent on loopback and use `node tests/tck-client.mjs PORT`. The probe checks discovery, artifact retrieval, history and streaming. Add `--direct` only for peers that support the TCK direct-message scenario.
