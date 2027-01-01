@@ -319,3 +319,76 @@ test.each([{ model: ' ' }, { timeoutMs: 0 }, { timeoutMs: 1.5 }, { timeoutMs: 21
     expect(() => compatible.openAIChatGPT({ ...create(), ...options })).toThrow('INVALID_CONFIG')
   },
 )
+
+test('sends current and prior images as Responses multimodal input and degrades when vision is off', async () => {
+  const image = { mime: 'image/jpeg' as const, data: 'aGVsbG8=' }
+  const request = {
+    ...input,
+    user: 'look',
+    images: [image],
+    previous: [{ user: 'earlier', assistant: 'seen', images: [image] }],
+  }
+  const transport = vi.fn<typeof fetch>(async () =>
+    stream(
+      { type: 'response.output_text.delta', delta: 'hi' },
+      {
+        type: 'response.completed',
+        response: {
+          output: [{ type: 'message', content: [{ type: 'output_text', text: 'hi' }] }],
+          usage: { input_tokens: 7, output_tokens: 2 },
+        },
+      },
+    ),
+  )
+  await run({ model: 'available', accessToken: async () => 'mock-token', transport }, request)
+  expect(JSON.parse(String(transport.mock.calls[0]![1]?.body)).input).toEqual([
+    {
+      role: 'user',
+      content: [
+        { type: 'input_text', text: 'earlier' },
+        { type: 'input_image', image_url: 'data:image/jpeg;base64,aGVsbG8=' },
+      ],
+    },
+    { role: 'assistant', content: 'seen' },
+    {
+      role: 'user',
+      content: [
+        { type: 'input_text', text: 'look' },
+        { type: 'input_image', image_url: 'data:image/jpeg;base64,aGVsbG8=' },
+      ],
+    },
+  ])
+  const degraded = vi.fn<typeof fetch>(async () =>
+    stream(
+      { type: 'response.output_text.delta', delta: 'hi' },
+      {
+        type: 'response.completed',
+        response: {
+          output: [{ type: 'message', content: [{ type: 'output_text', text: 'hi' }] }],
+          usage: { input_tokens: 7, output_tokens: 2 },
+        },
+      },
+    ),
+  )
+  await run(
+    { model: 'available', accessToken: async () => 'mock-token', transport: degraded, vision: false },
+    {
+      ...input,
+      user: '',
+      images: [image],
+      previous: [{ user: 'earlier', assistant: 'seen', images: [image] }],
+    },
+  )
+  expect(JSON.parse(String(degraded.mock.calls[0]![1]?.body)).input).toEqual([
+    { role: 'user', content: 'earlier\n[图片]' },
+    { role: 'assistant', content: 'seen' },
+    { role: 'user', content: '[图片]' },
+  ])
+  expect(() =>
+    (Reflect.get(compatible, 'openAIChatGPT') as (options: Options) => ModelProvider)({
+      model: 'available',
+      accessToken: async () => 'mock-token',
+      vision: 'yes' as never,
+    }),
+  ).toThrow('INVALID_CONFIG')
+})

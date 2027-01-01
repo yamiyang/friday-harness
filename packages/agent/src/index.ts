@@ -61,6 +61,8 @@ export {
 import { LocalBody } from '@friday/body'
 import {
   digest,
+  IMAGE_UNITS,
+  turnUnits,
   type Body,
   type BodyEvent,
   type Tool,
@@ -71,6 +73,7 @@ import {
   type ModelProvider,
   type Turn,
   type Action,
+  type ImageAttachment,
 } from '@friday/protocol'
 import { openAICompatible, type CompatibleOptions } from '@friday/provider-compatible'
 import { type AsyncPorts, asyncCoordinator, journal, discoverBody } from '@friday/runtime'
@@ -103,6 +106,8 @@ export type {
   Turn,
   ChatInput,
   RunEvent,
+  ImageAttachment,
+  ImageMime,
 } from '@friday/protocol'
 
 export interface HistoryUsage {
@@ -128,6 +133,8 @@ export interface RunOptions extends Contributions {
   instructionProviders?: readonly string[]
   /** Completed chat pairs from the same authorized conversation, oldest first. */
   previous?: readonly Turn[]
+  /** Images attached to the current user message. */
+  images?: readonly ImageAttachment[]
   /**
    * Record of this authorized conversation. Supplying one condenses old history
    * when the context fills up and lets the model read the original text back.
@@ -154,7 +161,26 @@ export interface RunOptions extends Contributions {
   onEvent?: (event: AgentEvent) => void
 }
 
-// Project only the two text fields. Restoring a conversation never replays an action,
+const imageMimes = new Set<string>(['image/png', 'image/jpeg', 'image/webp'])
+// Copy only the two attachment fields. Reject malformed data at the boundary.
+function attachments(value: unknown, error: string): ImageAttachment[] | undefined {
+  if (value === undefined) return undefined
+  if (
+    !Array.isArray(value) ||
+    !value.every(
+      (item) =>
+        item !== null &&
+        typeof item === 'object' &&
+        imageMimes.has(item.mime) &&
+        typeof item.data === 'string' &&
+        item.data.length > 0,
+    )
+  )
+    throw Error(error)
+  if (!value.length) return undefined
+  return value.map(({ mime, data }) => ({ mime, data }))
+}
+// Project only the text and image fields. Restoring a conversation never replays an action,
 // grants a tool or changes the system prompt. Only the contiguous recent tail fits.
 function recent(limit: number, history: readonly Turn[] = []): Turn[] {
   if (!Array.isArray(history)) throw Error('INVALID_HISTORY')
@@ -164,8 +190,11 @@ function recent(limit: number, history: readonly Turn[] = []): Turn[] {
     const item = history[i]
     if (typeof item?.user !== 'string' || typeof item.assistant !== 'string')
       throw Error('INVALID_HISTORY')
-    const turn = { user: item.user, assistant: item.assistant }
-    size += JSON.stringify(turn).length + 1
+    const images = attachments(item.images, 'INVALID_HISTORY')
+    const turn: Turn = images
+      ? { user: item.user, assistant: item.assistant, images }
+      : { user: item.user, assistant: item.assistant }
+    size += turnUnits(turn) + 1
     if (size > limit) break
     selected.push(turn)
   }
@@ -321,11 +350,12 @@ function configure(options: AgentOptions) {
     ...options.limits,
   }
   if (options.archive && options.previous) throw Error('AMBIGUOUS_HISTORY')
+  const configuredImages = attachments(options.images, 'INVALID_IMAGE')
   let turns = recent(limits.context, options.previous)
   const memory =
     options.archive && compactor(options.archive, limits.context, allowed, options.onCompaction)
   if (memory) grants.add(RECALL)
-  function start(run: string) {
+  function start(run: string, images?: ImageAttachment[]) {
     const scope = { ...base, run }
     const versions: Record<string, string> = { ...baseVersions }
     const catalog = [...baseCatalog]
@@ -463,7 +493,8 @@ function configure(options: AgentOptions) {
               const size = () => JSON.stringify(input.history).length
               const base = input.prompt.length - size()
               const required = parts.filter((p) => p.required)
-              const space = limits.context - base - input.system!.length
+              const reserved = (images?.length ?? 0) * IMAGE_UNITS
+              const space = limits.context - base - input.system!.length - reserved
               // Required fragments come before history. History gives way, never the reverse.
               const room = place(input, required, space)
               if (room === undefined) return 'CONTEXT_LIMIT'
@@ -514,14 +545,16 @@ function configure(options: AgentOptions) {
             limits: {
               ...state.limits,
               // The compactor shortens history later and must first see all of it.
-              context: memory ? Infinity : limits.context - system.length,
+              context: memory
+                ? Infinity
+                : limits.context - system.length - (images?.length ?? 0) * IMAGE_UNITS,
             },
           },
           skills,
         )
-        context.tokens += system.length
+        context.tokens += system.length + (images?.length ?? 0) * IMAGE_UNITS
         const previous = recent(limits.context - context.tokens, turns)
-        return { ...context, previous, system }
+        return { ...context, previous, system, ...(images?.length ? { images } : {}) }
       },
 
       onModelStart: options.onModelStart,
@@ -627,7 +660,7 @@ function configure(options: AgentOptions) {
             [...grants],
             versions,
           )
-          conversation = memory?.begin(user)
+          conversation = memory?.begin(user, images)
           runtime.start(user, manifest, limits)
         } catch (error) {
           disarm()
@@ -642,15 +675,19 @@ function configure(options: AgentOptions) {
   return {
     start,
     base,
-    remember(user: string, assistant: string) {
-      turns = recent(limits.context, [...turns, { user, assistant }])
+    configuredImages,
+    remember(user: string, assistant: string, images?: ImageAttachment[]) {
+      turns = recent(limits.context, [
+        ...turns,
+        images ? { user, assistant, images } : { user, assistant },
+      ])
     },
   }
 }
 
 export function createFriday(options: AgentOptions) {
-  const { start, base } = configure(options)
-  return start(base.run)
+  const { start, base, configuredImages } = configure(options)
+  return start(base.run, configuredImages)
 }
 
 // Completed turns share one workspace. Each decision loop has its own journal and budget.
@@ -662,8 +699,8 @@ export function createFridaySession(options: AgentOptions) {
   /** The signal aborts when the turn reaches its time limit and no longer needs an answer. */
   type Review = (action: Action, signal: AbortSignal) => Promise<boolean>
   type Run = ReturnType<typeof start>
-  let pending: Run | undefined
-  async function finish(run: Run, state: State, review?: Review) {
+  let pending: { run: Run; images?: ImageAttachment[] } | undefined
+  async function finish(run: Run, state: State, review?: Review, images?: ImageAttachment[]) {
     while (state.approval) {
       const action = state.approval
       try {
@@ -678,8 +715,8 @@ export function createFridaySession(options: AgentOptions) {
         throw error
       }
     }
-    if (state.status === 'needs_reconciliation') pending = run
-    if (state.status === 'completed') remember(state.user, state.output)
+    if (state.status === 'needs_reconciliation') pending = { run, images }
+    if (state.status === 'completed') remember(state.user, state.output, images)
     return state
   }
   async function exclusive(turn: () => Promise<State>) {
@@ -692,20 +729,21 @@ export function createFridaySession(options: AgentOptions) {
     }
   }
   return {
-    send(user: string, review?: Review) {
+    send(user: string, review?: Review, images?: readonly ImageAttachment[]) {
       return exclusive(async () => {
         if (pending) throw Error('NEEDS_RECONCILIATION')
-        const run = start(base.run + '/' + ++seq)
-        return finish(run, await run.run(user), review)
+        const pictures = attachments(images, 'INVALID_IMAGE')
+        const run = start(base.run + '/' + ++seq, pictures)
+        return finish(run, await run.run(user), review, pictures)
       })
     },
     reconcileBody(review?: Review) {
       return exclusive(async () => {
         if (!pending) throw Error('INVALID_STATE')
-        const run = pending
+        const { run, images } = pending
         const state = await run.reconcileBody()
         pending = undefined
-        return finish(run, state, review)
+        return finish(run, state, review, images)
       })
     },
   }

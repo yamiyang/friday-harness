@@ -926,3 +926,73 @@ test('the response limit applies to each model call, not to the whole turn', asy
   const run = createFriday({ provider, body: new MockBody({ a: '1' }), grants: ['fs.read'] })
   expect(await run.run('go')).toMatchObject({ status: 'completed', output: 'done' })
 })
+
+const image = { mime: 'image/png' as const, data: 'iVBORw0KGgo=' }
+test('passes current and restored images to the model and rejects malformed attachments', async () => {
+  const http = mock(text)
+  await createFriday({
+    ...options,
+    transport: http,
+    images: [{ ...image, extra: 'ignored' } as never],
+    previous: [{ user: 'earlier', assistant: 'seen', images: [image] }],
+  }).run('look')
+  expect(JSON.parse(String(http.mock.calls[0]![1]!.body)).messages).toEqual([
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'earlier' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } },
+      ],
+    },
+    { role: 'assistant', content: 'seen' },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'look' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } },
+      ],
+    },
+  ])
+  const empty = mock(text)
+  await createFriday({ ...options, transport: empty, images: [] }).run('plain')
+  expect(JSON.parse(String(empty.mock.calls[0]![1]!.body)).messages).toEqual([
+    { role: 'user', content: 'plain' },
+  ])
+  for (const images of [
+    'x',
+    [null],
+    ['x'],
+    [{ mime: 'image/gif', data: 'x' }],
+    [{ mime: 'image/png', data: 1 }],
+    [{ mime: 'image/png', data: '' }],
+  ])
+    expect(() => createFriday({ ...options, transport: http, images: images as never })).toThrow(
+      'INVALID_IMAGE',
+    )
+  for (const images of ['x', [{ mime: 'image/gif', data: 'x' }]])
+    expect(() =>
+      createFridaySession({
+        ...options,
+        transport: http,
+        previous: [{ user: 'a', assistant: 'b', images } as never],
+      }),
+    ).toThrow('INVALID_HISTORY')
+})
+
+test('a session remembers images from the current turn for the next turn', async () => {
+  const http = mock(text, text)
+  const session = createFridaySession({ ...options, transport: http })
+  await session.send('look', undefined, [image])
+  await session.send('next')
+  expect(JSON.parse(String(http.mock.calls[1]![1]!.body)).messages).toEqual([
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'look' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,iVBORw0KGgo=' } },
+      ],
+    },
+    { role: 'assistant', content: 'result' },
+    { role: 'user', content: 'next' },
+  ])
+})

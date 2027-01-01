@@ -1,11 +1,20 @@
-import type { ChatInput, ModelEvent, ModelProvider, Reply } from '@friday/protocol'
+import type {
+  ChatInput,
+  ImageAttachment,
+  ModelEvent,
+  ModelProvider,
+  Reply,
+} from '@friday/protocol'
 import { fault, frames, headers, release, validTokens } from './http.js'
+import { dataUrl, placeholder } from './images.js'
 
 export interface ChatGPTOptions {
   model: string
   accessToken(signal: AbortSignal): Promise<string>
   transport?: typeof fetch
   timeoutMs?: number
+  /** Send image attachments as input_image parts. When false, use a text placeholder. Defaults to true. */
+  vision?: boolean
 }
 
 type Output = {
@@ -28,12 +37,23 @@ type ResponseFrame = {
 
 const namespace = 'friday'
 const alias = (name: string) => name.replaceAll('.', '_')
-function request(input: ChatInput, model: string) {
+function userContent(text: string, images: readonly ImageAttachment[] | undefined, vision: boolean) {
+  if (!images?.length) return text
+  if (!vision) return placeholder(text, images)
+  return [
+    { type: 'input_text', text },
+    ...images.map((image) => ({ type: 'input_image', image_url: dataUrl(image) })),
+  ]
+}
+function request(input: ChatInput, model: string, vision: boolean) {
   const history: object[] = []
-  for (const { user, assistant } of input.previous ?? [])
-    history.push({ role: 'user', content: user }, { role: 'assistant', content: assistant })
+  for (const turn of input.previous ?? [])
+    history.push(
+      { role: 'user', content: userContent(turn.user, turn.images, vision) },
+      { role: 'assistant', content: turn.assistant },
+    )
   if (input.context) history.push({ role: 'user', content: input.context })
-  history.push({ role: 'user', content: input.user })
+  history.push({ role: 'user', content: userContent(input.user, input.images, vision) })
   for (const { action, result } of input.history) {
     history.push(
       {
@@ -133,8 +153,15 @@ export function openAIChatGPT({
   accessToken,
   transport = fetch,
   timeoutMs = 60000,
+  vision = true,
 }: ChatGPTOptions): ModelProvider {
-  if (!model.trim() || !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2147483647)
+  if (
+    !model.trim() ||
+    typeof vision !== 'boolean' ||
+    !Number.isSafeInteger(timeoutMs) ||
+    timeoutMs < 1 ||
+    timeoutMs > 2147483647
+  )
     throw Error('INVALID_CONFIG')
   return {
     async *generate(input, { signal }): AsyncGenerator<ModelEvent> {
@@ -142,7 +169,7 @@ export function openAIChatGPT({
       let received = false
       try {
         deadline.throwIfAborted()
-        const body = request(input, model)
+        const body = request(input, model, vision)
         const token = await accessToken(deadline)
         deadline.throwIfAborted()
         const response = await headers(

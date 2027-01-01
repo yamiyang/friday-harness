@@ -95,6 +95,12 @@ export interface RunEvent {
   time: number
   fact: Fact
 }
+export type ImageMime = 'image/png' | 'image/jpeg' | 'image/webp'
+export interface ImageAttachment {
+  mime: ImageMime
+  /** Plain base64 data without a `data:` URL prefix. */
+  data: string
+}
 export interface ModelInput {
   id: string
   user: string
@@ -102,6 +108,8 @@ export interface ModelInput {
   history: History[]
   prompt: string
   maxOutput: number
+  /** Images attached to the current user message. */
+  images?: ImageAttachment[]
 }
 export type Response =
   | { reply: Reply; usage: number }
@@ -116,7 +124,15 @@ export function digest(value: unknown) {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex')
 }
 
-export type Turn = { user: string; assistant: string }
+export type Turn = { user: string; assistant: string; images?: ImageAttachment[] }
+/** Context units charged for one image instead of its base64 text. */
+export const IMAGE_UNITS = 1024
+export function turnUnits(turn: Turn) {
+  return (
+    JSON.stringify({ user: turn.user, assistant: turn.assistant }).length +
+    (turn.images?.length ?? 0) * IMAGE_UNITS
+  )
+}
 export type ChatInput = ModelInput & {
   /** Set on host requests that condense history. Their text is never shown to the user. */
   purpose?: 'compaction'

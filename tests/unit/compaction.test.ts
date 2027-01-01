@@ -1191,3 +1191,31 @@ test('a blocking summary yields when another writer covered its range while the 
   expect(m.notes).toHaveLength(1)
   expect(archive.blocks().map((b) => b.content)).toEqual(['RACE'])
 })
+
+test('archived turns keep images without charging their base64 data to the context budget', async () => {
+  const image = { mime: 'image/png' as const, data: 'iVBORw0KGgo=' }
+  const archive = createContextArchive()
+  const m = model(() => text('fine'))
+  await createFriday(options(m.provider, { archive, images: [image] })).run('first')
+  expect(archive.messages(1, 1)[0]!.images).toEqual([image])
+  await createFriday(options(m.provider, { archive })).run('second')
+  expect(m.inputs[1]!.previous).toEqual([{ user: 'first', assistant: 'fine', images: [image] }])
+  const big = { mime: 'image/png' as const, data: 'A'.repeat(100000) }
+  const other = createContextArchive()
+  const t = other.append({ role: 'user', content: 'q', images: [big] })
+  other.append({ role: 'assistant', turn: t, content: 'a' })
+  const ask = vi.fn<Ask>(async () => 'note')
+  expect(
+    await prepareCompaction({ archive: other, limit: 10000, room: 3000, allowed: () => true, ask }),
+  ).toBe(false)
+  expect(ask).not.toHaveBeenCalled()
+  const m2 = model(() => text('ok'))
+  await createFriday(
+    options(m2.provider, {
+      archive: createContextArchive(),
+      images: [image],
+      contextProviders: [directory],
+    }),
+  ).run('go')
+  expect(m2.inputs[0]!.images).toEqual([image])
+})
