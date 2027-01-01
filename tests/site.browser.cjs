@@ -231,9 +231,10 @@ const driver = process.argv[2] === 'webkit' ? webkit : chromium
           )
         }
         await click('copy-install')
+        const repository = { agent: 'friday-harness', being: 'friday-being', chat: 'friday' }[key]
         assert.match(
           await page.evaluate(() => window.result),
-          new RegExp('friday' + (key === 'agent' ? '' : '-' + key) + '[.]git\\ncd friday'),
+          new RegExp(repository + '[.]git\\ncd ' + repository),
         )
       }
       for (const [id, cmd, label] of [
