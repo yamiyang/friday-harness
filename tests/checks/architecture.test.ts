@@ -2,7 +2,7 @@ import { test, expect } from 'vitest'
 import { globSync, readFileSync } from 'node:fs'
 import ts from 'typescript'
 const policy: Record<string, string[]> = {
-  'provider-compatible': ['protocol'],
+  'provider-compatible': ['protocol', './http.js', './responses.js', './signin.js'],
   body: [
     'protocol',
     './policy.js',
@@ -65,6 +65,7 @@ const policy: Record<string, string[]> = {
   testkit: ['node:util', 'runtime', 'memory', 'protocol', 'harness', 'kernel'],
 }
 const hosts: Record<string, string[]> = {
+  'packages/provider-compatible/src/signin.ts': ['node:crypto', './http.js'],
   'packages/cli/src/index.ts': [
     'body',
     './commands.js',
@@ -118,7 +119,15 @@ test('workspace graph and offline imports are closed', () => {
     const shell = file === 'packages/body/src/shell.ts'
     const allowed = production
       ? (hosts[file] ?? policy[group]!)
-      : ['node:fs', 'node:events', 'vitest', 'fast-check', 'typescript', ...Object.keys(policy)]
+      : [
+          'node:fs',
+          'node:events',
+          'vitest',
+          'fast-check',
+          'typescript',
+          ...Object.keys(policy),
+          ...(file === 'tests/unit/signin.test.ts' ? ['node:crypto'] : []),
+        ]
     const dependencies = ts.preProcessFile(source).importedFiles.map((m) => m.fileName)
     for (const spec of dependencies) {
       const name = spec.replace(/^@friday\//, '')

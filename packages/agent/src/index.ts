@@ -85,6 +85,11 @@ export {
 } from '@friday/protocol'
 
 export { openAICompatible }
+export {
+  chatGPTAuthorization,
+  openAIChatGPT,
+  type ChatGPTOptions,
+} from '@friday/provider-compatible'
 export type { CompatibleOptions, PromptOptions }
 export type {
   ModelProvider,

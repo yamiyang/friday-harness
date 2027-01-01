@@ -286,3 +286,11 @@ Failed observations carry `failed: true` in history and pass a third argument of
 A trusted host can set `reasoningEffort: () => 'high'` on a session. The callback can return `low`, `medium`, `high` or `undefined`. Injected providers receive the value on `ChatInput.reasoningEffort`. Compatible requests carry `reasoning_effort` only when a value is supplied. This request does not guarantee that the model will honor it. The default CLI supplies no value.
 
 For HTTP 400 or 422 explicitly reporting an unsupported effort parameter, the adapter omits the field and resubmits once under the same deadline. That adapter instance omits the field on future requests. The fallback does not change prompts, output limits, permissions or tools.
+
+## A ChatGPT plan as a model provider
+
+Pass `openAIChatGPT({ model, accessToken })` to `createFriday({ provider })` to use a local host's authorized ChatGPT plan. Resolve the model from the authorized connection. Keep the token supplier in the trusted host and provide a separate supplier for each selected account.
+
+The adapter uses the official streaming Responses endpoint with storage disabled and supplies Friday's conversation context on each request. It translates function calls into Friday actions for normal tool authorization and execution. It accepts completion only after the terminal response event and reports actual input and output usage. OpenAI's plan preview does not accept a server-side output token cap. Bound the number of requests at the host and treat oversized completions as stopped turns.
+
+`chatGPTAuthorization` provides the official public-client sign-in exchange, refresh and model discovery primitives for a trusted local host. The host owns the loopback listener, account storage, selection, revocation experience and per-user budget. See [Sign in with ChatGPT](https://developers.openai.com/siwc/quickstart) and the [preview limitations](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations).

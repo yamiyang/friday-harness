@@ -36,5 +36,5 @@
     "@friday/body": "workspace:*",
     "@friday/a2a": "workspace:*"
   },
-  "version": "3.3.0-alpha.10"
+  "version": "3.3.0-alpha.11"
 }
