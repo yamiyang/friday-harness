@@ -214,3 +214,34 @@ test('only the four final states are terminal and only two states wait for a cli
     'TASK_STATE_INPUT_REQUIRED',
   ])
 })
+
+test('messages preserve validated image attachments and x-image parts', () => {
+  const attachment = { mime: 'image/webp', data: 'aGVsbG8=' }
+  const image = {
+    type: 'x-image',
+    id: 'i',
+    key: 'k',
+    iv: 'v',
+    mime: 'image/webp',
+    width: 640,
+    height: 480,
+  }
+  const withImages = { ...message, parts: [{ text: '[图片]' }, image], attachments: [attachment] }
+  expect(parseMessage(withImages, 'message')).toEqual(withImages)
+  expect(parseSendRequest({ message: withImages }, 'request').message).toEqual(withImages)
+  expect(parseMessage({ ...message, attachments: [] }, 'message')).toEqual({
+    ...message,
+    attachments: [],
+  })
+  for (const [value, expected] of [
+    [{ ...message, attachments: 'x' }, 'message.attachments'],
+    [
+      { ...message, attachments: [{ mime: 'image/gif', data: 'aGVsbG8=' }] },
+      'message.attachments[0].mime',
+    ],
+    [{ ...message, attachments: [{ mime: 'image/png', data: '!' }] }, 'message.attachments[0].data'],
+    [{ ...message, parts: [{ ...image, mime: 'image/gif' }] }, 'message.parts[0].mime'],
+    [{ ...message, parts: [{ ...image, width: 0 }] }, 'message.parts[0].width'],
+  ])
+    expect(path(() => parseMessage(value, 'message'))).toBe(expected)
+})
