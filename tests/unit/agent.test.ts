@@ -511,6 +511,287 @@ test('a finite responseRetries limit still ends a persistently malformed provide
   expect(calls).toBe(2)
 })
 
+test('timeout errors retry twice with fresh deadlines and then succeed', async () => {
+  let calls = 0
+  const signals: AbortSignal[] = []
+  const transport = vi.fn<typeof fetch>(async (_url, init) => {
+    calls++
+    signals.push(init!.signal!)
+    if (calls <= 2)
+      return new Promise<Response>((_, reject) => {
+        const signal = init!.signal!
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+      })
+    return Response.json({
+      choices: [{ finish_reason: 'stop', message: { content: 'recovered' } }],
+      usage: { prompt_tokens: 1, completion_tokens: 2 },
+    })
+  })
+  const app = createFriday({ ...options, transport, timeoutMs: 10 })
+  expect(await app.run('hi')).toMatchObject({
+    status: 'completed',
+    output: 'recovered',
+    step: 1,
+    used: 2,
+  })
+  expect(calls).toBe(3)
+  expect(new Set(signals).size).toBe(3)
+  expect(signals[0]!.aborted).toBe(true)
+  expect(signals[1]!.aborted).toBe(true)
+  expect(signals[2]!.aborted).toBe(false)
+})
+test('consecutive timeouts fail after the default two retries', async () => {
+  let calls = 0
+  const transport = vi.fn<typeof fetch>(async (_url, init) => {
+    calls++
+    return new Promise<Response>((_, reject) => {
+      const signal = init!.signal!
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    })
+  })
+  const app = createFriday({ ...options, transport, timeoutMs: 5 })
+  expect(await app.run('hi')).toMatchObject({ status: 'failed', output: 'timeout' })
+  expect(calls).toBe(3)
+})
+test('timeoutRetries zero disables timeout retries', async () => {
+  let calls = 0
+  const transport = vi.fn<typeof fetch>(async (_url, init) => {
+    calls++
+    return new Promise<Response>((_, reject) => {
+      const signal = init!.signal!
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    })
+  })
+  const app = createFriday({
+    ...options,
+    transport,
+    timeoutMs: 5,
+    limits: { timeoutRetries: 0 },
+  })
+  expect(await app.run('hi')).toMatchObject({ status: 'failed', output: 'timeout' })
+  expect(calls).toBe(1)
+})
+test('http_408 and http_504 retry as timeouts while http_429 keeps retry limits', async () => {
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response(null, { status: 408 }))
+    .mockResolvedValueOnce(new Response(null, { status: 504 }))
+    .mockResolvedValueOnce(
+      Response.json({
+        choices: [{ finish_reason: 'stop', message: { content: 'recovered' } }],
+        usage: { prompt_tokens: 1, completion_tokens: 2 },
+      }),
+    )
+  const app = createFriday({ ...options, transport })
+  expect(await app.run('hi')).toMatchObject({ status: 'completed', output: 'recovered' })
+  expect(transport).toHaveBeenCalledTimes(3)
+  const limited = vi.fn<typeof fetch>(async () => new Response(null, { status: 429 }))
+  const denied = createFriday({ ...options, transport: limited })
+  expect(await denied.run('hi')).toMatchObject({ status: 'failed', output: 'http_429' })
+  expect(limited).toHaveBeenCalledTimes(1)
+})
+test('cancellation stops a timeout retry loop', async () => {
+  let calls = 0
+  let app: ReturnType<typeof createFriday>
+  const provider: ModelProvider = {
+    async *generate() {
+      calls++
+      if (calls === 2) app.cancel()
+      yield { type: 'error', code: 'timeout', retryable: true }
+    },
+  }
+  app = createFriday({ provider })
+  expect((await app.run('hi')).status).toBe('cancelled')
+  expect(calls).toBe(2)
+})
+test('turn timeout stops an endless timeout retry loop', async () => {
+  let calls = 0
+  const provider: ModelProvider = {
+    async *generate(_input, { signal }) {
+      calls++
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, 5)
+        signal.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer)
+            resolve()
+          },
+          { once: true },
+        )
+      })
+      if (signal.aborted) return
+      yield { type: 'error', code: 'timeout', retryable: true }
+    },
+  }
+  const events: AgentEvent[] = []
+  const app = createFriday({
+    provider,
+    limits: { timeoutRetries: Number.MAX_SAFE_INTEGER },
+    turnTimeoutMs: 12,
+    onEvent: (e) => events.push(e),
+  })
+  expect((await app.run('hi')).status).toBe('cancelled')
+  expect(calls).toBeLessThanOrEqual(3)
+  expect(events.at(-1)).toEqual({ type: 'error', code: 'turn_timeout', retryable: false })
+})
+test('a timed-out partial tool call is discarded and retried cleanly', async () => {
+  let calls = 0
+  const chunk = new TextEncoder().encode(
+    'data: ' +
+      JSON.stringify({
+        choices: [
+          {
+            delta: {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: 'bad',
+                  type: 'function',
+                  function: { name: 'fs_write', arguments: '{"path":"a' },
+                },
+              ],
+            },
+            finish_reason: null,
+          },
+        ],
+      }) +
+      '\n\n',
+  )
+  const transport = vi.fn<typeof fetch>(async () => {
+    calls++
+    if (calls === 1)
+      return new Response(new ReadableStream({ start: (c) => c.enqueue(chunk) }), {
+        headers: { 'content-type': 'text/event-stream' },
+      })
+    return Response.json({
+      choices: [{ finish_reason: 'stop', message: { content: 'clean' } }],
+      usage: { prompt_tokens: 1, completion_tokens: 2 },
+    })
+  })
+  const app = createFriday({
+    ...options,
+    transport,
+    stream: true,
+    timeoutMs: 10,
+    body: new MockBody(),
+    grants: ['fs.write'],
+  })
+  const result = await app.run('hi')
+  expect(result).toMatchObject({ status: 'completed', output: 'clean', history: [] })
+  expect(calls).toBe(2)
+  expect(app.hands.calls).toHaveLength(0)
+})
+test('a timed-out partial text stream commits only the retried answer', async () => {
+  let calls = 0
+  const partial = new TextEncoder().encode(
+    'data: ' + JSON.stringify({ choices: [{ delta: { content: 'partial' }, finish_reason: null }] }) + '\n\n',
+  )
+  const transport = vi.fn<typeof fetch>(async () => {
+    calls++
+    if (calls === 1)
+      return new Response(new ReadableStream({ start: (c) => c.enqueue(partial) }), {
+        headers: { 'content-type': 'text/event-stream' },
+      })
+    return Response.json({
+      choices: [{ finish_reason: 'stop', message: { content: 'final' } }],
+      usage: { prompt_tokens: 1, completion_tokens: 2 },
+    })
+  })
+  const events: AgentEvent[] = []
+  const app = createFriday({
+    ...options,
+    transport,
+    stream: true,
+    timeoutMs: 10,
+    onEvent: (e) => events.push(e),
+  })
+  const result = await app.run('hi')
+  expect(result).toMatchObject({ status: 'completed', output: 'final', history: [] })
+  expect(calls).toBe(2)
+  expect(events.filter((e) => e.type === 'text.delta').map((e) => e.text)).toEqual([
+    'partial',
+    'final',
+  ])
+})
+
+test('transport errors retry twice with fresh requests and then succeed', async () => {
+  let calls = 0
+  const transport = vi.fn<typeof fetch>(async () => {
+    calls++
+    if (calls <= 2) throw Error('connection refused')
+    return Response.json({
+      choices: [{ finish_reason: 'stop', message: { content: 'connected' } }],
+      usage: { prompt_tokens: 1, completion_tokens: 2 },
+    })
+  })
+  const app = createFriday({ ...options, transport })
+  expect(await app.run('hi')).toMatchObject({
+    status: 'completed',
+    output: 'connected',
+    step: 1,
+    used: 2,
+  })
+  expect(calls).toBe(3)
+})
+test('consecutive transport errors fail after the default two retries', async () => {
+  let calls = 0
+  const transport = vi.fn<typeof fetch>(async () => {
+    calls++
+    throw Error('connection refused')
+  })
+  const app = createFriday({ ...options, transport })
+  expect(await app.run('hi')).toMatchObject({ status: 'failed', output: 'transport_error' })
+  expect(calls).toBe(3)
+})
+test('timeoutRetries zero disables transport error retries', async () => {
+  let calls = 0
+  const transport = vi.fn<typeof fetch>(async () => {
+    calls++
+    throw Error('connection refused')
+  })
+  const app = createFriday({ ...options, transport, limits: { timeoutRetries: 0 } })
+  expect(await app.run('hi')).toMatchObject({ status: 'failed', output: 'transport_error' })
+  expect(calls).toBe(1)
+})
+test('cancellation stops a transport error retry loop', async () => {
+  let calls = 0
+  let app: ReturnType<typeof createFriday>
+  const provider: ModelProvider = {
+    async *generate() {
+      calls++
+      if (calls === 2) app.cancel()
+      yield { type: 'error', code: 'transport_error', retryable: true }
+    },
+  }
+  app = createFriday({ provider })
+  expect((await app.run('hi')).status).toBe('cancelled')
+  expect(calls).toBe(2)
+})
+test('a transport error retry never commits a partial tool call', async () => {
+  let calls = 0
+  const provider: ModelProvider = {
+    async *generate() {
+      calls++
+      if (calls === 1) {
+        yield { type: 'tool.delta', fragment: '{"path":"a' }
+        yield { type: 'error', code: 'transport_error', retryable: true }
+        return
+      }
+      yield { type: 'completed', usage: 1, reply: { kind: 'text', text: 'clean' } }
+    },
+  }
+  const app = createFriday({
+    provider,
+    body: new MockBody(),
+    grants: ['fs.write'],
+  })
+  const result = await app.run('hi')
+  expect(result).toMatchObject({ status: 'completed', output: 'clean', history: [] })
+  expect(calls).toBe(2)
+  expect(app.hands.calls).toHaveLength(0)
+})
+
 const day = 24 * 3600000
 function clocked(turnTimeoutMs?: number) {
   vi.useFakeTimers()

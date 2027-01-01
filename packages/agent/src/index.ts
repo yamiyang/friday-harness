@@ -317,6 +317,7 @@ function configure(options: AgentOptions) {
     reserve: 2048,
     retries: 0,
     responseRetries: Number.MAX_SAFE_INTEGER,
+    timeoutRetries: 2,
     ...options.limits,
   }
   if (options.archive && options.previous) throw Error('AMBIGUOUS_HISTORY')

@@ -78,7 +78,13 @@ test('a completed stream needs exact approval, a correlated receipt and one loca
 })
 test('an interrupted stream never reaches approval, a retry or LocalBody', async () => {
   const transport = vi.fn<typeof fetch>(async () => stream(write, false))
-  const app = createFriday({ ...options, transport, scope, body: local() })
+  const app = createFriday({
+    ...options,
+    transport,
+    scope,
+    body: local(),
+    limits: { ...options.limits, responseRetries: 0 },
+  })
   expect(await app.run('set VERSION to 2')).toMatchObject({
     status: 'failed',
     approval: null,

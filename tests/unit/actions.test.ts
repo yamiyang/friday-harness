@@ -76,6 +76,26 @@ test('invalid or unknown tool calls return an error observation and continue', (
   }
   expect(advance(begin(), { type: 'blocked', reason: 'revoked' }).output).toBe('revoked')
 })
+test('invalid argument containers and provider call ids are normalized before history', () => {
+  const array = propose({ ...read, args: ['x'] } as unknown as Action)
+  expect(array.history[0]!.action.args).toEqual({})
+  const mixed = propose({ ...read, args: { path: 'x', extra: 7 } } as unknown as Action)
+  expect(mixed.history[0]!.action.args).toEqual({ path: 'x' })
+  const empty = propose({
+    ...read,
+    args: [],
+    providerCallId: '',
+  } as unknown as Action)
+  expect(empty.history[0]!.action).not.toHaveProperty('providerCallId')
+  const number = propose({
+    ...read,
+    args: [],
+    providerCallId: 7,
+  } as unknown as Action)
+  expect(number.history[0]!.action).not.toHaveProperty('providerCallId')
+  const valid = propose({ ...read, providerCallId: 'call-1' })
+  expect(valid.pending).toMatchObject({ action: { providerCallId: 'call-1' } })
+})
 test('pause, resume and cancel at a boundary', () => {
   const paused = advance(begin(), pause)
   expect(paused.status).toBe('paused')

@@ -129,6 +129,36 @@ test('invalid responses retry independently of tool retries and honor responseRe
     ).toThrow('INVALID_LIMIT')
 })
 
+test('timeout errors retry independently of tool retries and honor timeoutRetries', () => {
+  const s = start()
+  const claimed = evolve(s, decide(s, { type: 'claim' }))
+  for (const reason of ['timeout', 'http_408', 'http_504', 'transport_error'] as const) {
+    const error = { type: 'error', id: 'model-1', attempt: 1, reason } as const
+    const retry = evolve(claimed, decide(claimed, error))
+    expect(retry.pending).toMatchObject({ id: error.id, started: false, attempt: 2 })
+  }
+  const limited = evolve(
+    queued(),
+    decide(queued(), { ...begin, limits: { ...begin.limits, timeoutRetries: 0 } }),
+  )
+  const limitedClaim = evolve(limited, decide(limited, { type: 'claim' }))
+  expect(
+    evolve(
+      limitedClaim,
+      decide(limitedClaim, { type: 'error', id: 'model-1', attempt: 1, reason: 'timeout' }),
+    ),
+  ).toMatchObject({ status: 'failed', output: 'timeout' })
+  const configured = evolve(
+    queued(),
+    decide(queued(), { ...begin, limits: { ...begin.limits, timeoutRetries: 2 } }),
+  )
+  expect(configured.limits.timeoutRetries).toBe(2)
+  for (const timeoutRetries of [-1, 1.5, Number.NaN])
+    expect(() =>
+      decide(queued(), { ...begin, limits: { ...begin.limits, timeoutRetries } }),
+    ).toThrow('INVALID_LIMIT')
+})
+
 test('compaction can only spend the unreserved integer balance of a claimed model call', () => {
   const queued = start()
   const spend = (usage: number) => ({ type: 'spend', usage }) as const

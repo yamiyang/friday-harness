@@ -261,7 +261,9 @@ test('reject invalid tools before transport and distinguish cancellation, timeou
     ])
     expect(failed).not.toHaveBeenCalled()
   }
-  expect(await run(create(failed))).toMatchObject([{ code: 'transport_error' }])
+  expect(await run(create(failed))).toMatchObject([
+    { code: 'transport_error', retryable: true },
+  ])
   expect(await run(create(failed), input, AbortSignal.abort())).toMatchObject([
     { code: 'cancelled' },
   ])
@@ -285,7 +287,30 @@ test('reject invalid tools before transport and distinguish cancellation, timeou
         init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason), { once: true })
       }),
   )
-  expect(await run({ ...create(waiting), timeoutMs: 5 })).toMatchObject([{ code: 'timeout' }])
+  expect(await run({ ...create(waiting), timeoutMs: 5 })).toMatchObject([
+    { code: 'timeout', retryable: true },
+  ])
+})
+
+test('gateway timeout statuses are retryable while other HTTP errors stay nonretryable', async () => {
+  const transport = async (url: string) => new Response(null, { status: Number(url) })
+  for (const status of [408, 504]) {
+    const events = await run({
+      model: 'm',
+      accessToken: async () => 'token',
+      transport: (async () => new Response(null, { status })) as typeof fetch,
+    })
+    expect(events.at(-1)).toEqual({ type: 'error', code: 'http_' + status, retryable: true })
+  }
+  for (const status of [401, 429, 503]) {
+    const events = await run({
+      model: 'm',
+      accessToken: async () => 'token',
+      transport: (async () => new Response(null, { status })) as typeof fetch,
+    })
+    expect(events.at(-1)).toEqual({ type: 'error', code: 'http_' + status, retryable: false })
+  }
+  void transport
 })
 
 test.each([{ model: ' ' }, { timeoutMs: 0 }, { timeoutMs: 1.5 }, { timeoutMs: 2147483648 }])(

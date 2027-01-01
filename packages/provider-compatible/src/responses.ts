@@ -158,7 +158,10 @@ export function openAIChatGPT({
         received = true
         if (!response.ok) {
           if (response.body) release(response.body)
-          yield fault('http_' + response.status)
+          yield fault(
+            'http_' + response.status,
+            response.status === 408 || response.status === 504,
+          )
           return
         }
         for await (const frame of frames<ResponseFrame>(response, deadline, false, () => false)) {
@@ -195,9 +198,10 @@ export function openAIChatGPT({
         }
         yield fault('invalid_response', true)
       } catch {
-        if (deadline.aborted)
-          yield fault(deadline.reason?.name === 'TimeoutError' ? 'timeout' : 'cancelled')
-        else yield fault(received ? 'invalid_response' : 'transport_error', received)
+        if (deadline.aborted) {
+          const timedOut = deadline.reason?.name === 'TimeoutError'
+          yield fault(timedOut ? 'timeout' : 'cancelled', timedOut)
+        } else yield fault(received ? 'invalid_response' : 'transport_error', true)
       }
     },
   }
