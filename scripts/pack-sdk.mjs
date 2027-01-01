@@ -47,7 +47,7 @@ try {
     engines,
     description: 'Friday Harness SDK with composable model, context and tool providers for Node.js',
     exports: { '.': entry('agent'), './body': entry('body'), './a2a': entry('a2a') },
-    repository: { type: 'git', url: 'git+https://github.com/yamiyang/friday.git' },
+    repository: { type: 'git', url: 'git+https://github.com/yamiyang/friday-harness.git' },
     license: 'UNLICENSED',
   }
   writeFileSync(join(stage, 'package.json'), JSON.stringify(manifest, null, 2) + '\n')

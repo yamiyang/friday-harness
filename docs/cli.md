@@ -6,7 +6,7 @@ The CLI runs the headless SDK in the same Node.js process. A model endpoint can 
 
 ## Install from GitHub Actions
 
-Use Node.js 22.18 or later. Download a verified build from [GitHub Releases](https://github.com/yamiyang/friday/releases). A manual [CI install link](https://github.com/yamiyang/friday/actions/workflows/ci-install.yml) provides the archive and checksum without publishing to npm.
+Use Node.js 22.18 or later. Download a verified build from [GitHub Releases](https://github.com/yamiyang/friday-harness/releases). A manual [CI install link](https://github.com/yamiyang/friday-harness/actions/workflows/ci-install.yml) provides the archive and checksum without publishing to npm.
 
 ```sh
 shasum -a 256 -c kinyo-harness.tgz.sha256

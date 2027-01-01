@@ -21,7 +21,7 @@ Each architecture tab has a direct link (`#agent`, `#being` or `#chat`). The dia
 
 ## Build
 
-Edit the sources here. The published `website/app.js` is generated. The [Muser checkout](https://github.com/yamiyang/muser) used for this build is `00031c8dc04c23477453e96f7e26eddb335a6092` with its pinned Muser Text and Muser UI submodules. Follow the checkout's setup instructions to build Muser, Muser Text and Muser Three. From the Friday repository root run the following commands.
+Edit the sources here. The published `website/app.js` is generated. The [Muser checkout](https://github.com/yamiyang/muser) used for this build is `00031c8dc04c23477453e96f7e26eddb335a6092` with its pinned Muser Text and Muser UI submodules. Follow the checkout's setup instructions to build Muser, Muser Text and Muser Three. From the Friday Harness repository root run the following commands.
 
 ```sh
 node scripts/site/build.mjs /path/to/muser

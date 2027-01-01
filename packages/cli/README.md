@@ -20,7 +20,7 @@ Use `friday chat --trust` or `friday run --trust "Run the tests"` only if you tr
 
 Interactive sessions mark model activity in purple, tools in cyan, approvals in yellow and replies in green. When your gateway streams `reasoning_content` or `reasoning`, Friday shows that text as it arrives. Otherwise you see the activity label. A separate result shows a file preview, a write receipt or command output and its exit code. Run `friday chat --verbose` for longer previews. Set `NO_COLOR=1` to keep the labels without color.
 
-These details appear only on an interactive terminal. Keep the session private. Output previews can contain project data. See [terminal behavior](https://github.com/yamiyang/friday/blob/main/docs/cli.md#terminal-colors).
+These details appear only on an interactive terminal. Keep the session private. Output previews can contain project data. See [terminal behavior](https://github.com/yamiyang/friday-harness/blob/main/docs/cli.md#terminal-colors).
 
 ## Other destinations
 
@@ -32,4 +32,4 @@ friday body use build
 friday body use local
 ```
 
-Docker and SSH start empty temporary containers without mounting your project. The Linux SSH host needs noninteractive SSH, a verified host key, Node.js and Docker. For a separately managed HTTP worker use `friday chat --remote`. See the [command reference](https://github.com/yamiyang/friday/blob/main/docs/commands.md) and [LocalBody guide](https://github.com/yamiyang/friday/blob/main/docs/local-body.md).
+Docker and SSH start empty temporary containers without mounting your project. The Linux SSH host needs noninteractive SSH, a verified host key, Node.js and Docker. For a separately managed HTTP worker use `friday chat --remote`. See the [command reference](https://github.com/yamiyang/friday-harness/blob/main/docs/commands.md) and [LocalBody guide](https://github.com/yamiyang/friday-harness/blob/main/docs/local-body.md).
