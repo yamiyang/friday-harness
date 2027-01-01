@@ -105,7 +105,7 @@ function mode(
   if (body !== undefined && body !== 'local') {
     target = listBodies(io.readBodies?.(), io.env).find((item) => item.name === body)
     if (!target) throw new BodyError('BODY_NOT_FOUND')
-    // Friday Agent selects one target per run and reviews it there.
+    // Friday Harness selects one target per run and reviews it there.
     if (being === undefined) throw new BodyError('BEING_REQUIRED')
   }
   if (name === undefined) {
@@ -226,7 +226,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
         if (policy.relationship === 'none')
           return fail(
             'BODY_NOT_LENT',
-            'LocalBody is not lent to Friday Agent. Choose a mode with friday body mode or pass --no-body.',
+            'LocalBody is not lent to Friday Harness. Choose a mode with friday body mode or pass --no-body.',
           )
         if (!localPolicyActive(policy))
           return fail(
@@ -325,7 +325,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
       }
       if (chat)
         io.write(
-          'FridAI  ·  ' +
+          'Friday Harness  ·  ' +
             clean(model) +
             '  ·  ' +
             label +

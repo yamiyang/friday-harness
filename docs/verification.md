@@ -2,6 +2,10 @@
 
 [Handbook](README.md) / Verification
 
+## Harness and personal runtime
+
+The local run passed 982 mock-backed unit tests across 44 executable source files. Statements, branches, functions and lines reached 100%. Twelve independent checks passed. Provider regressions cover explicit HTTP rejection, the shared retry cap, cancellation and ambiguous failures. Both SDK and CLI archives passed offline installation checks. These checks do not certify A2A interoperability.
+
 ## Reproduce the checks
 
 | Command | Purpose |

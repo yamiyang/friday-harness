@@ -17,7 +17,7 @@ Each canvas root is a Muser Element. The controls use `useElement` and receive p
 
 The interactive Psyche panel in `psyche.js` uses `pulse.js` to illustrate a single outcome from [Friday Being](https://github.com/yamiyang/friday-being/blob/main/packages/being/src/psyche.ts). The calculation isolates a delivered reply or an interruption. For the repeat case it assumes three immediately preceding positive outcomes for the same strategy and domain. It excludes the baseline, earlier contributions, social feedback, rest and recovery. It never reads a live profile.
 
-Each architecture tab has a direct link (`#agent`, `#being` or `#chat`). The diagram, text and demo link share the selected project. The Being and Chat examples follow the same release check across conversations. To change the Agent or Chat diagram, edit the three rows of `flow` in `projects.json`. Each row has one or two bilingual labels. The zero-based `focus` selects the highlighted row.
+Each architecture tab has a direct link (`#agent`, `#being` or `#chat`). The diagram, text and demo link share the selected project. The Being and Chat examples follow the same release check across conversations. To change the Harness or Chat diagram, edit the three rows of `flow` in `projects.json`. Each row has one or two bilingual labels. The zero-based `focus` selects the highlighted row.
 
 ## Build
 

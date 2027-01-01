@@ -1,23 +1,23 @@
 <div align="center">
-  <h1>Friday Agent</h1>
+  <h1>Friday Harness</h1>
   <p><strong>A TypeScript runtime for coding agents that can act, pause, and recover.</strong></p>
-  <p><strong>Friday Agent</strong> &nbsp;·&nbsp; <a href="https://github.com/yamiyang/friday-being">Friday Being</a> &nbsp;·&nbsp; <a href="https://github.com/yamiyang/friday-chat">Friday Chat</a></p>
+  <p><strong>Friday Harness</strong> &nbsp;·&nbsp; <a href="https://github.com/yamiyang/friday-being">Friday Being</a> &nbsp;·&nbsp; <a href="https://github.com/yamiyang/friday-chat">Friday Chat</a></p>
   <p><a href="https://github.com/yamiyang/friday/actions/workflows/core.yml"><img src="https://github.com/yamiyang/friday/actions/workflows/core.yml/badge.svg?branch=main" alt="Build and tests on main"></a></p>
 </div>
 
 [Website](https://yamiyang.github.io/friday/) · [Quick start](#quick-start) · [CLI](docs/cli.md) · [Node.js SDK](docs/sdk.md) · [Architecture](docs/architecture.md)
 
-**Friday is a modular stack for agents that act, remember, and adapt.** Friday Agent is its execution engine. Use the CLI in a project or embed the runtime in a Node.js service. You choose the model, the workspace, and the actions that need approval.
+**Friday is a modular stack for agents that act, remember, and adapt.** Friday Harness is its execution engine. Use the CLI in a project or embed the runtime in a Node.js service. You choose the model, the workspace, and the actions that need approval.
 
 ## The Friday ecosystem
 
 | Start with                                                   | When you want to…                                                               |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------- |
-| **[Friday Agent](docs/sdk.md)**                              | Build a coding agent or run one against a project from your terminal.           |
+| **[Friday Harness](docs/sdk.md)**                              | Build a coding agent or run one against a project from your terminal.           |
 | **[Friday Being](https://github.com/yamiyang/friday-being)** | Give an agent an identity, private memory, and a daily rhythm across sessions.  |
 | **[Friday Chat](https://github.com/yamiyang/friday-chat)**   | Talk to your agents, manage their memories, and review tool calls in a browser. |
 
-Chat bundles Being. Being runs tasks through Agent. You can start at any layer.
+Chat bundles Being. Being runs tasks through Harness. You can start at any layer.
 
 ## Quick start
 

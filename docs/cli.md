@@ -1,4 +1,4 @@
-# FridAI CLI
+# Friday Harness CLI
 
 [Handbook](README.md) / Command line
 
@@ -138,7 +138,7 @@ Interactive `chat` and `run` use the following labels on stderr. The answer itse
 | Approve | Yellow | Check the destination and exact arguments before answering |
 | ↳ Result | Cyan or red | A committed tool observation. Red marks a nonzero exit or file error. |
 | ● Friday | Green | The first text chunk of a response |
-| FridAI failed | Red | The task ended with an error |
+| Friday Harness failed | Red | The task ended with an error |
 
 With `provider.stream` set to `true`, the CLI displays nonempty `reasoning_content` or `reasoning` strings from the gateway as they arrive. New CLI profiles request streaming by default. A single JSON response can only show the supplied text once it arrives. If neither field is available, the label alone indicates activity. Friday never synthesizes missing progress. These fields stay out of the final answer, conversation history, tool arguments and follow-up requests.
 

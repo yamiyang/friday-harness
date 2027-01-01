@@ -271,7 +271,7 @@ test('chat keeps context, accepts explicit writes, and handles blank and exit co
   expect(await t.run()).toBe(0)
   expect(t.body(1).messages[2]).toEqual({ role: 'assistant', content: 'first' })
   expect(t.body(2).messages.at(-1).content).toBe('written:1')
-  expect(t.output()).toContain('FridAI')
+  expect(t.output()).toContain('Friday Harness')
   expect(t.output()).toContain('done')
   expect(t.errors()).toMatch(/output tokens/)
   expect(lines).toHaveLength(0)
@@ -368,10 +368,10 @@ test('EOF while reviewing a write closes chat after rejecting the action', async
   expect(t.io.ask).toHaveBeenCalledTimes(2)
   expect(t.errors()).toContain('denied')
 })
-test('FridAI help lists the primary command and its Friday compatibility alias', async () => {
+test('Friday Harness help lists the primary command and its Friday compatibility alias', async () => {
   const t = setup(['--help'])
   expect(await t.run()).toBe(0)
-  expect(t.output()).toContain('FridAI')
+  expect(t.output()).toContain('Friday Harness')
   for (const command of ['init', 'doctor', 'run', 'chat'])
     expect(t.output()).toContain('fridai ' + command)
   expect(t.output()).toContain('friday run')
@@ -1000,7 +1000,7 @@ test('interactive run distinguishes review and denial from tools without printin
     expect.stringContaining('\x1b[33m'),
     expect.any(AbortSignal),
   )
-  expect(t.errors()).toContain('\x1b[31mFridAI failed')
+  expect(t.errors()).toContain('\x1b[31mFriday Harness failed')
 })
 test.each([{ NO_COLOR: '1' }, { TERM: 'dumb' }])(
   'plain terminals keep the labels for %j',
@@ -1153,7 +1153,7 @@ test('a late protocol error closes the streamed progress line before showing fai
       { headers: { 'Content-Type': 'text/event-stream' } },
     )
   expect(await t.run()).toBe(1)
-  expect(t.errors()).toContain('  │ Partial update\nFridAI failed')
+  expect(t.errors()).toContain('  │ Partial update\nFriday Harness failed')
   expect(t.errors()).not.toContain('Result')
   expect(t.output()).toBe('')
 })

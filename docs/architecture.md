@@ -1,4 +1,4 @@
-# Friday Agent architecture
+# Friday Harness architecture
 
 [Handbook](README.md) / Architecture
 

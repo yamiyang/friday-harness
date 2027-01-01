@@ -1,7 +1,7 @@
 [
   {
     "id": "agent",
-    "name": "Agent",
+    "name": "Harness",
     "repo": "https://github.com/yamiyang/friday",
     "question": ["大脑能做决定，谁有权动手？", "Who can turn a decision into action?"],
     "role": ["大脑与 Body", "Brain & Body"],
@@ -22,8 +22,8 @@
     "info": [
       ["从提议到执行", "From plan to action"],
       [
-        "试着让 Agent 写入项目配置。切换执行环境，再决定是否批准这次敏感写入。",
-        "Ask Agent to write a package manifest. Switch workspaces, then approve or deny this sensitive write."
+        "试着让 Harness 写入项目配置。切换执行环境，再决定是否批准这次敏感写入。",
+        "Ask Harness to write a package manifest. Switch workspaces, then approve or deny this sensitive write."
       ],
       [
         "本机终端会自动执行普通编辑和简单查询，例如",
@@ -34,7 +34,7 @@
     "more": "https://github.com/yamiyang/friday/blob/main/docs/cli.md#terminal-colors",
     "install": [
       [
-        "在本机项目中运行 Agent，或连接隔离的执行环境。",
+        "在本机项目中运行 Harness，或连接隔离的执行环境。",
         "Work in your project or choose an isolated workspace."
       ],
       ["安装指南", "Installation guide"],

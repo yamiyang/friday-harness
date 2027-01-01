@@ -29,7 +29,7 @@ const routes: Record<string, [string, string, string]> = {
   'body use': ['<name>', 'Select a default for run and chat.', 'json'],
   'body mode': [
     '[none | private | shared | borrowed --hours N] [--being NAME [--body NAME]]',
-    'Show or save how you lend LocalBody to Friday Agent, or any Body to one Being.',
+    'Show or save how you lend LocalBody to Friday Harness, or any Body to one Being.',
     'being body hours json',
   ],
   'body remove': ['<name>', 'Delete an inactive saved target.', 'json'],
@@ -44,7 +44,7 @@ const flags: Record<string, string> = {
   image: '--image ID      Pin a local sha256 image ID on the Docker host.',
   model: '--model ID      Override the configured model.',
   trust: '--trust         Skip all confirmations for this invocation, including shell commands.',
-  being: '--being NAME    Choose a Being by its exact name instead of Friday Agent.',
+  being: '--being NAME    Choose a Being by its exact name instead of Friday Harness.',
   hours: '--hours N       Lease length for borrowed access, from 1 to 720.',
   json: '--json          Print one JSON value. Deny sensitive actions unless trusted.',
   verbose: '--verbose       Send diagnostics to stderr. Show longer tool previews on a TTY.',
@@ -69,7 +69,7 @@ function usage(key: string) {
   return [
     'Usage: friday ' + (key ? 'body ' : '') + '<command> [options]',
     ...list,
-    'FridAI uses LocalBody in the current directory by default. Both command names share settings.',
+    'Friday Harness uses LocalBody in the current directory by default. Both command names share settings.',
     'Aliases include fridai init, fridai doctor, fridai run and fridai chat.',
     'Use friday help <command>, -h or --help. Use -V or --version for the version.',
     'Model calls can incur charges. Routine edits and simple inspections like ls, pwd and git status run automatically. Other commands prompt by default.',

@@ -2,7 +2,7 @@
 
 [Handbook](README.md) / Development standards
 
-These rules apply from the first executable line of Friday Agent. **Must** marks a requirement for a change to be accepted. **Should** marks a default that can be changed with a written rationale.
+These rules apply from the first executable line of Friday Harness. **Must** marks a requirement for a change to be accepted. **Should** marks a default that can be changed with a written rationale.
 
 ## 1. Test first
 

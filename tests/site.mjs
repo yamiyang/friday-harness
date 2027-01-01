@@ -123,3 +123,10 @@ test('the Psyche illustration isolates a single pulse and its eight-minute half-
   assert.equal(contribution('interrupted', 0), -35)
   assert.equal(contribution('interrupted', 16), -8.75)
 })
+
+test('the execution engine is Friday Harness and keeps its canonical deep link',()=>{
+  const engine=JSON.parse(read('scripts/site/projects.json'))[0]
+  assert.equal(engine.name,'Harness')
+  assert.equal(engine.id,'agent')
+  assert.match(page,/Friday — Harness/)
+})

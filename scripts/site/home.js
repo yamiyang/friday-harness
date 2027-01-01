@@ -131,12 +131,12 @@ function drawDevice(p, x, y, w, h) {
   p.host.config.canvas.dataset.power = s.device?.frame?.dataset.power || 'on'
   p.host.config.canvas.dataset.speed = s.speed
   if (s.split) {
-    const pw = clamp(0.19 * a, 76, 146)
+    const pw = clamp(0.19 * a, 102, 146)
     for (const [i, id] of ['Chat', 'Being', 'Agent'].entries()) {
       const py = cy + [-0.185, 0.055, 0.26][i] * a
       const px = Math.min(x + w - pw - 10, x + w / 2 + 0.2 * a)
       p.line(px - a * 0.055, py, px, py, '#fff')
-      p.button('pin-' + id.toLowerCase(), id, px, py - 18, pw, 36, {
+      p.button('pin-' + id.toLowerCase(), id === 'Agent' ? 'Harness' : id, px, py - 18, pw, 36, {
         background: '#fff',
         right: 'link',
         size: mobile ? 13 : 16,

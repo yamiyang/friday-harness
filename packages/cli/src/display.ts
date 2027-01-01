@@ -152,7 +152,7 @@ export function display(io: ConsoleIO, quiet: boolean, verbose: boolean, apiKey:
         CONTEXT_LIMIT: 'The request does not fit in the context. Shorten it and try again.',
         budget_exhausted: 'Output token budget exhausted before the agent finished.',
       }
-      return paint(31, 'FridAI failed · ' + (messages[reason] ?? reason)) + '\n'
+      return paint(31, 'Friday Harness failed · ' + (messages[reason] ?? reason)) + '\n'
     },
   }
 }

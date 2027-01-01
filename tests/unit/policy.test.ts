@@ -58,7 +58,7 @@ test('a saved mode survives a new process and stays private to the account', () 
   })
   expect(readdirSync(home + '/.friday')).toEqual(['local-body.json'])
 })
-test('each Being keeps its own mode and none inherits the setting of Friday Agent', () => {
+test('each Being keeps its own mode and none inherits the setting of Friday Harness', () => {
   const home = directory()
   saveLocalPolicy(home, { relationship: 'private' })
   for (const name of ['River', '小满', '../River', '']) {
@@ -205,6 +205,7 @@ function setup(policy?: LocalPolicy) {
 }
 test('body mode shows and saves each relationship without a model profile', async () => {
   const { io, run } = setup()
+  expect((await run('help', 'body', 'mode')).out).toContain('Friday Harness')
   expect((await run('body', 'mode')).out).toMatch(/^shared\nSensitive/)
   expect((await run('body', 'mode', 'private')).out).toMatch(/^private\nEvery action runs without/)
   expect(io.savePolicy).toHaveBeenLastCalledWith({ relationship: 'private' }, undefined, undefined)
@@ -220,7 +221,7 @@ test('body mode shows and saves each relationship without a model profile', asyn
   vi.setSystemTime(7200000)
   expect((await run('body', 'mode')).out).toContain('The lease has ended')
 })
-test('body mode names one Being and leaves Friday Agent alone', async () => {
+test('body mode names one Being and leaves Friday Harness alone', async () => {
   const { io, run } = setup()
   expect((await run('body', 'mode', 'private', '--being', '小满')).out).toMatch(
     /^小满 · private\nEvery action runs without/,

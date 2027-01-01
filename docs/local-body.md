@@ -19,7 +19,7 @@ Try asking Friday to create a new `hello.txt` with the text `Hello, world!`. Thi
 
 ## Choose how much access to lend
 
-You own this computer. Lend it to Friday Agent and to each Being separately. Everyone starts out shared.
+You own this computer. Lend it to Friday Harness and to each Being separately. Everyone starts out shared.
 
 ```sh
 friday body mode
@@ -39,11 +39,11 @@ friday body mode none --being River --body build
 | `shared` | Sensitive actions | When you choose another mode |
 | `borrowed` | Every action, including reads | After the lease, from 1 to 720 hours |
 
-Without `--being` the command sets the mode for Friday Agent, which is the `friday` command itself. With `--being` it sets the mode for the Being with that exact name in `friday-being` and the personal edition of Friday Chat. No Being inherits another setting, including the one for Friday Agent. The command does not check that the name exists.
+Without `--being` the command sets the mode for Friday Harness, which is the `friday` command itself. With `--being` it sets the mode for the Being with that exact name in `friday-being` and the personal edition of Friday Chat. No Being inherits another setting, including the one for Friday Harness. The command does not check that the name exists.
 
-A Being can hold several Bodies at once. Add `--body NAME` to lend any entry from `friday body list`. Every Body except LocalBody starts at `none`. The choice belongs to the exact destination, so pointing the same name at another host closes access again. Friday Agent itself selects one target per run, so `--body` needs `--being` for anything but `local`.
+A Being can hold several Bodies at once. Add `--body NAME` to lend any entry from `friday body list`. Every Body except LocalBody starts at `none`. The choice belongs to the exact destination, so pointing the same name at another host closes access again. Friday Harness itself selects one target per run, so `--body` needs `--being` for anything but `local`.
 
-Modes survive restarts. Friday Agent uses `~/.friday/local-body.json`. Each Being has its own file in `~/.friday/local-body/`, named by a digest of its name. Choices for other Bodies live in `~/.friday/body-access/`. Each host issues a new runtime grant from the saved mode. A running `friday` session keeps the grant it started with.
+Modes survive restarts. Friday Harness uses `~/.friday/local-body.json`. Each Being has its own file in `~/.friday/local-body/`, named by a digest of its name. Choices for other Bodies live in `~/.friday/body-access/`. Each host issues a new runtime grant from the saved mode. A running `friday` session keeps the grant it started with.
 
 An ended lease never turns back into shared access. `friday run` and `friday chat` stop with `BODY_LEASE_EXPIRED` until you renew it or choose another mode. An invalid file, a symbolic link or a file that other accounts can write stops the session with `INVALID_LOCAL_POLICY`. Saving a mode replaces the file. `--trust` skips confirmations for one invocation and cannot extend a lease. File tools stay inside the project in every mode. Host commands do not.
 

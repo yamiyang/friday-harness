@@ -1,6 +1,6 @@
-# Friday Agent SDK
+# Friday Harness SDK
 
-Friday Agent V3.1 exposes an ESM API for Node.js 22.18 and later. The standalone package includes TypeScript declarations and the Body adapters. It has no npm runtime dependencies.
+Friday Harness V3.1 exposes an ESM API for Node.js 22.18 and later. The standalone package includes TypeScript declarations and the Body adapters. It has no npm runtime dependencies.
 
 Build and verify the archive with `pnpm pack:sdk`. Install it in your application with `npm install --ignore-scripts /path/to/fridai-sdk.tgz`. Use the archive from a trusted build of Friday. The CLI is distributed separately.
 
@@ -200,7 +200,7 @@ await link.release()
 - `transfer(name, relationship, hours?, body?)` accepts `none`, `private`, `shared` or `borrowed`. The Body defaults to `local`. Only `borrowed` takes a lease, from 1 to 720 hours. Invalid input throws `INVALID_LOCAL_POLICY` and an unknown Body throws `BODY_NOT_FOUND`. Neither saves anything.
 - `connect(name, recipient, trust?)` serves one agent. Call `grant(session)` before each turn. A changed transfer replaces only that Body's grant. With nothing lent it returns undefined. An unreadable policy or registry throws.
 
-Each pair of agent and Body has an independent transfer. LocalBody starts out shared and every other Body starts out closed. A saved choice belongs to the exact destination, so a name reused for another host grants nothing. Pass `undefined` as the name for Friday Agent. Hosts can set `enabled: false` or `exec: false`, and no transfer overrides them. Set `FRIDAY_BODY_EXEC=1` in `env` to offer a terminal on the other Bodies. Never let a model reach `transfer`.
+Each pair of agent and Body has an independent transfer. LocalBody starts out shared and every other Body starts out closed. A saved choice belongs to the exact destination, so a name reused for another host grants nothing. Pass `undefined` as the name for Friday Harness. Hosts can set `enabled: false` or `exec: false`, and no transfer overrides them. Set `FRIDAY_BODY_EXEC=1` in `env` to offer a terminal on the other Bodies. Never let a model reach `transfer`.
 
 With LocalBody alone the tools keep their usual arguments. Otherwise every file and terminal tool takes a required `body` name, and each call follows the relationship of the Body it names. `combineBodyGrants` builds the same kind of set from grants you issue yourself. The model sees names and a general description, never an address.
 

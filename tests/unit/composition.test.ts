@@ -587,7 +587,7 @@ test('only authorized instructions enter the system message, without leading whi
     }).run('q')
   }
   expect(inputs[0]?.system).toBe('hello')
-  expect(inputs[1]?.system).toMatch(/FridAI.*\n[\s\S]*\nhello$/)
+  expect(inputs[1]?.system).toMatch(/Friday Harness.*\n[\s\S]*\nhello$/)
 })
 test('changing a provider name mid-call cannot promote data to privileged instructions', async () => {
   const { provider, inputs } = mock()

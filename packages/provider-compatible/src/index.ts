@@ -10,6 +10,7 @@ export interface CompatibleOptions {
   allowTextStop?: boolean
   tokenParameter?: 'max_tokens' | 'max_completion_tokens'
   allowInsecureHTTP?: boolean
+  retryRejected?: boolean
   transport?: typeof fetch
 }
 
@@ -243,7 +244,8 @@ export function openAICompatible(options: CompatibleOptions): ModelProvider {
     let received = false
     try {
       deadline.throwIfAborted()
-      const send = (effort?: ChatInput['reasoningEffort']) =>
+      let attempts = 0
+      const request = (effort?: ChatInput['reasoningEffort']) =>
         headers(
           transport(url, {
             method: 'POST',
@@ -262,12 +264,25 @@ export function openAICompatible(options: CompatibleOptions): ModelProvider {
           }),
           deadline,
         )
+      // A transport failure may already have billed the request. Retry only explicit
+      // rate-limit or unavailable responses before any model output is consumed.
+      async function send(effort?: ChatInput['reasoningEffort']): Promise<Response> {
+        attempts++
+        const response = await request(effort)
+        if (options.retryRejected && attempts < 3 && [429, 503].includes(response.status)) {
+          if (response.body) release(response.body)
+          await new Promise((resolve) => setTimeout(resolve, 100 * attempts))
+          deadline.throwIfAborted()
+          return send(effort)
+        }
+        return response
+      }
       const effort = acceptsEffort ? input.reasoningEffort : undefined
       let response = await send(effort)
       received = true
       deadline.throwIfAborted()
       // Retry only an explicit parameter rejection before inference. Both requests share one deadline.
-      if (effort && (response.status === 400 || response.status === 422)) {
+      if (attempts < 3 && effort && (response.status === 400 || response.status === 422)) {
         const reason = await response.text()
         if (
           !/reasoning_effort/i.test(reason) ||

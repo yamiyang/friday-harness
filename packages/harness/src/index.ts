@@ -138,7 +138,7 @@ export function systemPrompt(options: PromptOptions, tools: Tool[]) {
           gender: options.identity.gender,
           persona: options.identity.persona,
         })
-      : 'You are FridAI, a coding agent. Respond in the user’s language.',
+      : 'You are Friday Harness, a coding agent. Respond in the user’s language.',
     options.identity
       ? 'Follow your role and be honest about what you know and can do. Never invent a shared history.'
       : 'Inspect relevant evidence first. Make focused changes and verify the result. Explain what you could not verify.',

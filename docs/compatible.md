@@ -52,7 +52,8 @@ Omit `grants` for a text-only request. Grant `fs.read` only for a trusted projec
 | `stream` | Defaults to false. Streaming requests include `stream_options.include_usage`. By default the gateway must support SSE and terminate with `[DONE]`. |
 | `allowTextStop` | SDK option, disabled by default. For plain text with an explicit `finish_reason` of `stop`, accept a clean end of stream without `[DONE]`. If the socket stays open, wait up to one second for usage and a terminal event. Missing usage costs the reserved amount. Tool calls still require a complete `[DONE]` event. |
 | `tokenParameter` | Defaults to `max_completion_tokens`. Also accepts `max_tokens`. |
-| `timeoutMs` | Per attempt, including body reads. Defaults to 60,000 ms. The adapter enforces the deadline even when the transport ignores cancellation. A stalled transport cleanup cannot block a completed result. |
+| `timeoutMs` | One deadline across all attempts, including body reads. Defaults to 60,000 ms. The adapter enforces the deadline even when the transport ignores cancellation. A stalled transport cleanup cannot block a completed result. |
+| `retryRejected` | Opt in to retries on HTTP 429 and 503 before output starts. Up to three requests share the same deadline, including any retry without reasoning effort. Backoff is 100 ms after attempt one and 200 ms after attempt two. A disconnect, timeout or partial stream never triggers automatic replay. |
 | `allowInsecureHTTP` | HTTP is allowed on localhost, 127.0.0.1 and ::1. Enabling this flag also permits plain HTTP elsewhere and exposes credentials in transit. |
 | `transport` | Optional trusted replacement for Node fetch. It receives the authorization header. Tests inject synthetic responses. |
 

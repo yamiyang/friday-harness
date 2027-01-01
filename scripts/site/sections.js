@@ -120,8 +120,8 @@ export function features(p) {
   y =
     p.para(
       p.t(
-        'Agent 给它思考和行动的能力。Being 让它有自己的生活。你们在 Chat 里见面。',
-        'Agent handles reasoning and action. Being has its own memories and daily rhythm. Chat is where you meet.',
+        'Harness 给它思考和行动的能力。Being 让它有自己的生活。你们在 Chat 里见面。',
+        'Harness handles reasoning and action. Being has its own memories and daily rhythm. Chat is where you meet.',
       ),
       x,
       y + 12,

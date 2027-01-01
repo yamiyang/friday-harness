@@ -251,7 +251,7 @@ test('system instructions reflect the selected Body and granted tools across a t
   const first = messages[0][0]
   expect(first.role).toBe('system')
   for (const value of [
-    'FridAI',
+    'Friday Harness',
     'configured Body',
     'fs_read',
     'Only edit tests.',
@@ -484,10 +484,10 @@ test('a session owns its identity, pinned memory and granted instructions withou
   expect(one.content).toContain('Glossary')
   expect(one.content).toContain('Define abbreviations.')
   expect(one.content).toContain('No tools are available')
-  expect(one.content).not.toMatch(/FridAI|A second note|Use tables|Who are you/)
+  expect(one.content).not.toMatch(/Friday Harness|A second note|Use tables|Who are you/)
   expect(two.content).toContain('Bo')
   expect(two.content).toContain('Use tables.')
-  expect(two.content).not.toMatch(/Sal|nonbinary|jade|FridAI/)
+  expect(two.content).not.toMatch(/Sal|nonbinary|jade|Friday Harness/)
 })
 
 test('SDK hosts share the same sensitive-operation policy as the CLI', () => {

@@ -279,7 +279,9 @@ async function eventsOf(port: ReturnType<typeof openAICompatible>, data: ChatInp
 }
 test('parallel tool calls are offered one action per step without another request', async () => {
   const http = transport({
-    choices: [{ message: { content: null, tool_calls: [call, secondCall] }, finish_reason: 'tool_calls' }],
+    choices: [
+      { message: { content: null, tool_calls: [call, secondCall] }, finish_reason: 'tool_calls' },
+    ],
     usage: json.usage,
   })
   const port = openAICompatible({ ...config, transport: http })
@@ -323,7 +325,9 @@ test('streamed parallel tool calls accumulate independently by index', async () 
       tool_calls: [{ ...call, index: 0, function: { name: 'fs_read', arguments: '{"pa' } }],
     }) +
     chunk({
-      tool_calls: [{ ...secondCall, index: 1, function: { name: 'fs_read', arguments: '{"path":' } }],
+      tool_calls: [
+        { ...secondCall, index: 1, function: { name: 'fs_read', arguments: '{"path":' } },
+      ],
     }) +
     chunk({ tool_calls: [{ index: 0, function: { arguments: 'th":"VERSION"}' } }] }) +
     chunk({ tool_calls: [{ index: 1, function: { arguments: '"README"}' } }] }, 'tool_calls') +
@@ -387,8 +391,7 @@ test('queued calls are evicted after the bounded window', async () => {
       })
     },
   })
-  for (let i = 0; i < 65; i++)
-    await eventsOf(port, { ...withTools, id: 'model-' + i, history: [] })
+  for (let i = 0; i < 65; i++) await eventsOf(port, { ...withTools, id: 'model-' + i, history: [] })
   const after = await eventsOf(port, {
     ...withTools,
     id: 'model-end',
@@ -991,4 +994,37 @@ test('unrelated validation errors do not trigger further requests', async () => 
   ).toMatchObject([{ code: 'http_400' }])
   expect(http).toHaveBeenCalledOnce()
   expect(JSON.parse(String(http.mock.calls[0]![1]!.body)).reasoning_effort).toBe('low')
+})
+
+test('bounded backoff repeats rejected requests within one deadline without adding messages', async () => {
+  const http = transport(json)
+    .mockResolvedValueOnce(new Response(null, { status: 429 }))
+    .mockResolvedValueOnce(new Response('busy', { status: 503 }))
+  expect((await collect({ ...config, transport: http, retryRejected: true })).at(-1)?.type).toBe(
+    'completed',
+  )
+  expect(http).toHaveBeenCalledTimes(3)
+  expect(new Set(http.mock.calls.map(([, init]) => init!.signal)).size).toBe(1)
+  expect(new Set(http.mock.calls.map(([, init]) => init!.body)).size).toBe(1)
+})
+test('rejection attempts and reasoning fallback share a cap; ambiguous failures never replay', async () => {
+  const http = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response('unsupported reasoning_effort', { status: 400 }))
+    .mockImplementation(async () => new Response('busy', { status: 503 }))
+  expect(
+    await collect(
+      { ...config, transport: http, retryRejected: true },
+      { ...input, reasoningEffort: 'high' },
+    ),
+  ).toMatchObject([{ code: 'http_503' }])
+  expect(http).toHaveBeenCalledTimes(3)
+  const lost = vi.fn<typeof fetch>().mockRejectedValue(Error())
+  await collect({ ...config, transport: lost, retryRejected: true })
+  expect(lost).toHaveBeenCalledOnce()
+})
+test('abort prevents another rejected request from being sent', async () => {
+  const http = transport(json).mockResolvedValueOnce(new Response(null, { status: 503 }))
+  await collect({ ...config, timeoutMs: 5, transport: http, retryRejected: true })
+  expect(http).toHaveBeenCalledOnce()
 })

@@ -37,7 +37,7 @@ try {
     version,
     type: 'module',
     engines,
-    description: 'Friday Agent SDK with composable model, context and tool providers for Node.js',
+    description: 'Friday Harness SDK with composable model, context and tool providers for Node.js',
     exports: { '.': entry('agent'), './body': entry('body'), './a2a': entry('a2a') },
     repository: { type: 'git', url: 'git+https://github.com/yamiyang/friday.git' },
     license: 'UNLICENSED',

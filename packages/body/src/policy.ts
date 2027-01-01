@@ -13,7 +13,7 @@ export type LocalPolicy =
 export const maxLeaseHours = 720
 const invalid = () => Error('INVALID_LOCAL_POLICY')
 // The owner lends the Body to each Being separately. Without a name the setting
-// belongs to Friday Agent. One file each keeps concurrent changes independent.
+// belongs to Friday Harness. One file each keeps concurrent changes independent.
 // Other Bodies are keyed by their destination, so a reused name grants nothing.
 function locate(home: string, being?: string, body?: BodyTarget) {
   const dir = join(home, '.friday')

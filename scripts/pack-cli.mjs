@@ -22,7 +22,7 @@ try {
     name: 'fridai',
     version,
     description:
-      'FridAI coding agent CLI for OpenAI-compatible models with local projects, Docker and SSH workspaces',
+      'Friday Harness coding agent CLI for OpenAI-compatible models with local projects, Docker and SSH workspaces',
     type: 'module',
     engines,
     bin,

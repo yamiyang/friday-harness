@@ -8,7 +8,7 @@ One worker owns one disposable Linux container and one session. The Brain runs t
 
 ## Try it on one Linux host
 
-Use the same FridAI build on both ends, Node.js 22.18 or newer, and a local Linux Docker Engine. The worker invokes the Docker CLI from a fixed system path with the default local socket. The worker account must already be authorized for that daemon. Run on a dedicated host you trust. Never expose the daemon or mount its socket in the container.
+Use the same Friday Harness build on both ends, Node.js 22.18 or newer, and a local Linux Docker Engine. The worker invokes the Docker CLI from a fixed system path with the default local socket. The worker account must already be authorized for that daemon. Run on a dedicated host you trust. Never expose the daemon or mount its socket in the container.
 
 The following Bash session prepares the same pinned Alpine image used by CI. It has BusyBox and no project files. For a different toolchain, supply a trusted local Linux image with no declared volumes, secrets or health checks. It must support UID 65534, /bin/sleep, /bin/sh, dirname, mkdir and cat. Review image contents and metadata before use.
 
