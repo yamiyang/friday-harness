@@ -6,8 +6,8 @@ import {
   type Plugin,
   type ChatInput,
   type FridayOptions,
-} from 'fridai-sdk'
-import { LocalBody, needsReview } from 'fridai-sdk/body'
+} from '@kinyo/harness'
+import { LocalBody, needsReview } from '@kinyo/harness/body'
 import {
   createClient,
   createHttpServer,
@@ -17,7 +17,7 @@ import {
   httpTransport,
   memoryTasks,
   type AgentCard,
-} from 'fridai-sdk/a2a'
+} from '@kinyo/harness/a2a'
 assert.equal(typeof LocalBody, 'function')
 assert.equal(typeof needsReview, 'function')
 

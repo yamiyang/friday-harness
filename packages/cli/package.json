@@ -1,6 +1,6 @@
 {
   "name": "@friday/cli",
-  "version": "3.1.0",
+  "version": "3.3.0-alpha.10",
   "private": true,
   "type": "module",
   "exports": {
@@ -15,7 +15,6 @@
     "@friday/body": "workspace:*"
   },
   "bin": {
-    "fridai": "bin/friday.mjs",
     "friday": "bin/friday.mjs"
   }
 }

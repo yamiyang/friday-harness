@@ -69,8 +69,8 @@ function usage(key: string) {
   return [
     'Usage: friday ' + (key ? 'body ' : '') + '<command> [options]',
     ...list,
-    'Friday Harness uses LocalBody in the current directory by default. Both command names share settings.',
-    'Aliases include fridai init, fridai doctor, fridai run and fridai chat.',
+    'Friday Harness uses LocalBody in the current directory by default.',
+    'Install friday-harness or @kinyo/harness. Both use the friday command.',
     'Use friday help <command>, -h or --help. Use -V or --version for the version.',
     'Model calls can incur charges. Routine edits and simple inspections like ls, pwd and git status run automatically. Other commands prompt by default.',
     '',

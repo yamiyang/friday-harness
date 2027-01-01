@@ -1,4 +1,6 @@
 // Stage only the compiled runtime closure. Preserve the worker URL relative to body/ssh.js.
+import { addCLI } from './pack-cli.mjs'
+import { packPair } from './pack-pair.mjs'
 import { execFileSync } from 'node:child_process'
 import {
   copyFileSync,
@@ -22,18 +24,24 @@ const modules = [
   'provider-compatible',
   'runtime',
 ]
-const output = resolve('dist/sdk')
+const output = resolve('dist')
 mkdirSync(output, { recursive: true })
 const stage = mkdtempSync(join(output, 'stage-'))
 try {
-  const { engines } = JSON.parse(readFileSync('package.json', 'utf8'))
-  const { version } = JSON.parse(readFileSync('packages/agent/package.json', 'utf8'))
+  const { engines, name, version } = JSON.parse(readFileSync('package.json', 'utf8'))
+  const cli = JSON.parse(readFileSync('packages/cli/package.json', 'utf8'))
+  if (
+    cli.version !== version ||
+    JSON.parse(readFileSync('packages/agent/package.json', 'utf8')).version !== version
+  )
+    throw Error('Align CLI, SDK and release versions')
   const entry = (name) => ({
     types: './' + name + '/index.d.ts',
     default: './' + name + '/index.js',
   })
   const manifest = {
-    name: 'fridai-sdk',
+    name,
+    bin: cli.bin,
     version,
     type: 'module',
     engines,
@@ -43,7 +51,7 @@ try {
     license: 'UNLICENSED',
   }
   writeFileSync(join(stage, 'package.json'), JSON.stringify(manifest, null, 2) + '\n')
-  copyFileSync('docs/sdk.md', join(stage, 'README.md'))
+  copyFileSync('README.md', join(stage, 'README.md'))
   for (const name of modules) {
     const root = join('packages', name)
     mkdirSync(join(stage, name))
@@ -61,12 +69,10 @@ try {
     }
   }
   copyFileSync('packages/body/dist/worker.mjs', join(stage, 'body/worker.mjs'))
-  const packed = execFileSync(
-    'npm',
-    ['pack', '--offline', '--json', '--ignore-scripts', '--pack-destination', output],
-    { cwd: stage, encoding: 'utf8' },
-  )
-  const archive = join(output, JSON.parse(packed)[0].filename)
+  await addCLI(stage, cli.bin)
+  const archive = join(output, 'kinyo-harness-' + version + '.tgz')
+  packPair(stage, manifest, archive)
+  execFileSync(process.execPath, ['scripts/check-package.mjs', archive], { stdio: 'inherit' })
   execFileSync(process.execPath, ['scripts/check-sdk.mjs', archive], { stdio: 'inherit' })
   console.log(archive)
 } finally {

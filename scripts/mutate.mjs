@@ -47,6 +47,7 @@ try {
     'tsconfig.base.json',
     'vitest.config.ts',
     'tests/unit',
+    'tests/fixtures',
     'packages',
     'package.json',
   ]) {

@@ -98,9 +98,8 @@ test('streamed CLI sessions persist local files but isolate conversation history
 })
 
 import { readFileSync } from 'node:fs'
-test('both workspace commands share a single executable', () => {
+test('both npm names expose only the official workspace command', () => {
   const { bin } = JSON.parse(readFileSync('packages/cli/package.json', 'utf8'))
-  expect(Object.keys(bin).sort()).toEqual(['fridai', 'friday'])
-  expect(bin.fridai).toBe(bin.friday)
-  expect(readFileSync('packages/cli/' + bin.fridai, 'utf8')).toMatch(/^#!\/usr\/bin\/env node/)
+  expect(Object.keys(bin).sort()).toEqual(['friday'])
+  expect(readFileSync('packages/cli/' + bin.friday, 'utf8')).toMatch(/^#!\/usr\/bin\/env node/)
 })

@@ -1,6 +1,6 @@
 # Friday Harness
 
-Friday is a coding agent for Node.js 22.18+ on macOS and Linux. Both `friday` and `fridai` run the same CLI. Use a trusted project directory.
+Friday is a coding agent for Node.js 22.18+ on macOS and Linux. Both npm packages expose `friday`. Use a trusted project directory.
 
 ## First run
 

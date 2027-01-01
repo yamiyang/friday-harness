@@ -302,7 +302,7 @@ test('a default local SDK reads an actual project file through the standard requ
   const app = createFriday({ ...opts, transport, grants: ['fs.read'] })
   expect(app.body.id).toMatch(/^local@1:/)
   const result = await app.run('read')
-  expect(JSON.parse(result.history[0]!.result)).toHaveProperty('name', 'friday')
+  expect(JSON.parse(result.history[0]!.result)).toHaveProperty('name', '@kinyo/harness')
   expect(result.manifest.tools.map((t) => t.name)).toEqual(['fs.read'])
 })
 test('a tool-free probe never opens a local root', async () => {

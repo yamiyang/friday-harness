@@ -60,9 +60,9 @@ test('match the attempt, charge once, ignore late responses', () => {
 })
 test('invalid command order and bounds', () => {
   expect(() => decide(initial(), { type: 'claim' })).toThrow('INVALID_STATE')
-  expect(
-    decide(initial(), { ...begin, limits: { ...begin.limits, steps: 0 } }).name,
-  ).toBe('step_limit_reached')
+  expect(decide(initial(), { ...begin, limits: { ...begin.limits, steps: 0 } }).name).toBe(
+    'step_limit_reached',
+  )
   for (const limits of [{ tokens: 3 }, { reserve: 0 }])
     expect(decide(initial(), { ...begin, limits: { ...begin.limits, ...limits } }).name).toBe(
       'budget_exhausted',
@@ -96,4 +96,18 @@ test('retry increments the same pending call once and stops at the configured bo
   expect(retry.pending).toMatchObject({ id: error.id, started: false, attempt: 2 })
   const last = evolve(retry, decide(retry, { type: 'claim' }))
   expect(evolve(last, decide(last, { ...error, attempt: 2 })).status).toBe('failed')
+})
+
+test('compaction can only spend the unreserved integer balance of a claimed model call', () => {
+  const queued = start()
+  const spend = (usage: number) => ({ type: 'spend', usage }) as const
+  expect(() => decide(queued, spend(1))).toThrow('INVALID_STATE')
+  const claimed = evolve(queued, decide(queued, { type: 'claim' }))
+  for (const usage of [Number.NaN, -1, 0.1, 7]) {
+    expect(() => decide(claimed, spend(usage))).toThrow('INVALID_STATE')
+  }
+  const full = evolve(claimed, decide(claimed, spend(6)))
+  expect(full).toMatchObject({ used: 6, reserved: 4 })
+  expect(decide(full, spend(0))).toMatchObject({ changes: { used: 6 } })
+  expect(() => decide(full, spend(1))).toThrow('INVALID_STATE')
 })

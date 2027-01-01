@@ -21,6 +21,16 @@ Chat bundles Being. Being runs tasks through Harness. You can start at any layer
 
 ## Quick start
 
+After the first [npm prerelease](docs/releasing.md), install **one** of these packages. Until then, use the build instructions below.
+
+```sh
+npm install -g friday-harness@next
+# or
+npm install -g @kinyo/harness@next
+```
+
+Both install `friday`. The `friday-harness` package forwards to the same version of `@kinyo/harness`. The same package exports the Node.js SDK, `/body` and `/a2a`. Remove the previous global package before switching names to avoid a command conflict.
+
 On macOS or Linux, use Node.js 22.23.2 and pnpm 11.20.0. Set `FRIDAY_BASE_URL`, `FRIDAY_MODEL`, and `FRIDAY_API_KEY` for an [OpenAI-compatible endpoint](docs/compatible.md), or use your existing Friday profile.
 
 ```sh
@@ -30,7 +40,7 @@ pnpm install --frozen-lockfile --ignore-scripts
 pnpm start
 ```
 
-Try **“Check git status and explain what changed.”** Type `/exit` to quit. For a global install, follow the [CLI guide](docs/cli.md#install-the-package). The `friday` and `fridai` commands share one profile.
+Try **“Check git status and explain what changed.”** Type `/exit` to quit. For a global install, follow the [CLI guide](docs/cli.md#install-the-package).
 
 > **Shared LocalBody by default.** Use `friday chat --no-body` to disable workspace access. Ordinary edits persist in the current project. Files the model reads can reach your provider. Sensitive operations require approval. An approved shell command runs with your account permissions. [Review the boundaries](docs/local-body.md).
 

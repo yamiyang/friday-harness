@@ -6,52 +6,42 @@ The CLI runs the headless SDK in the same Node.js process. A model endpoint can 
 
 ## Install from GitHub Actions
 
-Use Node.js 22.18 or later. Choose a **FridAI CI build** on the [GitHub Releases page](https://github.com/yamiyang/friday/releases). Run the installation command shown on that build. Alternatively, download its `fridai.tgz` and `fridai.tgz.sha256` assets into the same directory and verify them before installing.
+Use Node.js 22.18 or later. Download a verified build from [GitHub Releases](https://github.com/yamiyang/friday/releases). A manual [CI install link](https://github.com/yamiyang/friday/actions/workflows/ci-install.yml) provides the archive and checksum without publishing to npm.
 
 ```sh
-shasum -a 256 -c fridai.tgz.sha256
-npm install -g --ignore-scripts ./fridai.tgz
-fridai --help
+shasum -a 256 -c kinyo-harness.tgz.sha256
+npm install -g --ignore-scripts ./kinyo-harness.tgz
 friday --help
 ```
-
-Each pre-release is pinned to a successful main build. The URL includes the Actions run ID, so use a new build link when upgrading. This installation method needs no npm registry credentials.
-
-Maintainers can create a link after **Friday Core** passes on main. Start [FridAI CI install link](https://github.com/yamiyang/friday/actions/workflows/ci-install.yml) manually on main. It downloads the verified artifact for the same commit, creates a pre-release named `ci-<run-id>`, and prints the command in the run summary. It never publishes to npm or replaces a stable release.
 
 ## Install the package
 
-The `fridai` npm package provides both `fridai` and `friday`. Both commands use a single executable and share `~/.friday/config.json`. Existing profiles and `FRIDAY_*` variables keep working.
+After the first prerelease, choose `npm install -g friday-harness@next` or `npm install -g @kinyo/harness@next`. Both provide the same `friday` command and SDK. Remove an older global CLI before switching. Keep your existing `~/.friday/config.json` and `FRIDAY_*` variables.
 
-To build an installable archive from this checkout on macOS or Linux, run the following commands from the workspace root with Node.js 22.23.2 and pnpm 11.20.0.
+To build directly from this checkout:
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
-pnpm pack:cli
-npm install -g --ignore-scripts ./dist/fridai-3.1.0.tgz
-fridai --help
+pnpm pack:npm
+npm install -g --offline --ignore-scripts ./dist/npm/kinyo-harness.tgz
 friday --help
 ```
 
-If you already have the archive, install it with `npm install -g` and the path to the file. Check for conflicting commands before installing globally. The archive includes the bundled runtime and needs no private workspace packages. The pack command verifies both names with an offline install in a temporary prefix. It does not publish anything.
-
-New profiles contain `"body": { "type": "local" }`. Keep the generated `body` field unchanged. Older profiles using `hands` remain readable. [Review the default change](local-body.md#sdk-and-upgrades) before using an older profile. Do not specify both. The selected Body lives separately in `~/.friday/bodies.json`. Model profiles never load executable adapters. The [SDK guide](body.md) covers programmatic Body selection and system instructions.
-
 ## First session
 
-After global installation, start with `fridai init`. To work directly from a checkout, build the local CLI first.
+After global installation, start with `friday init`. To work directly from a checkout, build the local CLI first.
 
 ```sh
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm build
-pnpm exec fridai --help
+pnpm exec friday --help
 ```
 
-Use `pnpm exec fridai` for the local binary. For a shorter command in the current shell, add the workspace binaries to your temporary path.
+Use `pnpm exec friday` for the local binary. For a shorter command in the current shell, add the workspace binaries to your temporary path.
 
 ```bash
 export PATH="$PWD/node_modules/.bin:$PATH"
-fridai init
+friday init
 ```
 
 Edit only `provider.baseURL` and `provider.model` in `~/.friday/config.json`. Include the API version prefix when your provider requires one. Friday appends `/chat/completions`. Choose a model that supports function calling.
@@ -76,15 +66,15 @@ Use `friday chat --docker` for an empty disposable Linux container or `friday ch
 
 | Command | Behavior |
 | --- | --- |
-| `fridai init` | Create a profile using any supplied `FRIDAY_BASE_URL` and `FRIDAY_MODEL` or safe placeholders. Refuse to overwrite an existing file. Create a private directory and request file mode 0600. |
-| `fridai doctor` | Send one tool-free model request with a 64-token output reservation. This checks authentication and model access. It does not validate tool support. |
-| `fridai run "prompt"` | Run a single task. Use `--` before a prompt starting with a dash. |
-| `fridai chat` | Start a multi-turn terminal session. Require a TTY for input, output and diagnostics. |
-| `fridai worker` | Start a loopback Docker worker. No model profile is loaded. |
-| `fridai body <action>` | Manage saved destinations. See [Body selection](commands.md#select-a-workspace). |
-| `fridai help <command>` | Show command-specific usage and accepted flags. |
-| `fridai --version` | Report the installed package version. |
-| `fridai --help` | Print offline help without opening a profile. |
+| `friday init` | Create a profile using any supplied `FRIDAY_BASE_URL` and `FRIDAY_MODEL` or safe placeholders. Refuse to overwrite an existing file. Create a private directory and request file mode 0600. |
+| `friday doctor` | Send one tool-free model request with a 64-token output reservation. This checks authentication and model access. It does not validate tool support. |
+| `friday run "prompt"` | Run a single task. Use `--` before a prompt starting with a dash. |
+| `friday chat` | Start a multi-turn terminal session. Require a TTY for input, output and diagnostics. |
+| `friday worker` | Start a loopback Docker worker. No model profile is loaded. |
+| `friday body <action>` | Manage saved destinations. See [Body selection](commands.md#select-a-workspace). |
+| `friday help <command>` | Show command-specific usage and accepted flags. |
+| `friday --version` | Report the installed package version. |
+| `friday --help` | Print offline help without opening a profile. |
 
 - Choose one of `--local`, `--body NAME`, `--docker`, `--ssh TARGET` and `--remote` on `run` or `chat`. Omitting all selectors uses the selected default.
 - `--remote` selects a configured Docker worker for `run` or `chat`. In chat, use `/reconcile` to inspect a write that was running when its turn reached the time limit. A new prompt cannot replay it.

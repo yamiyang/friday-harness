@@ -176,7 +176,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
     const chat = command === 'chat',
       probe = command === 'doctor'
     if (chat && !io.interactive) {
-      io.error('TTY required for chat. Use fridai run instead.\n')
+      io.error('TTY required for chat. Use friday run instead.\n')
       return 2
     }
     diagnostic = 'CONFIG_IO'
@@ -199,7 +199,7 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
     }
     const provider = raw === undefined ? template(io.env).provider : profile(raw)
     if (raw === undefined && (!io.env.FRIDAY_BASE_URL || !(args.model ?? io.env.FRIDAY_MODEL)))
-      return fail('INVALID_CONFIG', 'Run fridai init or set FRIDAY_BASE_URL and FRIDAY_MODEL.')
+      return fail('INVALID_CONFIG', 'Run friday init or set FRIDAY_BASE_URL and FRIDAY_MODEL.')
     const model = args.model ?? provider.model
     if (new URL(provider.baseURL).hostname === 'gateway.example' || model === 'your-model-id')
       return fail(

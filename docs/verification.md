@@ -16,7 +16,7 @@ The local run passed 982 mock-backed unit tests across 44 executable source file
 | `pnpm checks` | Run acceptance, isolation, replay, architecture, and seeded property checks without collecting coverage |
 | `pnpm mutate` | Run a full baseline, then try direct kernel assertions for each mutation and run the full suite on any survivors |
 | `pnpm pack:sdk` | Install the standalone SDK offline, compile an external TypeScript project and exercise both provider paths |
-| `pnpm pack:cli` | Bundle the `fridai` archive and verify both installed commands offline in a temporary home |
+| `pnpm pack:cli` | Build both npm archives and verify the installed CLI offline in a temporary home |
 | `pnpm demo` | Run the compiled offline SDK through an approval and worker handoff |
 
 Use the pinned toolchain from the [quick start](../README.md#quick-start). The CI workflow installs dependencies first, then starts verification inside a separate Linux network namespace with a clean environment.
@@ -63,7 +63,7 @@ The independent checks include a streamed virtual write with exact approval and 
 | Hidden display controls and incomplete profiles reached unsafe paths | Escape action details, reject placeholders and keep JSON errors structured | 200 |
 | An empty base run ID became a valid derived ID | Validate first and check separate approvals for sequential writes | 202 |
 | A review EOF reopened the prompt and traces lacked timing | End the session safely, show escaped read paths and report elapsed time | 205 |
-| The CLI exposed only `friday` and the original tarball identified a private workspace | Bundle `fridai`, preserve the `friday` alias and verify shared configuration | 206 |
+| The CLI exposed only `friday` and the original tarball identified a private workspace | Bundle a public CLI, preserve the `friday` command and verify shared configuration | 206 |
 
 A separate pseudo-terminal exercise used a temporary home and a local synthetic HTTP gateway. It checked the compiled binary, private profile creation, a probe, JSON mode, streaming chat, write confirmation, read-back, denial and exit. No vendor credentials were used.
 
@@ -121,7 +121,7 @@ The alpha.5 unit gate measured 450 unit tests and 20 executable files. V8 record
 
 ## CI distribution
 
-The main push job uploads `fridai-cli` only after the offline package check, Docker and SSH acceptance tests and kernel mutation gate succeed. The separate manual workflow reads a passing main push for the selected commit and checks the artifact digest before attaching the original tarball and a SHA-256 file to a GitHub pre-release. Its write permission is isolated from compilation and tests. Pull requests do not publish packages.
+The main push job uploads `npm-pair` only after the offline package check, Docker and SSH acceptance tests and kernel mutation gate succeed. The separate manual workflow reads a passing main push for the selected commit and checks the artifact digest before attaching the original tarball and a SHA-256 file to a GitHub pre-release. Its write permission is isolated from compilation and tests. Pull requests do not publish packages.
 
 ## Interpretation
 

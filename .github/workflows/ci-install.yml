@@ -1,4 +1,4 @@
-name: FridAI CI install link
+name: Friday Harness CI install link
 on: [workflow_dispatch]
 permissions: {}
 jobs:
@@ -22,16 +22,8 @@ jobs:
       - name: Download the verified package without rebuilding
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: fridai-cli
+          name: npm-pair
           path: verified
-          run-id: ${{ steps.build.outputs.id }}
-          github-token: ${{ github.token }}
-          digest-mismatch: error
-      - name: Download the verified SDK without rebuilding
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: fridai-sdk
-          path: sdk
           run-id: ${{ steps.build.outputs.id }}
           github-token: ${{ github.token }}
           digest-mismatch: error
@@ -41,33 +33,26 @@ jobs:
           BUILD_ID: ${{ steps.build.outputs.id }}
         run: |
           set -euo pipefail
-          files=(verified/fridai-*.tgz)
-          [[ ${#files[@]} == 1 && -f "${files[0]}" && ! -L "${files[0]}" ]]
-          mv "${files[0]}" fridai.tgz
-          sha256sum fridai.tgz > fridai.tgz.sha256
-          sdk=(sdk/fridai-sdk-*.tgz)
-          [[ ${#sdk[@]} == 1 && -f "${sdk[0]}" && ! -L "${sdk[0]}" ]]
-          mv "${sdk[0]}" fridai-sdk.tgz
-          sha256sum fridai-sdk.tgz > fridai-sdk.tgz.sha256
+          mv verified/kinyo-harness.tgz .
+          sha256sum kinyo-harness.tgz > kinyo-harness.tgz.sha256
           tag="ci-$BUILD_ID"
-          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/fridai.tgz"
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/kinyo-harness.tgz"
           {
-            echo "Verified [FridAI CI build $BUILD_ID]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$BUILD_ID) at $GITHUB_SHA."
+            echo "Verified [Friday Harness CI build $BUILD_ID]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$BUILD_ID) at $GITHUB_SHA."
             echo
-            echo 'Requires Node.js 22.18 or later. Both commands use the same configuration.'
+            echo 'Requires Node.js 22.18 or later. The CLI and SDK share one archive.'
             echo
             echo '~~~sh'
             echo "npm install -g --ignore-scripts $url"
-            echo 'fridai --help'
             echo 'friday --help'
             echo '~~~'
             echo
             echo 'Install the SDK in a Node.js project'
             echo
             echo '~~~sh'
-            echo "npm install --ignore-scripts ${url%/*}/fridai-sdk.tgz"
+            echo "npm install --ignore-scripts $url"
             echo '~~~'
           } > notes.md
-          gh release create "$tag" fridai.tgz fridai.tgz.sha256 fridai-sdk.tgz fridai-sdk.tgz.sha256 --repo "$GITHUB_REPOSITORY" \
-            --target "$GITHUB_SHA" --prerelease --latest=false --title "FridAI CI build $BUILD_ID" --notes-file notes.md
+          gh release create "$tag" kinyo-harness.tgz kinyo-harness.tgz.sha256 --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease --latest=false --title "Friday Harness CI build $BUILD_ID" --notes-file notes.md
           cat notes.md >> "$GITHUB_STEP_SUMMARY"

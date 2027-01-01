@@ -67,7 +67,7 @@ assert.equal(list(), before)
 assert.deepEqual(temps(), existing)
 console.log('Local Docker and real SSH passed scoped file, command, receipt and cleanup checks.')
 
-const home = mkdtempSync('/tmp/fridai-managed-')
+const home = mkdtempSync('/tmp/friday-managed-')
 let requests = 0
 const server = createServer(async (req, res) => {
   let buf = ''

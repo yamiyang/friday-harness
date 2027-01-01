@@ -2,7 +2,7 @@
 
 [Handbook](README.md) / A2A protocol
 
-`fridai-sdk/a2a` lets a Friday host serve and call agents that speak [A2A 1.0](https://a2a-protocol.org). The package has no runtime dependencies and never opens a connection. The host supplies the network, the credentials and the task store.
+`@kinyo/harness/a2a` lets a Friday host serve and call agents that speak [A2A 1.0](https://a2a-protocol.org). The package has no runtime dependencies and never opens a connection. The host supplies the network, the credentials and the task store.
 
 ## Scope
 
@@ -20,7 +20,7 @@ Friday defaults to a Task. A host can opt into a direct unary Message with `crea
 ## Serve an agent
 
 ```js
-import { createHttpServer, createRpc, createTasks, memoryTasks } from 'fridai-sdk/a2a'
+import { createHttpServer, createRpc, createTasks, memoryTasks } from '@kinyo/harness/a2a'
 
 export function serve(card, verifyToken, run) {
   const tasks = createTasks({
@@ -56,7 +56,7 @@ The principal comes only from the transport. A task that belongs to another prin
 ## Call an agent
 
 ```js
-import { createClient, discover, httpTransport } from 'fridai-sdk/a2a'
+import { createClient, discover, httpTransport } from '@kinyo/harness/a2a'
 
 export async function ask(origin, send, token, text) {
   const { url, tenant } = await discover(origin, { send })

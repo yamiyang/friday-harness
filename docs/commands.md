@@ -2,7 +2,7 @@
 
 [Handbook](README.md) / Command line
 
-Both `friday` and `fridai` run the same executable. This guide defines the command grammar for every feature. The [command registry](../packages/cli/src/syntax.ts) owns the usage lines, option allowlists and help text.
+Both npm packages expose `friday`. This guide defines the command grammar for every feature. The [command registry](../packages/cli/src/syntax.ts) owns the usage lines, option allowlists and help text.
 
 ## Grammar
 

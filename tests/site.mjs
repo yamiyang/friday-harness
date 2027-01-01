@@ -37,6 +37,9 @@ test('all layers have distinct architecture descriptions, repositories and worki
     assert.equal(p.repo, 'https://github.com/yamiyang/' + repo)
     assert.ok(p.detail.length >= 2 && p.detail.every((pair) => pair.length === 2))
     for (const link of [p.more, p.guide]) assert.ok(link.startsWith(p.repo + '/blob/main/docs/'))
+    const product = p.id === 'agent' ? 'harness' : p.id
+    assert.equal(p.npm, 'npm install -g friday-' + product + '@next')
+    assert.equal(p.scoped, 'npm install -g @kinyo/' + product + '@next')
     const [clone, change, deps, ...rest] = p.cmd.split('\n')
     assert.equal(clone, 'git clone ' + p.repo + '.git')
     assert.equal(change, 'cd ' + repo)
@@ -48,9 +51,8 @@ test('all layers have distinct architecture descriptions, repositories and worki
         /^(pnpm (start|build|desktop|pack:cli)|npm install -g --ignore-scripts .+tgz)$/,
       )
   }
-  const version = JSON.parse(read('packages/cli/package.json')).version
   assert.ok(
-    projects[0].cmd.endsWith('npm install -g --ignore-scripts ./dist/fridai-' + version + '.tgz'),
+    projects[0].cmd.endsWith('npm install -g --ignore-scripts ./dist/npm/kinyo-harness.tgz'),
   )
   const content = JSON.stringify(projects) + read('scripts/site/sections.js')
   for (const word of [
@@ -124,9 +126,9 @@ test('the Psyche illustration isolates a single pulse and its eight-minute half-
   assert.equal(contribution('interrupted', 16), -8.75)
 })
 
-test('the execution engine is Friday Harness and keeps its canonical deep link',()=>{
-  const engine=JSON.parse(read('scripts/site/projects.json'))[0]
-  assert.equal(engine.name,'Harness')
-  assert.equal(engine.id,'agent')
-  assert.match(page,/Friday — Harness/)
+test('the execution engine is Friday Harness and keeps its canonical deep link', () => {
+  const engine = JSON.parse(read('scripts/site/projects.json'))[0]
+  assert.equal(engine.name, 'Harness')
+  assert.equal(engine.id, 'agent')
+  assert.match(page, /Friday — Harness/)
 })

@@ -2,14 +2,14 @@
 
 Friday Harness V3.1 exposes an ESM API for Node.js 22.18 and later. The standalone package includes TypeScript declarations and the Body adapters. It has no npm runtime dependencies.
 
-Build and verify the archive with `pnpm pack:sdk`. Install it in your application with `npm install --ignore-scripts /path/to/fridai-sdk.tgz`. Use the archive from a trusted build of Friday. The CLI is distributed separately.
+Build and verify the archive with `pnpm pack:npm`. Install it in your application with `npm install --ignore-scripts ./dist/npm/kinyo-harness.tgz`. Use the archive from a trusted build of Friday. Both npm names include the CLI. After publication, install `@kinyo/harness@next` or `friday-harness@next` and use that name consistently in imports.
 
 ## Connect an application to a model
 
 The public `openAICompatible` factory creates a model provider for a host such as Friday Being. It accepts the same compatible options as the CLI runtime.
 
 ```js
-import { createFriday, openAICompatible } from 'fridai-sdk'
+import { createFriday, openAICompatible } from '@kinyo/harness'
 
 const provider = openAICompatible({
   baseURL: process.env.FRIDAY_BASE_URL,
@@ -33,7 +33,7 @@ import {
   type Plugin,
   type Scope,
   type ToolProvider,
-} from 'fridai-sdk'
+} from '@kinyo/harness'
 
 interface Notes {
   index(scope: Readonly<Scope>, signal: AbortSignal): Promise<string>
@@ -111,7 +111,7 @@ Pass `plugins: [notesPlugin(connect)]` in place of `...memory(notes)` and keep t
 
 ## Context and authority
 
-The host controls scope, grants and instruction privileges. Bind private storage to the authorized identity and workspace. Validate access for every lookup, including model-supplied keys. Non-local scopes require an explicit Body or an explicit bodyAccess setting. Import adapters such as `LocalBody`, `connectDocker` and `connectSSH` from `fridai-sdk/body`. Local sessions using only host tools need no project directory.
+The host controls scope, grants and instruction privileges. Bind private storage to the authorized identity and workspace. Validate access for every lookup, including model-supplied keys. Non-local scopes require an explicit Body or an explicit bodyAccess setting. Import adapters such as `LocalBody`, `connectDocker` and `connectSSH` from `@kinyo/harness/body`. Local sessions using only host tools need no project directory.
 
 1. Before each inference, including after a tool result, providers receive the scope, current user text and step ID. The same fragment ID can recur on later steps. IDs must be unique within a provider on each step.
 2. The compiler reserves the base request, then whole required fragments. Current tool history gets the remaining space and gives way when it is short. Whole optional fragments and recent conversation pairs use what is left. Fragments follow descending priority with stable ties. The context estimator counts UTF-16 code units. It does not predict provider billing.
@@ -130,7 +130,7 @@ Use `onToolResult` for committed tool observations and `subscribe` on a single r
 Pass an `archive` to condense old history instead of dropping it. `createContextArchive()` keeps the record in memory. Implement `ContextArchive` to persist it. An archive belongs to one authorized conversation. Supply a new one when that authorization ends. It cannot be combined with `previous`.
 
 ```ts
-import { createContextArchive, createFridaySession } from 'fridai-sdk'
+import { createContextArchive, createFridaySession } from '@kinyo/harness'
 
 const session = createFridaySession({
   provider,
@@ -156,7 +156,7 @@ The engine picks each merge. The model only writes the note. A first note target
 Use `onHistory` to observe `{ size, room, allowed }` after each fitted request. A host can prepare ahead while the conversation is idle or when a turn grows:
 
 ```ts
-import { PREPARE_AT, prepareCompaction } from 'fridai-sdk'
+import { PREPARE_AT, prepareCompaction } from '@kinyo/harness'
 
 const release = new AbortController()
 const prepared = prepareCompaction({
@@ -184,7 +184,7 @@ const prepared = prepareCompaction({
 `bodyTransfers` is the owner's interface for deciding which Bodies an agent may use. It lists them, saves each choice, applies expiry, issues grants and revokes the previous ones. A client only calls it and shows the result.
 
 ```js
-import { bodyTransfers } from 'fridai-sdk'
+import { bodyTransfers } from '@kinyo/harness'
 
 const bodies = bodyTransfers({ home, root, env: process.env })
 bodies.list('River')
@@ -208,7 +208,7 @@ SSH, Docker and remote workers connect on first use. An unreachable one fails th
 
 ## Verify the distribution
 
-`pnpm pack:sdk` installs the built archive offline into a temporary directory and compiles a strict TypeScript consumer against its public exports. That consumer exercises an approved memory write, a refreshed index, a later read and the legacy compatible configuration using synthetic responses. No model credentials are needed.
+`pnpm pack:npm` installs the built archive offline into a temporary directory and compiles a strict TypeScript consumer against its public exports. That consumer exercises an approved memory write, a refreshed index, a later read and the legacy compatible configuration using synthetic responses. No model credentials are needed.
 
 ## Grant access to a Body
 
@@ -221,8 +221,8 @@ An agent can run with no execution environment. Set `bodyAccess: null` to disabl
 | `borrowed`   | Review each action         | Set a future `expiresAt` in epoch milliseconds |
 
 ```js
-import { createBodyAuthority, createFridaySession } from 'fridai-sdk'
-import { LocalBody } from 'fridai-sdk/body'
+import { createBodyAuthority, createFridaySession } from '@kinyo/harness'
+import { LocalBody } from '@kinyo/harness/body'
 
 export async function readProject(provider, root, message) {
   const owner = {
@@ -258,7 +258,7 @@ The owner may set `approval` to `automatic`, `sensitive` or `always`. The sessio
 Pass `verify` when the Body belongs to someone else. Each action that needs review then requires the owner's signature. A `true` from the session callback is not enough.
 
 ```js
-import { createBodyAuthority, ownerReview } from 'fridai-sdk'
+import { createBodyAuthority, ownerReview } from '@kinyo/harness'
 
 export function lend(body, owner, permission, verify, askOwner) {
   const grant = createBodyAuthority(body, owner, Date.now, { verify }).issue(permission)

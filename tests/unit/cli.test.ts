@@ -305,7 +305,7 @@ test('guide new users to init without sending data to placeholder destinations',
   const t = setup(['run', 'hello'])
   t.io.env = {}
   expect(await t.run()).toBe(2)
-  expect(t.errors()).toContain('fridai init')
+  expect(t.errors()).toContain('friday init')
   const unset = setup(
     ['doctor'],
     JSON.stringify({ provider: { ...provider, baseURL: 'https://gateway.example/v1' }, hands }),
@@ -368,13 +368,14 @@ test('EOF while reviewing a write closes chat after rejecting the action', async
   expect(t.io.ask).toHaveBeenCalledTimes(2)
   expect(t.errors()).toContain('denied')
 })
-test('Friday Harness help lists the primary command and its Friday compatibility alias', async () => {
+test('Friday Harness help uses one command for both package names', async () => {
   const t = setup(['--help'])
   expect(await t.run()).toBe(0)
   expect(t.output()).toContain('Friday Harness')
   for (const command of ['init', 'doctor', 'run', 'chat'])
-    expect(t.output()).toContain('fridai ' + command)
-  expect(t.output()).toContain('friday run')
+    expect(t.output()).toContain('friday ' + command)
+  expect(t.output()).toContain('@kinyo/harness')
+  expect(t.output()).toContain('friday-harness')
 })
 
 test('the new profile and the previous profile select the local project', async () => {

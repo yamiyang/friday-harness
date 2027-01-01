@@ -220,6 +220,16 @@ const driver = process.argv[2] === 'webkit' ? webkit : chromium
       await click('lab-agent')
       for (const key of ['being', 'chat', 'agent']) {
         await click('start-' + key)
+        for (const variant of ['npm', 'scoped']) {
+          await click('copy-' + variant)
+          assert.equal(
+            await page.evaluate(() => window.result),
+            'npm install -g ' +
+              (variant === 'npm' ? 'friday-' : '@kinyo/') +
+              (key === 'agent' ? 'harness' : key) +
+              '@next',
+          )
+        }
         await click('copy-install')
         assert.match(
           await page.evaluate(() => window.result),

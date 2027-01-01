@@ -60,7 +60,9 @@
         "skips all confirmations for this session. Only use trusted inputs. Local commands run with your account permissions."
       ]
     ],
-    "cmd": "git clone https://github.com/yamiyang/friday.git\ncd friday\npnpm install --frozen-lockfile --ignore-scripts\npnpm pack:cli\nnpm install -g --ignore-scripts ./dist/fridai-3.1.0.tgz",
+    "npm": "npm install -g friday-harness@next",
+    "scoped": "npm install -g @kinyo/harness@next",
+    "cmd": "git clone https://github.com/yamiyang/friday.git\ncd friday\npnpm install --frozen-lockfile --ignore-scripts\npnpm pack:cli\nnpm install -g --ignore-scripts ./dist/npm/kinyo-harness.tgz",
     "guide": "https://github.com/yamiyang/friday/blob/main/docs/cli.md",
     "legend": "BRAIN / BODY",
     "flow": [
@@ -134,6 +136,8 @@
         "After global installation, run the local clock in a separate terminal for scheduled rest and memory consolidation."
       ]
     ],
+    "npm": "npm install -g friday-being@next",
+    "scoped": "npm install -g @kinyo/being@next",
     "cmd": "git clone https://github.com/yamiyang/friday-being.git\ncd friday-being\npnpm install --frozen-lockfile --ignore-scripts\npnpm start",
     "guide": "https://github.com/yamiyang/friday-being/blob/main/docs/cli.md",
     "legend": "PSYCHE",
@@ -189,6 +193,8 @@
       ],
       ["共享部署", "Shared deployment"]
     ],
+    "npm": "npm install -g friday-chat@next",
+    "scoped": "npm install -g @kinyo/chat@next",
     "cmd": "git clone https://github.com/yamiyang/friday-chat.git\ncd friday-chat\npnpm install --frozen-lockfile --ignore-scripts\npnpm build\npnpm desktop",
     "guide": "https://github.com/yamiyang/friday-chat/blob/main/docs/personal.md",
     "legend": "CONTINUITY",

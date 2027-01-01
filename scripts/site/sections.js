@@ -402,7 +402,7 @@ export function demo(p) {
 }
 export function quickstart(p) {
   const { x, w, margin, stack } = bounds(p)
-  const { name, id, install, guide, cmd, repo } = project(p.s.start)
+  const { name, id, install, guide, cmd, npm, scoped, repo } = project(p.s.start)
   tag(p, x, margin, '03', 'QUICK START')
   const y =
     heading(p, x, margin + 26, w, p.t('从你需要的那一层开始。', 'Start with the layer you need.')) +
@@ -449,6 +449,15 @@ export function quickstart(p) {
     cursor = p.para(text, lx, cursor, rw, 15) + 15
   }
   if (id === 'being') note(p.tr(install[2]) + '  FRIDAY_BASE_URL · FRIDAY_MODEL · FRIDAY_API_KEY')
+  note(
+    p.t(
+      'npm 预览版发布后，任选一个包安装。',
+      'After the first npm prerelease, choose one package.',
+    ),
+  )
+  snippet('npm', npm)
+  snippet('scoped', scoped)
+  note(p.t('现在可直接从源码安装。', 'Build from source today.'))
   snippet('install', cmd)
   if (id === 'agent') {
     note(p.tr(install[2]))

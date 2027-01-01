@@ -1,5 +1,5 @@
 {
-  "name": "friday",
+  "name": "@kinyo/harness",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@11.20.0",
@@ -16,8 +16,10 @@
     "demo": "node examples/demo.mjs",
     "example:compatible": "pnpm build && node examples/compatible.mjs",
     "mutate": "node scripts/mutate.mjs",
-    "pack:sdk": "pnpm build && node scripts/pack-sdk.mjs",
-    "pack:cli": "pnpm build && node scripts/pack-cli.mjs"
+    "pack:sdk": "pnpm pack:npm",
+    "pack:cli": "pnpm pack:npm",
+    "pack:npm": "pnpm build && node scripts/pack-sdk.mjs && node --test tests/npm-pair.mjs",
+    "test:release": "node --experimental-test-coverage --test-coverage-include=scripts/release.mjs --test-coverage-include=scripts/pack-pair.mjs --test-coverage-lines=100 --test-coverage-functions=100 --test-coverage-branches=100 --test tests/release.mjs"
   },
   "devDependencies": {
     "vitest": "5.1.2",
@@ -33,5 +35,6 @@
     "rolldown": "1.6.0",
     "@friday/body": "workspace:*",
     "@friday/a2a": "workspace:*"
-  }
+  },
+  "version": "3.3.0-alpha.10"
 }

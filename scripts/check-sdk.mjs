@@ -5,15 +5,15 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 const archive = resolve(process.argv[2])
-const cwd = mkdtempSync(join(tmpdir(), 'fridai-consumer-'))
+const cwd = mkdtempSync(join(tmpdir(), 'friday-consumer-'))
 try {
   const env = { HOME: cwd, PATH: process.env.PATH, npm_config_cache: join(cwd, 'cache') }
   const run = (bin, ...args) =>
     execFileSync(bin, args, { cwd, env, encoding: 'utf8', timeout: 30000 })
   const manifest = JSON.parse(run('tar', '-xOf', archive, 'package/package.json'))
-  assert.equal(manifest.name, 'fridai-sdk')
+  assert.equal(manifest.name, '@kinyo/harness')
   assert.equal(manifest.dependencies, undefined)
-  assert.equal(manifest.bin, undefined)
+  assert.equal(manifest.bin.friday, 'bin/friday.mjs')
   const files = run('tar', '-tzf', archive)
   assert.match(files, /package\/body\/worker\.mjs/)
   assert.doesNotMatch(files, /\/(cli|testkit|node_modules)\//)

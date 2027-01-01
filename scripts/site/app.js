@@ -117,6 +117,8 @@ async function copy(key) {
   clearNotice()
   const text = {
     init: 'friday init',
+    npm: projects.find((p) => p.id === model.start).npm,
+    scoped: projects.find((p) => p.id === model.start).scoped,
     install: projects.find((p) => p.id === model.start).cmd,
     run: commands[modes.indexOf(model.workspace)],
     clock: 'friday-being start',

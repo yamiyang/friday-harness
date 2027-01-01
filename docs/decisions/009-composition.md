@@ -20,4 +20,4 @@ A mandatory plugin manager would add lifecycle work to a single stateless contex
 
 ## Compatibility and migration
 
-Existing compatible options, session methods, CLI commands and Body envelopes remain supported. The optional description and context fields require no persisted event migration. New manifests identify the V3.1 agent. SDK consumers can install the standalone archive and switch imports to `fridai-sdk` and `fridai-sdk/body`. Friday Chat can keep its pinned source snapshot until its own dependency upgrade. Long-term memory stores, cross-run budgets and independent lifecycles remain application responsibilities.
+Existing compatible options, session methods, CLI commands and Body envelopes remain supported. The optional description and context fields require no persisted event migration. New manifests identify the V3.1 agent. SDK consumers can install the standalone archive and switch imports to `@kinyo/harness` and `@kinyo/harness/body`. Friday Chat can keep its pinned source snapshot until its own dependency upgrade. Long-term memory stores, cross-run budgets and independent lifecycles remain application responsibilities.
