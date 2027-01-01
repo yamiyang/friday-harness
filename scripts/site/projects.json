@@ -2,7 +2,7 @@
   {
     "id": "agent",
     "name": "Harness",
-    "repo": "https://github.com/yamiyang/friday",
+    "repo": "https://github.com/yamiyang/friday-harness",
     "question": ["大脑能做决定，谁有权动手？", "Who can turn a decision into action?"],
     "role": ["大脑与 Body", "Brain & Body"],
     "detail": [
@@ -31,7 +31,7 @@
       ],
       ["终端与工具调用", "CLI and tool calls"]
     ],
-    "more": "https://github.com/yamiyang/friday/blob/main/docs/cli.md#terminal-colors",
+    "more": "https://github.com/yamiyang/friday-harness/blob/main/docs/cli.md#terminal-colors",
     "install": [
       [
         "在本机项目中运行 Harness，或连接隔离的执行环境。",
@@ -62,8 +62,8 @@
     ],
     "npm": "npm install -g friday-harness@next",
     "scoped": "npm install -g @kinyo/harness@next",
-    "cmd": "git clone https://github.com/yamiyang/friday.git\ncd friday\npnpm install --frozen-lockfile --ignore-scripts\npnpm pack:cli\nnpm install -g --ignore-scripts ./dist/npm/kinyo-harness.tgz",
-    "guide": "https://github.com/yamiyang/friday/blob/main/docs/cli.md",
+    "cmd": "git clone https://github.com/yamiyang/friday-harness.git\ncd friday-harness\npnpm install --frozen-lockfile --ignore-scripts\npnpm pack:cli\nnpm install -g --ignore-scripts ./dist/npm/kinyo-harness.tgz",
+    "guide": "https://github.com/yamiyang/friday-harness/blob/main/docs/cli.md",
     "legend": "BRAIN / BODY",
     "flow": [
       [["大脑 · 模型与上下文", "Brain · model & context"]],
@@ -151,7 +151,7 @@
   {
     "id": "chat",
     "name": "Chat",
-    "repo": "https://github.com/yamiyang/friday-chat",
+    "repo": "https://github.com/yamiyang/friday",
     "question": ["今天它怎么了？", "How is your Being doing?"],
     "role": ["对话与观察", "Conversation"],
     "detail": [
@@ -180,7 +180,7 @@
       ],
       ["个人版指南", "Personal Chat"]
     ],
-    "more": "https://github.com/yamiyang/friday-chat/blob/main/docs/personal.md",
+    "more": "https://github.com/yamiyang/friday/blob/main/docs/personal.md",
     "install": [
       [
         "启动个人版 Chat，浏览器会自动打开配对页面。",
@@ -195,8 +195,8 @@
     ],
     "npm": "npm install -g friday-chat@next",
     "scoped": "npm install -g @kinyo/chat@next",
-    "cmd": "git clone https://github.com/yamiyang/friday-chat.git\ncd friday-chat\npnpm install --frozen-lockfile --ignore-scripts\npnpm build\npnpm desktop",
-    "guide": "https://github.com/yamiyang/friday-chat/blob/main/docs/personal.md",
+    "cmd": "git clone https://github.com/yamiyang/friday.git\ncd friday\npnpm install --frozen-lockfile --ignore-scripts\npnpm build\npnpm desktop",
+    "guide": "https://github.com/yamiyang/friday/blob/main/docs/personal.md",
     "legend": "CONTINUITY",
     "flow": [
       [

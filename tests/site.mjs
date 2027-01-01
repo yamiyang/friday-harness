@@ -20,7 +20,7 @@ test('site assets work under a subpath without external scripts, fonts or images
   const png = readFileSync(
     'website/' +
       page.match(
-        /property="og:image"\s+content="https:\/\/yamiyang\.github\.io\/friday\/([^"]+)"/,
+        /property="og:image"\s+content="https:\/\/yamiyang\.github\.io\/friday-harness\/([^"]+)"/,
       )[1],
   )
   assert.equal(png.readUInt32BE(16), 1200)
@@ -32,8 +32,9 @@ test('all layers have distinct architecture descriptions, repositories and worki
     projects.map((p) => p.id),
     ['agent', 'being', 'chat'],
   )
+  const repositories = { agent: 'friday-harness', being: 'friday-being', chat: 'friday' }
   for (const p of projects) {
-    const repo = 'friday' + (p.id === 'agent' ? '' : '-' + p.id)
+    const repo = repositories[p.id]
     assert.equal(p.repo, 'https://github.com/yamiyang/' + repo)
     assert.ok(p.detail.length >= 2 && p.detail.every((pair) => pair.length === 2))
     for (const link of [p.more, p.guide]) assert.ok(link.startsWith(p.repo + '/blob/main/docs/'))

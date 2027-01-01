@@ -1,6 +1,6 @@
 # Friday website
 
-[Handbook](README.md) / [Live site](https://yamiyang.github.io/friday/) / [Muser build guide](../scripts/site/README.md)
+[Handbook](README.md) / [Live site](https://yamiyang.github.io/friday-harness/) / [Muser build guide](../scripts/site/README.md)
 
 The site presents Harness, Being and Chat in English and Chinese. It runs from static files and uses local examples without a model, workspace or user profile.
 

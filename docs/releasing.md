@@ -5,7 +5,7 @@ The public packages are `@kinyo/harness` and `friday-harness`. Both install `fri
 ## Configure npm once
 
 1. Confirm publishing rights for both names and the `@kinyo` scope. Protect `v*` tags and restrict workflow changes to trusted maintainers.
-2. In each package’s npm settings, register a [GitHub Actions trusted publisher](https://docs.npmjs.com/trusted-publishers/). Use owner `yamiyang`, repository `friday`, file `publish.yml` and no environment. This workflow uses a GitHub-hosted runner with OIDC. Configure both packages independently.
+2. In each package’s npm settings, register a [GitHub Actions trusted publisher](https://docs.npmjs.com/trusted-publishers/). Use owner `yamiyang`, repository `friday-harness`, file `publish.yml` and no environment. This workflow uses a GitHub-hosted runner with OIDC. Configure both packages independently.
 3. If a new package cannot be registered before its first publish, use a short-lived granular npm write token with automation permission for the required packages and scope. Store it as the GitHub Actions repository secret `NPM_BOOTSTRAP_TOKEN` for the first run only. Never put it in source, a workflow input or an issue. Remove the secret and revoke the token after bootstrapping. Configure the new package’s trusted publisher before the next release.
 
 ## Release a version
