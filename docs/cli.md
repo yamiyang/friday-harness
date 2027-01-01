@@ -16,7 +16,7 @@ friday --help
 
 ## Install the package
 
-After the first prerelease, choose `npm install -g friday-harness@next` or `npm install -g @kinyo/harness@next`. Both provide the same `friday` command and SDK. Remove an older global CLI before switching. Keep your existing `~/.friday/config.json` and `FRIDAY_*` variables.
+For the npm preview, choose `npm install -g friday-harness@next` or `npm install -g @kinyo/harness@next`. Both provide the same `friday` command and SDK. Remove an older global CLI before switching. Keep your existing `~/.friday/config.json` and `FRIDAY_*` variables.
 
 To build directly from this checkout:
 

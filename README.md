@@ -21,7 +21,9 @@ Chat bundles Being. Being runs tasks through Harness. You can start at any layer
 
 ## Quick start
 
-After the first [npm prerelease](docs/releasing.md), install **one** of these packages. Until then, use the build instructions below.
+Install the [preview](docs/releasing.md) from npm with **one** of these names. Use Node.js 22.18 or later.
+
+[`friday-harness`](https://www.npmjs.com/package/friday-harness) · [`@kinyo/harness`](https://www.npmjs.com/package/@kinyo/harness)
 
 ```sh
 npm install -g friday-harness@next
@@ -31,7 +33,9 @@ npm install -g @kinyo/harness@next
 
 Both install `friday`. The `friday-harness` package forwards to the same version of `@kinyo/harness`. The same package exports the Node.js SDK, `/body` and `/a2a`. Remove the previous global package before switching names to avoid a command conflict.
 
-On macOS or Linux, use Node.js 22.23.2 and pnpm 11.20.0. Set `FRIDAY_BASE_URL`, `FRIDAY_MODEL`, and `FRIDAY_API_KEY` for an [OpenAI-compatible endpoint](docs/compatible.md), or use your existing Friday profile.
+Set `FRIDAY_BASE_URL`, `FRIDAY_MODEL` and `FRIDAY_API_KEY` for an [OpenAI-compatible endpoint](docs/compatible.md). Run `friday init` once, then `friday chat`. If you already have a Friday profile, start with `friday chat`.
+
+To run from source on macOS or Linux, use Node.js 22.23.2 and pnpm 11.20.0.
 
 ```sh
 git clone https://github.com/yamiyang/friday.git

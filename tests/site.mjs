@@ -132,3 +132,11 @@ test('the execution engine is Friday Harness and keeps its canonical deep link',
   assert.equal(engine.id, 'agent')
   assert.match(page, /Friday — Harness/)
 })
+
+test('the published quick start offers both npm previews alongside a source install', () => {
+  const bundle = read('website/app.js')
+  for (const product of JSON.parse(read('scripts/site/projects.json'))) {
+    for (const command of [product.npm, product.scoped]) assert.ok(bundle.includes(command))
+  }
+  assert.doesNotMatch(bundle, /After the first npm prerelease|预览版发布后/)
+})

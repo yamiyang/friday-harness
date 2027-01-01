@@ -61,8 +61,15 @@ try {
     const result = spawnSync(
       resolve('node_modules/.bin/vitest'),
       ['run', '--coverage.enabled=false', ...files],
-      { cwd: dir, encoding: 'utf8', timeout: 15000, env: { ...process.env, NO_COLOR: '1' } },
+      {
+        cwd: dir,
+        encoding: 'utf8',
+        // A full baseline runs all SDK, CLI and protocol tests on shared CI runners.
+        timeout: files.length ? 15_000 : 60_000,
+        env: { ...process.env, NO_COLOR: '1' },
+      },
     )
+    if (result.error) throw result.error
     const output = result.stdout + result.stderr
     if (result.status === 0) return true
     assert(result.status === 1 && /Tests\s+\d+ failed/.test(output), output)

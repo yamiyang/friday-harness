@@ -32,6 +32,10 @@ git push origin "refs/tags/v$version"
 
 [Publish npm pair](../.github/workflows/publish.yml) runs the full verification workflow. The publish job downloads its two verified archives without rebuilding. It checks main ancestry, the tag, both manifests, channel ordering and existing npm versions before publishing the implementation followed by its forwarding package. Only this job receives publish credentials. GitHub Actions retains both archives as `npm-pair`. The scoped archive works offline. The forwarding archive needs its pinned dependency.
 
+## Verify availability
+
+An accepted upload can take several minutes to appear in npm. Check the public tags and try both names in separate disposable prefixes. For previews, specify `@next` explicitly. The first public version of a new scoped package may also receive `latest` from the registry. Compare existing stable tags before and after every release. If a download temporarily returns 404, wait for registry processing before considering a retry.
+
 ## Recover a partial publication
 
 npm publishes each package separately. If a run stops after publishing one name, rerun the failed job with the original artifacts. An existing version is skipped only if its SHA-512 integrity matches. A different archive or a newer version on that channel stops the run. Investigate discrepancies and use a new version for changes. Never move a published release tag. Check both names with `npm view PACKAGE dist-tags` after release.

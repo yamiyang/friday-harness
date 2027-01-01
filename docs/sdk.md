@@ -2,7 +2,7 @@
 
 Friday Harness V3.1 exposes an ESM API for Node.js 22.18 and later. The standalone package includes TypeScript declarations and the Body adapters. It has no npm runtime dependencies.
 
-Build and verify the archive with `pnpm pack:npm`. Install it in your application with `npm install --ignore-scripts ./dist/npm/kinyo-harness.tgz`. Use the archive from a trusted build of Friday. Both npm names include the CLI. After publication, install `@kinyo/harness@next` or `friday-harness@next` and use that name consistently in imports.
+Build and verify the archive with `pnpm pack:npm`. Install it in your application with `npm install --ignore-scripts ./dist/npm/kinyo-harness.tgz`. Use the archive from a trusted build of Friday. Both npm names include the CLI. For the npm preview, install `@kinyo/harness@next` or `friday-harness@next` and use that name consistently in imports.
 
 ## Connect an application to a model
 

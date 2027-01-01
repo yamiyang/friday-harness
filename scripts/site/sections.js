@@ -451,13 +451,13 @@ export function quickstart(p) {
   if (id === 'being') note(p.tr(install[2]) + '  FRIDAY_BASE_URL · FRIDAY_MODEL · FRIDAY_API_KEY')
   note(
     p.t(
-      'npm 预览版发布后，任选一个包安装。',
-      'After the first npm prerelease, choose one package.',
+      '安装 npm 预览版。任选一个包，使用相同的命令。',
+      'Install the npm preview. Choose one package. Both provide the same command.',
     ),
   )
   snippet('npm', npm)
   snippet('scoped', scoped)
-  note(p.t('现在可直接从源码安装。', 'Build from source today.'))
+  note(p.t('从源码安装', 'Build from source'))
   snippet('install', cmd)
   if (id === 'agent') {
     note(p.tr(install[2]))
