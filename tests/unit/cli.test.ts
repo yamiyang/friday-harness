@@ -638,7 +638,7 @@ test.each([true, false])(
       },
       close: vi.fn(),
     })
-    expect(await t.run()).toBe(1)
+    expect(await t.run()).toBe(enabled ? 1 : 0)
     const names = (t.body().tools ?? []).map((t: { function: { name: string } }) => t.function.name)
     expect(names).toEqual(enabled ? ['sandbox_exec'] : [])
     if (enabled)
@@ -646,7 +646,10 @@ test.each([true, false])(
         expect.stringMatching(/LocalBody.*unsandboxed.*printf hi/),
         expect.any(AbortSignal),
       )
-    else expect(t.io.ask).not.toHaveBeenCalled()
+    else {
+      expect(t.io.ask).not.toHaveBeenCalled()
+      expect(JSON.parse(String(t.body(1).messages.at(-1).content)).error.code).toBe('UNKNOWN_TOOL')
+    }
     expect(execute).not.toHaveBeenCalled()
   },
 )
@@ -788,10 +791,11 @@ test('trust enables unattended sensitive actions for one run only', async () => 
 test('trust does not override disabled local terminal access', async () => {
   const t = setup(['run', '--trust', 'go'], settings, tool('sandbox_exec', { command: 'pwd' }))
   t.io.env.FRIDAY_LOCAL_EXEC = '0'
-  expect(await t.run()).toBe(1)
+  expect(await t.run()).toBe(0)
   expect(t.body().tools.map((x: { function: { name: string } }) => x.function.name)).not.toContain(
     'sandbox_exec',
   )
+  expect(JSON.parse(String(t.body(1).messages.at(-1).content)).error.code).toBe('UNKNOWN_TOOL')
   expect(t.io.ask).not.toHaveBeenCalled()
 })
 test.each([
@@ -1148,13 +1152,19 @@ test('a late protocol error closes the streamed progress line before showing fai
   const t = setup(['run', 'go'])
   t.io.interactive = true
   t.io.env.TERM = 'dumb'
-  t.io.transport = async () =>
-    new Response(
-      sse({ delta: { reasoning_content: 'Partial update' }, finish_reason: null }).join(''),
-      { headers: { 'Content-Type': 'text/event-stream' } },
-    )
+  let calls = 0
+  t.io.transport = async () => {
+    calls++
+    if (calls === 1)
+      return new Response(
+        sse({ delta: { reasoning_content: 'Partial update' }, finish_reason: null }).join(''),
+        { headers: { 'Content-Type': 'text/event-stream' } },
+      )
+    return new Response('', { status: 401 })
+  }
   expect(await t.run()).toBe(1)
-  expect(t.errors()).toContain('  │ Partial update\nFriday Harness failed')
+  expect(t.errors()).toContain('  │ Partial update')
+  expect(t.errors()).toContain('Friday Harness failed')
   expect(t.errors()).not.toContain('Result')
   expect(t.output()).toBe('')
 })
@@ -1388,14 +1398,16 @@ test('a rejected tool shows its error before the answer even with missing argume
   expect(t.errors()).toContain('\x1b[31m↳ Result\x1b[0m  fs.read')
   expect(t.errors()).toContain('INVALID_ARGUMENTS')
 })
-test('reaching the default step limit reports a clear message', async () => {
+test('the default turn has no three hundred step limit', async () => {
   const t = setup(
     ['run', 'loop'],
     undefined,
-    ...Array.from({ length: 300 }, () => tool('fs_read', { path: 'VERSION' })),
+    ...Array.from({ length: 305 }, () => tool('fs_read', { path: 'VERSION' })),
+    text('done'),
   )
-  expect(await t.run()).toBe(1)
-  expect(t.errors()).toContain('Step limit reached (300 steps)')
+  expect(await t.run()).toBe(0)
+  expect(t.output()).toContain('done')
+  expect(t.wire).toHaveBeenCalledTimes(306)
 }, 30000)
 
 test('a system message goes to the progress stream and never into the answer', async () => {

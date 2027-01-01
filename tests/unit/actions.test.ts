@@ -55,17 +55,24 @@ test('bind approval and charge the model before starting a tool', () => {
     'needs_reconciliation',
   )
 })
-test('tool request needs registered name and exact string arguments', () => {
+test('invalid or unknown tool calls return an error observation and continue', () => {
   expect(propose(read).pending).toMatchObject({ write: false })
-  for (const action of [
-    { ...read, name: 'nope' },
-    { ...read, args: [] },
-    { ...read, args: 7 },
-    { ...read, args: null },
-
-    null,
-  ]) {
-    expect(propose(action as Action).output).toBe('invalid_tool')
+  for (const [action, code] of [
+    [{ ...read, name: 'nope' }, 'UNKNOWN_TOOL'],
+    [{ ...read, args: [] }, 'INVALID_ARGUMENTS'],
+    [{ ...read, args: 7 }, 'INVALID_ARGUMENTS'],
+    [{ ...read, args: null }, 'INVALID_ARGUMENTS'],
+    [{ ...read, args: { path: 'x' }, invalid: true }, 'INVALID_ARGUMENTS'],
+    [{ args: { path: 'x' } }, 'UNKNOWN_TOOL'],
+    [[], 'UNKNOWN_TOOL'],
+    [null, 'UNKNOWN_TOOL'],
+  ] as const) {
+    const state = propose(action as unknown as Action)
+    expect(state).toMatchObject({ status: 'running', step: 2, used: 2, approval: null })
+    expect(state.pending).toMatchObject({ kind: 'model', started: false })
+    expect(state.history).toHaveLength(1)
+    expect(state.history[0]?.failed).toBe(true)
+    expect(JSON.parse(state.history[0]!.result).error.code).toBe(code)
   }
   expect(advance(begin(), { type: 'blocked', reason: 'revoked' }).output).toBe('revoked')
 })

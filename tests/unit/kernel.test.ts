@@ -98,6 +98,37 @@ test('retry increments the same pending call once and stops at the configured bo
   expect(evolve(last, decide(last, { ...error, attempt: 2 })).status).toBe('failed')
 })
 
+test('invalid responses retry independently of tool retries and honor responseRetries', () => {
+  const s = start()
+  const claimed = evolve(s, decide(s, { type: 'claim' }))
+  const error = {
+    type: 'error',
+    id: 'model-1',
+    attempt: 1,
+    reason: 'invalid_response',
+  } as const
+  const retry = evolve(claimed, decide(claimed, error))
+  expect(retry.pending).toMatchObject({ id: error.id, started: false, attempt: 2 })
+  const limited = evolve(
+    queued(),
+    decide(queued(), { ...begin, limits: { ...begin.limits, responseRetries: 0 } }),
+  )
+  const limitedClaim = evolve(limited, decide(limited, { type: 'claim' }))
+  expect(evolve(limitedClaim, decide(limitedClaim, error))).toMatchObject({
+    status: 'failed',
+    output: 'invalid_response',
+  })
+  const configured = evolve(
+    queued(),
+    decide(queued(), { ...begin, limits: { ...begin.limits, responseRetries: 2 } }),
+  )
+  expect(configured.limits.responseRetries).toBe(2)
+  for (const responseRetries of [-1, 1.5, Number.NaN])
+    expect(() =>
+      decide(queued(), { ...begin, limits: { ...begin.limits, responseRetries } }),
+    ).toThrow('INVALID_LIMIT')
+})
+
 test('compaction can only spend the unreserved integer balance of a claimed model call', () => {
   const queued = start()
   const spend = (usage: number) => ({ type: 'spend', usage }) as const

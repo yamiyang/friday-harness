@@ -16,6 +16,8 @@ export type Limits = {
   tokens: number
   reserve: number
   retries: number
+  /** Retries for a model reply that could not be parsed. Unlimited when omitted. */
+  responseRetries?: number
   context: number
 }
 export type Tool = {
@@ -32,7 +34,13 @@ export type Manifest = {
   tools: Tool[]
   skills: Skill[]
 }
-export type Action = { providerCallId?: string; name: string; args: Record<string, string> }
+export type Action = {
+  providerCallId?: string
+  name: string
+  args: Record<string, string>
+  /** Set by a provider when the model sent arguments that were not a JSON object. */
+  invalid?: true
+}
 export type Reply = { kind: 'tool'; action: Action } | { kind: 'text'; text: string }
 export type Effect = { id: string; attempt: number; started: boolean } & (
   | { kind: 'model' }
@@ -141,6 +149,8 @@ export interface BodyRequest {
 }
 const toolErrors = {
   INVALID_ARGUMENTS: 'Check the tool schema and correct the arguments. The tool did not run.',
+  UNKNOWN_TOOL:
+    'The requested tool is not available. Use only the supplied tools. The tool did not run.',
   INVALID_PATH:
     'File tools accept only relative paths inside the allowed workspace directory. The tool did not run.',
   NOT_FOUND: 'No matching item was found. Check the reference or use a different source.',

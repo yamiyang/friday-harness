@@ -1,4 +1,12 @@
-import { toolError, type State, type Fact, type Command, type Action } from '@friday/protocol'
+import {
+  toolError,
+  type State,
+  type Fact,
+  type Command,
+  type Action,
+  type Effect,
+  type ToolErrorCode,
+} from '@friday/protocol'
 export function canStart(used: number, limit: number) {
   return used < limit
 }
@@ -30,7 +38,7 @@ function stop(reason: string): Fact {
 function request(s: State, changes: Partial<State>): Fact {
   const { limits, step } = s
   if (!canStart(step, limits.steps)) return stop('step_limit_reached')
-  if (limits.reserve === 0 || s.used + limits.reserve > limits.tokens)
+  if (limits.reserve === 0 || s.used > limits.tokens - limits.reserve)
     return stop('budget_exhausted')
   return {
     name: 'model_requested',
@@ -55,32 +63,47 @@ function observe(s: State, action: Action, result: string, failed?: true): Fact 
     ? { ...next, name: 'tool_observed' }
     : { ...next, changes: { ...next.changes, ...changes } }
 }
+function strings(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => typeof v === 'string'))
+}
 function tool(s: State, action: Action, approved: boolean, used: number): Fact {
-  const spec = s.manifest.tools.find((t) => t.name === action?.name)
-  const args = action?.args
-  if (!spec || !args || typeof args !== 'object' || Array.isArray(args))
-    return { name: 'invalid_tool', changes: { ...stop('invalid_tool').changes, used } }
-  if (
-    Object.keys(args).length !== spec.fields.length ||
-    !spec.fields.every((k) => Object.hasOwn(args, k) && typeof args[k] === 'string')
-  ) {
-    // Only registered calls with a valid envelope can be answered. Never
-    // pass an invalid argument to a handler, approval prompt or renderer.
-    const safeArgs = Object.fromEntries(
-      Object.entries(args).filter(([, v]) => typeof v === 'string'),
-    )
-    const event = observe(
-      { ...s, used },
-      { ...action, args: safeArgs },
-      toolError('INVALID_ARGUMENTS'),
-      true,
-    )
+  const candidate: Partial<Action> =
+    action && typeof action === 'object' && !Array.isArray(action) ? action : {}
+  const name = typeof candidate.name === 'string' ? candidate.name : ''
+  const args = candidate.args
+  const spec = name ? s.manifest.tools.find((t) => t.name === name) : undefined
+  const call: Action = {
+    ...(typeof candidate.providerCallId === 'string' && candidate.providerCallId
+      ? { providerCallId: candidate.providerCallId }
+      : {}),
+    name: name || 'invalid',
+    args: strings(args),
+  }
+  function reject(code: ToolErrorCode): Fact {
+    // Only registered calls with a valid envelope can be answered. Invalid or
+    // unknown calls return a tool error to the model and keep the loop going.
+    const event = observe({ ...s, used }, call, toolError(code), true)
     event.changes.used = used
     return event
   }
+  if (!spec) return reject('UNKNOWN_TOOL')
+  if (
+    candidate.invalid === true ||
+    !args ||
+    typeof args !== 'object' ||
+    Array.isArray(args) ||
+    Object.keys(args).length !== spec.fields.length ||
+    !spec.fields.every((k) => Object.hasOwn(args, k) && typeof args[k] === 'string')
+  )
+    return reject('INVALID_ARGUMENTS')
+  const accepted: Action = { ...call, name: spec.name, args }
   const changes = { used, reserved: 0 }
   if (spec.approval && !approved)
-    return { name: 'approval_requested', changes: { ...changes, approval: action, pending: null } }
+    return {
+      name: 'approval_requested',
+      changes: { ...changes, approval: accepted, pending: null },
+    }
   return {
     name: 'tool_requested',
     changes: {
@@ -88,13 +111,19 @@ function tool(s: State, action: Action, approved: boolean, used: number): Fact {
       approval: null,
       pending: {
         kind: 'tool',
-        action,
+        action: accepted,
         id: 'tool-' + s.step,
         attempt: 1,
         started: false,
         write: spec.write,
       },
     },
+  }
+}
+function retry(p: Effect): Fact {
+  return {
+    name: 'retry',
+    changes: { pending: { ...p, attempt: p.attempt + 1, started: false } },
   }
 }
 function unknownWrite(cancelRequested: boolean): Fact {
@@ -114,7 +143,9 @@ export function decide(s: State, c: Command): Fact {
           c.limits.reserve,
           c.limits.retries,
           c.limits.context,
-        ].every((v) => Number.isSafeInteger(v) && v >= 0)
+        ].every((v) => Number.isSafeInteger(v) && v >= 0) ||
+        (c.limits.responseRetries !== undefined &&
+          (!Number.isSafeInteger(c.limits.responseRetries) || c.limits.responseRetries < 0))
       )
         throw Error('INVALID_LIMIT')
       const changes = { user: c.user, limits: c.limits, manifest: c.manifest }
@@ -153,7 +184,7 @@ export function decide(s: State, c: Command): Fact {
           p.kind === 'model' &&
           Number.isSafeInteger(c.usage) &&
           c.usage >= 0 &&
-          s.used + s.reserved + c.usage <= s.limits.tokens,
+          s.used <= s.limits.tokens - s.reserved - c.usage,
       )
       return { name: 'context_compacted', changes: { used: s.used + c.usage } }
     case 'reconcile':
@@ -168,13 +199,13 @@ export function decide(s: State, c: Command): Fact {
         return observe(s, p.action, c.result, c.failed)
       }
       if (c.type === 'error' && p.kind === 'tool' && p.write) return unknownWrite(false)
-      if (c.type === 'error')
-        return p.attempt > s.limits.retries
-          ? stop(c.reason)
-          : {
-              name: 'retry',
-              changes: { pending: { ...p, attempt: p.attempt + 1, started: false } },
-            }
+      if (c.type === 'error') {
+        const limit =
+          p.kind === 'model' && c.reason === 'invalid_response'
+            ? (s.limits.responseRetries ?? Number.MAX_SAFE_INTEGER)
+            : s.limits.retries
+        return p.attempt > limit ? stop(c.reason) : retry(p)
+      }
       requireState(p.kind === 'model')
       if (!Number.isSafeInteger(c.usage) || c.usage < 0 || c.usage > s.reserved)
         return stop('invalid_usage')

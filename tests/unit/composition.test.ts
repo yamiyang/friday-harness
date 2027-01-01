@@ -302,7 +302,8 @@ test('ungranted host tools stay invisible and cannot execute, write handlers rem
   const setup = () => ({ provider: mock(write.name).provider, toolProviders: [memory(write)] })
   const denied = await createFriday(setup()).run('save')
   expect(denied.manifest.tools).toEqual([])
-  expect(denied.output).toBe('invalid_tool')
+  expect(denied.output).toBe('done')
+  expect(JSON.parse(denied.history[0]!.result).error.code).toBe('UNKNOWN_TOOL')
   const opts = { grants: [write.name] }
   const run = createFriday({ ...setup(), ...opts })
   const pending = await run.run('save')

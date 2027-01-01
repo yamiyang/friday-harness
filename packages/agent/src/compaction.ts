@@ -1,4 +1,4 @@
-import { ToolFailure, type Action, type History, type Turn } from '@friday/protocol'
+import { toolError, ToolFailure, type Action, type History, type Turn } from '@friday/protocol'
 
 export interface ContextMessage {
   id: number
@@ -267,10 +267,15 @@ export function compactor(
     function view(history: readonly History[], cap?: number) {
       const last = through()
       let condensed = false
+      const unknownTool = toolError('UNKNOWN_TOOL')
       const steps = history.flatMap((entry, i) => {
         const id = ids[i] ?? 0
         // The provider pairs its next call with the newest result, so that one stays.
-        if (!allowed(entry.action.name) || (id && id <= last && i < history.length - 1)) return []
+        if (
+          (!allowed(entry.action.name) && entry.result !== unknownTool) ||
+          (id && id <= last && i < history.length - 1)
+        )
+          return []
         const size = cap ?? (id && (id <= clipped || excerpts.has(id)) ? large : undefined)
         condensed ||= size !== undefined
         return [{ id, index: i, entry: size === undefined ? entry : shorten(entry, size, id) }]

@@ -327,8 +327,14 @@ test('a combined grant forwards cancellation and receipts, and revokes as one', 
     bodyAccess: grant,
     provider: {
       async *generate() {
-        const action = replies.shift()!
-        yield { type: 'completed' as const, usage: 1, reply: { kind: 'tool' as const, action } }
+        const action = replies.shift()
+        yield {
+          type: 'completed' as const,
+          usage: 1,
+          reply: action
+            ? { kind: 'tool' as const, action }
+            : { kind: 'text' as const, text: 'ok' },
+        }
       },
     },
   })
@@ -372,8 +378,14 @@ test('a combined grant forwards cancellation and receipts, and revokes as one', 
     bodyAccess: grant,
     provider: {
       async *generate() {
-        const action = replies.shift()!
-        yield { type: 'completed' as const, usage: 1, reply: { kind: 'tool' as const, action } }
+        const action = replies.shift()
+        yield {
+          type: 'completed' as const,
+          usage: 1,
+          reply: action
+            ? { kind: 'tool' as const, action }
+            : { kind: 'text' as const, text: 'ok' },
+        }
       },
     },
   })

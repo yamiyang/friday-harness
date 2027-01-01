@@ -90,11 +90,41 @@ function finish(input: ChatInput, output: Output[]): Reply {
   }
   if (calls.length !== 1) throw Error('MULTIPLE_CALLS')
   const call = calls[0]!
+  if (!call.call_id) throw Error('MISSING_CALL_ID')
   const tool = input.definitions.find(({ name }) => alias(name) === call.name)
-  if (!tool || !call.call_id) throw Error('UNKNOWN_TOOL')
-  const args = JSON.parse(call.arguments)
-  if (!args || typeof args !== 'object' || Array.isArray(args)) throw Error('INVALID_TOOL')
-  return { kind: 'tool', action: { name: tool.name, providerCallId: call.call_id, args } }
+  if (!tool)
+    return {
+      kind: 'tool',
+      action: {
+        name: call.name,
+        providerCallId: call.call_id,
+        args: {} as Record<string, string>,
+      },
+    }
+  let args: unknown
+  try {
+    args = JSON.parse(call.arguments)
+  } catch {
+    args = null
+  }
+  if (!args || typeof args !== 'object' || Array.isArray(args))
+    return {
+      kind: 'tool',
+      action: {
+        name: tool.name,
+        providerCallId: call.call_id,
+        args: {} as Record<string, string>,
+        invalid: true,
+      },
+    }
+  return {
+    kind: 'tool',
+    action: {
+      name: tool.name,
+      providerCallId: call.call_id,
+      args: args as Record<string, string>,
+    },
+  }
 }
 
 /** Stateless Responses transport for an explicitly authorized ChatGPT plan. */
@@ -141,12 +171,10 @@ export function openAIChatGPT({
             yield { type: 'tool.delta', fragment: frame.delta }
           if (frame.type === 'response.failed') {
             const code = frame.response.error?.code
-            yield fault(
+            const limited =
               code === 'subscription_sharing_usage_limit_exceeded' ||
-                code === 'subscription_sharing_usage_unavailable'
-                ? 'http_429'
-                : 'invalid_response',
-            )
+              code === 'subscription_sharing_usage_unavailable'
+            yield fault(limited ? 'http_429' : 'invalid_response', !limited)
             return
           }
           if (frame.type === 'response.incomplete') {
@@ -165,11 +193,11 @@ export function openAIChatGPT({
           yield { type: 'completed', reply: finish(input, output), usage: usage.output_tokens }
           return
         }
-        yield fault('invalid_response')
+        yield fault('invalid_response', true)
       } catch {
         if (deadline.aborted)
           yield fault(deadline.reason?.name === 'TimeoutError' ? 'timeout' : 'cancelled')
-        else yield fault(received ? 'invalid_response' : 'transport_error')
+        else yield fault(received ? 'invalid_response' : 'transport_error', received)
       }
     },
   }

@@ -39,9 +39,9 @@ test('explicit absence never instantiates the host even with file grants', async
   const run = createFriday(opts)
   expect(run.body.id).toBe('none')
   expect((await run.run('hello')).manifest.tools).toEqual([])
-  expect((await createFriday({ ...opts, provider: script(read) }).run('read')).output).toBe(
-    'invalid_tool',
-  )
+  const denied = await createFriday({ ...opts, provider: script(read) }).run('read')
+  expect(denied.output).toBe('ok')
+  expect(JSON.parse(denied.history[0]!.result).error.code).toBe('UNKNOWN_TOOL')
 })
 test('a tenant without a Body can still think and use its own host tools', async () => {
   const session = createFridaySession({
@@ -153,7 +153,9 @@ test('multiple subjects share a workspace but their authority, journal identitie
     provider: script(write),
     grants: ['fs.write'],
   })
-  expect((await denied.run('go')).output).toBe('invalid_tool')
+  const refused = await denied.run('go')
+  expect(refused.output).toBe('ok')
+  expect(JSON.parse(refused.history[0]!.result).error.code).toBe('UNKNOWN_TOOL')
   expect(body.calls).toHaveLength(2)
 })
 test('sensitive by default for shared, always by default for borrowed, explicit trust only inside the grant', async () => {
@@ -322,7 +324,9 @@ test('revocation during discovery drops the whole lease before the first model c
     return ['fs.write']
   }
   const run = createFriday({ scope, bodyAccess, provider: script(write) })
-  expect((await run.run('try')).output).toBe('invalid_tool')
+  const refused = await run.run('try')
+  expect(refused.output).toBe('ok')
+  expect(JSON.parse(refused.history[0]!.result).error.code).toBe('UNKNOWN_TOOL')
   expect(body.calls).toHaveLength(0)
 })
 test('receipts and cancellation for an already dispatched write survive revocation, without replay', async () => {

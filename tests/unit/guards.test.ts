@@ -29,8 +29,12 @@ test('a revoked approval is not recorded as accepted', () => {
   expect(app.events().map((e) => e.fact.name)).not.toContain('tool_requested')
 })
 test('invalid tools count usage and scripts must not have leftovers', () => {
-  const app = createTestFriday({ model: scriptedModel([{ tool: read, usage: 4 }]) })
-  expect(app.run('go').used).toBe(4)
+  const app = createTestFriday({
+    model: scriptedModel([{ tool: read, usage: 4 }, { chunks: ['ok'], usage: 0 }]),
+  })
+  const state = app.run('go')
+  expect(state).toMatchObject({ status: 'completed', output: 'ok', used: 4, step: 2 })
+  expect(JSON.parse(state.history[0]!.result).error.code).toBe('UNKNOWN_TOOL')
   expect(() =>
     createTestFriday({ model: scriptedModel([{ chunks: ['ok'] }, { chunks: ['extra'] }]) }).run(
       'hi',
@@ -42,9 +46,13 @@ test('do not allow writes disguised as other tool arguments', () => {
     grants: ['test.run'],
     model: scriptedModel([
       { tool: { name: 'test.run', args: [] as unknown as Record<string, string> } },
+      { chunks: ['ok'] },
     ]),
   })
-  expect(app.run('go').output).toBe('invalid_tool')
+  const state = app.run('go')
+  expect(state.output).toBe('ok')
+  expect(JSON.parse(state.history[0]!.result).error.code).toBe('INVALID_ARGUMENTS')
+  expect(app.body.calls).toHaveLength(0)
   expect(() => decide(initial(), { type: 'typo' } as unknown as Command)).toThrow('INVALID_COMMAND')
 })
 test('pinned manifest carries internal strategy, model and template versions', () => {

@@ -58,6 +58,7 @@ test('missing ref, missing mock MCP and revoked tool are explicit', () => {
 })
 test('plugins can transform decisions and context without bypassing permissions', () => {
   const app = createTestFriday({
+    limits: { steps: 1 },
     model: scriptedModel([{ chunks: ['propose write'] }]),
     plugins: [
       {
@@ -73,7 +74,10 @@ test('plugins can transform decisions and context without bypassing permissions'
       },
     ],
   })
-  expect(app.run('go').output).toBe('invalid_tool')
+  const state = app.run('go')
+  expect(state.output).toBe('step_limit_reached')
+  expect(JSON.parse(state.history[0]!.result).error.code).toBe('UNKNOWN_TOOL')
+  expect(app.body.calls).toHaveLength(0)
   app.dispose()
 })
 test('loading resources does not shadow a built-in tool', () => {

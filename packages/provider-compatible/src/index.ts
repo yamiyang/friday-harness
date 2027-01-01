@@ -298,10 +298,32 @@ export function openAICompatible(options: CompatibleOptions): ModelProvider {
         const actions: Action[] = []
         for (const index of indices) {
           const entry = calls.get(index)!
+          if (!entry.id) throw Error()
           const local = names.get(entry.name)
-          if (!local || !entry.id) throw Error()
-          const parsed: unknown = JSON.parse(entry.args)
-          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw Error()
+          if (!local) {
+            actions.push({
+              name: entry.name,
+              providerCallId: entry.id,
+              args: {},
+            })
+            continue
+          }
+          let parsed: unknown
+          try {
+            parsed = JSON.parse(entry.args)
+          } catch {
+            parsed = null
+          }
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            // Keep the turn alive: the kernel reports INVALID_ARGUMENTS to the model.
+            actions.push({
+              name: local,
+              providerCallId: entry.id,
+              args: {},
+              invalid: true,
+            })
+            continue
+          }
           actions.push({
             name: local,
             providerCallId: entry.id,
@@ -326,7 +348,7 @@ export function openAICompatible(options: CompatibleOptions): ModelProvider {
     } catch {
       if (deadline.aborted)
         yield fault(deadline.reason?.name === 'TimeoutError' ? 'timeout' : 'cancelled')
-      else yield received ? fault('invalid_response') : fault('transport_error', true)
+      else yield received ? fault('invalid_response', true) : fault('transport_error', true)
     }
   }
   return { generate }

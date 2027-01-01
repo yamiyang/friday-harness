@@ -37,8 +37,11 @@ test('recheck live permission even after approval', () => {
   expect(app.hands.calls).toHaveLength(0)
 })
 test('unknown or denied tools do not execute', () => {
-  const app = createTestFriday({ model: scriptedModel([{ tool: write }]) })
-  expect(app.run('fix').output).toBe('invalid_tool')
+  const app = createTestFriday({ model: scriptedModel([{ tool: write }, { chunks: ['ok'] }]) })
+  const state = app.run('fix')
+  expect(state.output).toBe('ok')
+  expect(JSON.parse(state.history[0]!.result).error.code).toBe('UNKNOWN_TOOL')
+  expect(app.hands.calls).toHaveLength(0)
   const other = createTestFriday({ model: scriptedModel([{ tool: write }]), grants: ['fs.write'] })
   other.run('fix')
   expect(other.deny('tool-1', write).output).toBe('denied')

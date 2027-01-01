@@ -305,7 +305,7 @@ test('a host can select reasoning effort without modifying actor messages or bud
   expect(a.messages[0]).toEqual(b.messages[0])
   expect(a.max_completion_tokens).toEqual(b.max_completion_tokens)
 })
-test('default limits allow three hundred steps and report step exhaustion distinctly', async () => {
+test('default limits have no step or token cap and allow more than three hundred steps', async () => {
   let calls = 0
   const app = createFriday({
     provider: {
@@ -314,10 +314,10 @@ test('default limits allow three hundred steps and report step exhaustion distin
         yield {
           type: 'completed',
           usage: 1,
-          reply: {
-            kind: 'tool',
-            action: { name: 'fs.read', args: { path: 'VERSION' } },
-          },
+          reply:
+            calls <= 305
+              ? { kind: 'tool', action: { name: 'fs.read', args: { path: 'VERSION' } } }
+              : { kind: 'text', text: 'done' },
         }
       },
     },
@@ -326,12 +326,16 @@ test('default limits allow three hundred steps and report step exhaustion distin
   })
   const result = await app.run('loop')
   expect(result).toMatchObject({
-    status: 'failed',
-    output: 'step_limit_reached',
-    step: 300,
-    used: 300,
+    status: 'completed',
+    output: 'done',
+    step: 306,
+    used: 306,
   })
-  expect(calls).toBe(300)
+  expect(result.limits).toMatchObject({
+    steps: Number.MAX_SAFE_INTEGER,
+    tokens: Number.MAX_SAFE_INTEGER,
+  })
+  expect(calls).toBe(306)
 }, 30000)
 test('an independent token budget still reports budget_exhausted before the step limit', async () => {
   let calls = 0
@@ -356,6 +360,155 @@ test('an independent token budget still reports budget_exhausted before the step
   const result = await app.run('loop')
   expect(result).toMatchObject({ status: 'failed', output: 'budget_exhausted', step: 5, used: 5 })
   expect(calls).toBe(5)
+})
+
+test('a malformed JSON response is retried and the next valid reply completes the turn', async () => {
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(new Response('{', { status: 200 }))
+    .mockResolvedValueOnce(
+      Response.json({
+        choices: [{ finish_reason: 'stop', message: { content: 'recovered' } }],
+        usage: { prompt_tokens: 3, completion_tokens: 2 },
+      }),
+    )
+  const app = createFriday({ ...options, transport })
+  expect(await app.run('hi')).toMatchObject({
+    status: 'completed',
+    output: 'recovered',
+    used: 2,
+    step: 1,
+  })
+  expect(transport).toHaveBeenCalledTimes(2)
+})
+test('an invalid finish reason is retried and the next valid reply completes the turn', async () => {
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({
+        choices: [{ finish_reason: 'length', message: { content: 'cut off' } }],
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        choices: [{ finish_reason: 'stop', message: { content: 'recovered' } }],
+        usage: { prompt_tokens: 3, completion_tokens: 2 },
+      }),
+    )
+  const app = createFriday({ ...options, transport })
+  expect(await app.run('hi')).toMatchObject({ status: 'completed', output: 'recovered' })
+  expect(transport).toHaveBeenCalledTimes(2)
+})
+test('malformed tool arguments are returned to the model as a tool error', async () => {
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({
+        choices: [
+          {
+            finish_reason: 'tool_calls',
+            message: {
+              content: null,
+              tool_calls: [
+                {
+                  type: 'function',
+                  id: 'call_bad',
+                  function: { name: 'fs_read', arguments: '{' },
+                },
+              ],
+            },
+          },
+        ],
+        usage: { prompt_tokens: 3, completion_tokens: 2 },
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        choices: [{ finish_reason: 'stop', message: { content: 'recovered' } }],
+        usage: { prompt_tokens: 3, completion_tokens: 2 },
+      }),
+    )
+  const app = createFriday({ ...options, transport, grants: ['fs.read'], body: new MockBody() })
+  const result = await app.run('hi')
+  expect(result).toMatchObject({ status: 'completed', output: 'recovered', step: 2 })
+  expect(JSON.parse(result.history[0]!.result).error.code).toBe('INVALID_ARGUMENTS')
+  const second = JSON.parse(String(transport.mock.calls[1]?.[1]?.body))
+  expect(JSON.parse(second.messages.at(-1).content).error.code).toBe('INVALID_ARGUMENTS')
+})
+test('an unknown tool is returned to the model as a tool error', async () => {
+  const transport = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({
+        choices: [
+          {
+            finish_reason: 'tool_calls',
+            message: {
+              content: null,
+              tool_calls: [
+                { type: 'function', id: 'call_x', function: { name: 'unknown_tool', arguments: '{}' } },
+              ],
+            },
+          },
+        ],
+        usage: { prompt_tokens: 3, completion_tokens: 2 },
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        choices: [{ finish_reason: 'stop', message: { content: 'recovered' } }],
+        usage: { prompt_tokens: 3, completion_tokens: 2 },
+      }),
+    )
+  const app = createFriday({ ...options, transport, grants: ['fs.read'], body: new MockBody() })
+  const result = await app.run('hi')
+  expect(result).toMatchObject({ status: 'completed', output: 'recovered', step: 2 })
+  expect(JSON.parse(result.history[0]!.result).error.code).toBe('UNKNOWN_TOOL')
+  const second = JSON.parse(String(transport.mock.calls[1]?.[1]?.body))
+  expect(JSON.parse(second.messages.at(-1).content).error.code).toBe('UNKNOWN_TOOL')
+})
+test('cancellation stops an endless malformed-response retry loop', async () => {
+  let calls = 0
+  let app: ReturnType<typeof createFriday>
+  const transport = vi.fn<typeof fetch>(async () => {
+    calls++
+    if (calls === 3) app.cancel()
+    return new Response('{', { status: 200 })
+  })
+  app = createFriday({ ...options, transport })
+  expect((await app.run('hi')).status).toBe('cancelled')
+  expect(calls).toBe(3)
+})
+test('turn timeout stops an endless malformed-response retry loop', async () => {
+  let calls = 0
+  const transport = vi.fn<typeof fetch>(async () => {
+    calls++
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    return new Response('{', { status: 200 })
+  })
+  const events: AgentEvent[] = []
+  const app = createFriday({
+    ...options,
+    transport,
+    turnTimeoutMs: 20,
+    onEvent: (e) => events.push(e),
+  })
+  expect((await app.run('hi')).status).toBe('cancelled')
+  expect(calls).toBeLessThan(20)
+  expect(events.at(-1)).toEqual({ type: 'error', code: 'turn_timeout', retryable: false })
+})
+test('a finite responseRetries limit still ends a persistently malformed provider', async () => {
+  let calls = 0
+  const transport = vi.fn<typeof fetch>(async () => {
+    calls++
+    return new Response('{', { status: 200 })
+  })
+  const app = createFriday({ ...options, transport, limits: { responseRetries: 1 } })
+  expect(await app.run('hi')).toMatchObject({
+    status: 'failed',
+    output: 'invalid_response',
+  })
+  expect(calls).toBe(2)
 })
 
 const day = 24 * 3600000

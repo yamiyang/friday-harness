@@ -309,12 +309,14 @@ function configure(options: AgentOptions) {
   const extensions = plan(options.plugins ?? [], baseVersions)
   const trusted = new Set(options.instructionProviders)
 
+  // No step or total token cap by default. A host can still pass finite limits.
   const limits = {
-    steps: 300,
-    tokens: 614400,
+    steps: Number.MAX_SAFE_INTEGER,
+    tokens: Number.MAX_SAFE_INTEGER,
     context: 65536,
     reserve: 2048,
     retries: 0,
+    responseRetries: Number.MAX_SAFE_INTEGER,
     ...options.limits,
   }
   if (options.archive && options.previous) throw Error('AMBIGUOUS_HISTORY')

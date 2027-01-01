@@ -189,12 +189,7 @@ test.each([
   [stream(done([text], { ...usage, input_tokens: -1 })), 'invalid_response'],
   [stream(done([])), 'invalid_response'],
   [stream(done([call, call])), 'invalid_response'],
-  [stream(done([{ ...call, name: 'unregistered' }])), 'invalid_response'],
   [stream(done([{ ...call, call_id: '' }])), 'invalid_response'],
-  ...['null', '3', '[]'].map(
-    (arguments_) =>
-      [stream(done([{ ...call, arguments: arguments_ }])), 'invalid_response'] as const,
-  ),
   [
     new Response('data: [DONE]\n\n', { headers: { 'Content-Type': 'text/event-stream' } }),
     'invalid_response',
@@ -213,6 +208,47 @@ test.each([
   expect(events.at(-1)).toMatchObject(
     code === 'success' ? { type: 'completed' } : { type: 'error', code },
   )
+})
+
+
+test('unknown tools and malformed arguments become tool actions for the harness to report', async () => {
+  expect(await run(create(async () => stream(done([{ ...call, name: 'unregistered' }]))), { ...input, definitions: tools })).toEqual([
+    { type: 'usage', input: 5, output: 3 },
+    {
+      type: 'completed',
+      usage: 3,
+      reply: {
+        kind: 'tool',
+        action: { name: 'unregistered', providerCallId: 'call_x', args: {} },
+      },
+    },
+  ])
+  for (const arguments_ of ['null', '3', '[]', '{']) {
+    expect(
+      await run(
+        create(async () => stream(done([{ ...call, arguments: arguments_ }]))),
+        { ...input, definitions: tools },
+      ),
+    ).toEqual([
+      { type: 'usage', input: 5, output: 3 },
+      {
+        type: 'completed',
+        usage: 3,
+        reply: {
+          kind: 'tool',
+          action: { name: 'memory.read', providerCallId: 'call_x', args: {}, invalid: true },
+        },
+      },
+    ])
+  }
+})
+
+test('a missing call id stays an invalid response', async () => {
+  const events = await run(
+    create(async () => stream(done([{ ...call, call_id: '' }]))),
+    { ...input, definitions: tools },
+  )
+  expect(events.at(-1)).toEqual({ type: 'error', code: 'invalid_response', retryable: true })
 })
 
 test('reject invalid tools before transport and distinguish cancellation, timeout and transport errors', async () => {

@@ -138,7 +138,7 @@ test.each([
   { ...json, usage: { completion_tokens: -1, prompt_tokens: 0 } },
 ])('reject corrupt or truncated envelopes', async (obj) => {
   expect(await collect({ ...config, transport: transport(obj) })).toEqual([
-    { type: 'error', code: 'invalid_response', retryable: false },
+    { type: 'error', code: 'invalid_response', retryable: true },
   ])
 })
 function sse(source: string) {
@@ -198,7 +198,7 @@ test.each([
   line({ error: { message: 'secret' } }) + end,
 ])('never commit incomplete or ambiguous SSE %i', async (data) => {
   const events = await collect({ ...config, stream: true, transport: async () => sse(data) })
-  expect(events.at(-1)).toEqual({ type: 'error', code: 'invalid_response', retryable: false })
+  expect(events.at(-1)).toEqual({ type: 'error', code: 'invalid_response', retryable: true })
 })
 test('empty HTTP body fails closed', async () => {
   const events = await collect({
@@ -452,16 +452,13 @@ test.each([
   [{ ...call, index: 1 }],
   [{ ...call, type: 'custom' }],
   [{ ...call, id: '' }],
-  [{ ...call, function: { ...call.function, arguments: '{' } }],
-  [{ ...call, function: { name: 'unknown', arguments: '{}' } }],
-  [{ ...call, function: { ...call.function, arguments: 'null' } }],
   [call, null as unknown as typeof call],
   [call, { ...secondCall, function: null as unknown as typeof call.function }],
   [call, { ...secondCall, index: -1 }],
   [call, { ...secondCall, index: 1.5 }],
   [call, { ...secondCall, index: 1025 }],
   [],
-])('reject malformed, ambiguous or unauthorized tool calls %#', async (...tools) => {
+])('reject malformed or ambiguous tool calls %#', async (...tools) => {
   const events = await collect(
     {
       ...config,
@@ -472,6 +469,38 @@ test.each([
     withTools,
   )
   expect(events.at(-1)).toMatchObject({ type: 'error', code: 'invalid_response' })
+})
+test.each([
+  [
+    { ...call, function: { ...call.function, arguments: '{' } },
+    { name: 'fs.read', providerCallId: 'call_17', args: {}, invalid: true },
+  ],
+  [
+    { ...call, function: { ...call.function, arguments: 'null' } },
+    { name: 'fs.read', providerCallId: 'call_17', args: {}, invalid: true },
+  ],
+  [
+    { ...call, function: { name: 'unknown', arguments: '{}' } },
+    { name: 'unknown', providerCallId: 'call_17', args: {} },
+  ],
+  [
+    { ...call, function: { name: '', arguments: '{}' } },
+    { name: '', providerCallId: 'call_17', args: {} },
+  ],
+])('turn malformed arguments and unknown tools into tool actions %#', async (wire, expected) => {
+  const events = await collect(
+    {
+      ...config,
+      transport: transport({
+        choices: [{ message: { tool_calls: [wire] }, finish_reason: 'tool_calls' }],
+      }),
+    },
+    withTools,
+  )
+  expect(events.at(-1)).toMatchObject({
+    type: 'completed',
+    reply: { kind: 'tool', action: expected },
+  })
 })
 test('wire aliases must be valid and unique', async () => {
   for (const name of ['bad name', 'fs_read']) {
@@ -675,7 +704,7 @@ test('a display delta alone cannot complete a response', async () => {
   })
   expect(events).toEqual([
     { type: 'reasoning.delta', text: 'Waiting' },
-    { type: 'error', code: 'invalid_response', retryable: false },
+    { type: 'error', code: 'invalid_response', retryable: true },
   ])
 })
 
@@ -908,7 +937,7 @@ test.each([
   chunk({ content: 'text' }, 'stop') + line({ error: { message: 'failed' } }),
 ])('text-stop compatibility still rejects incomplete or ambiguous streams %#', async (data) => {
   const events = await collect({ ...textStop, transport: async () => sse(data) }, withTools)
-  expect(events.at(-1)).toEqual({ type: 'error', code: 'invalid_response', retryable: false })
+  expect(events.at(-1)).toEqual({ type: 'error', code: 'invalid_response', retryable: true })
   expect(events.some((e) => e.type === 'completed')).toBe(false)
 })
 test('ambiguous text stop options fail closed at configuration time', () => {
@@ -965,7 +994,7 @@ test.each([
     end,
 ])('text compatibility cannot relax tool stream validation %#', async (data) => {
   const events = await collect({ ...textStop, transport: async () => sse(data) }, withTools)
-  expect(events.at(-1)).toEqual({ type: 'error', code: 'invalid_response', retryable: false })
+  expect(events.at(-1)).toEqual({ type: 'error', code: 'invalid_response', retryable: true })
 })
 
 test.each([400, 422])('only a rejected reasoning control falls back once on %i', async (status) => {

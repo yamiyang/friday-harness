@@ -191,7 +191,10 @@ function driver(log: Journal, ports: CommonPorts) {
     // Filter the transient projection only. Replay must retain the original facts.
     s.manifest.tools = s.manifest.tools.filter((t) => ports.allowed(t.name))
     s.manifest.skills = s.manifest.skills.filter((skill) => ports.allowed('skill.' + skill.name))
-    s.history = s.history.filter((h) => ports.allowed(h.action.name))
+    const unknownTool = toolError('UNKNOWN_TOOL')
+    s.history = s.history.filter(
+      (h) => ports.allowed(h.action.name) || h.result === unknownTool,
+    )
     let context
     try {
       context = ports.context(
