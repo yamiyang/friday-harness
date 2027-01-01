@@ -550,3 +550,41 @@ test('a storage failure is reported and does not block later requests', async ()
   broken = false
   expect((await service.send('alice', say('hi'))).status.state).toBe('TASK_STATE_COMPLETED')
 })
+
+test('image parts use their mime for input modes and attachments affect redelivery', async () => {
+  const image = {
+    type: 'x-image' as const,
+    id: 'i',
+    key: 'k',
+    iv: 'v',
+    mime: 'image/webp' as const,
+    width: 640,
+    height: 480,
+  }
+  const request: SendRequest = {
+    message: {
+      messageId: 'img',
+      role: 'ROLE_USER',
+      parts: [{ text: '[图片]' }, image],
+      attachments: [{ mime: 'image/webp', data: 'aGVsbG8=' }],
+    },
+  }
+  const { service } = setup(script(done))
+  await expect(service.send('alice', request)).rejects.toEqual(
+    rejects('CONTENT_TYPE_NOT_SUPPORTED'),
+  )
+  const accepting = createTasks({
+    executor: script(done),
+    store: memoryTasks(),
+    inputModes: ['text/plain', 'image/webp'],
+  })
+  const first = await accepting.send('alice', request)
+  expect((await accepting.send('alice', request)).id).toBe(first.id)
+  const changed = await accepting.send('alice', {
+    message: {
+      ...request.message,
+      attachments: [{ mime: 'image/webp', data: 'd29ybGQ=' }],
+    },
+  })
+  expect(changed.id).not.toBe(first.id)
+})

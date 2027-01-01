@@ -60,20 +60,22 @@ export interface TaskService {
 }
 
 // Peers may reuse an ID by mistake, so only an equal message counts as a redelivery.
-const received = ({ history }: Task, { messageId, contextId, taskId, parts }: Message) =>
+const received = ({ history }: Task, { messageId, contextId, taskId, parts, attachments }: Message) =>
   history!.some(
     (m) =>
       m.role === 'ROLE_USER' &&
       m.messageId === messageId &&
       (!contextId || m.contextId === contextId) &&
       (!taskId || m.taskId === taskId) &&
-      JSON.stringify(m.parts) === JSON.stringify(parts),
+      JSON.stringify(m.parts) === JSON.stringify(parts) &&
+      JSON.stringify(m.attachments) === JSON.stringify(attachments),
   )
 const settled = (task: Task) => terminal(task.status.state) || interrupted(task.status.state)
 // Status time first, then ID, so equal times still have one total order.
 const position = (task: Task) => task.status.timestamp + '_' + task.id
 
 function mediaType(part: Part) {
+  if ('mime' in part) return part.mime
   const fallback =
     'text' in part ? 'text/plain' : 'data' in part ? 'application/json' : 'application/octet-stream'
   return (part.mediaType ?? fallback).split(';', 1)[0]!.trim().toLowerCase()

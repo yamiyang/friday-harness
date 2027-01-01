@@ -31,9 +31,20 @@ export type TaskState = (typeof states)[number]
 export const terminal = (state: string) => (finals as readonly string[]).includes(state)
 export const interrupted = (state: string) => (waits as readonly string[]).includes(state)
 
+const imageMimes = ['image/png', 'image/jpeg', 'image/webp'] as const
 type Common = { metadata?: JsonObject; filename?: string; mediaType?: string }
+export type ImagePart = {
+  type: 'x-image'
+  id: string
+  key: string
+  iv: string
+  mime: (typeof imageMimes)[number]
+  width: number
+  height: number
+}
+export type Attachment = { mime: (typeof imageMimes)[number]; data: string }
 export type Part = Common &
-  ({ text: string } | { raw: string } | { url: string } | { data: unknown })
+  ({ text: string } | { raw: string } | { url: string } | { data: unknown } | ImagePart)
 const common = object({
   metadata: optional(struct),
   filename: optional(text),
@@ -45,9 +56,19 @@ const payloads: Record<string, Check<unknown>> = {
   url: text,
   data: (value) => value,
 }
+const imagePart = object({
+  type: oneOf(['x-image']),
+  id: text,
+  key: text,
+  iv: text,
+  mime: oneOf(imageMimes),
+  width: integer(1, 8192),
+  height: integer(1, 8192),
+})
 // Presence selects the variant. An empty text and a null data value are both legal content.
 const part: Check<Part> = (value, path) => {
   const source = struct(value, path)
+  if (source.type === 'x-image') return imagePart(source, path) as Part
   const present = Object.keys(payloads).filter((key) => source[key] !== undefined)
   const key = present[0]
   if (key === undefined || present.length > 1) throw new InvalidField(path)
@@ -69,9 +90,22 @@ const Message = {
   referenceTaskIds: strings,
 }
 const message = object(Message)
+const attachment = object({ mime: oneOf(imageMimes), data: base64 })
+type ParsedMessage = ReturnType<typeof message> & {
+  attachments?: ReturnType<typeof attachment>[]
+}
+const attachedMessage: Check<ParsedMessage> = (value, path) => {
+  const parsed = message(value, path)
+  const source = struct(value, path)
+  if (source.attachments === undefined) return parsed
+  return {
+    ...parsed,
+    attachments: list(attachment)(source.attachments, path + '.attachments'),
+  }
+}
 const TaskStatus = {
   state: oneOf(states),
-  message: optional(message),
+  message: optional(attachedMessage),
   timestamp: optional(instant),
 }
 const Artifact = {
@@ -87,7 +121,7 @@ const Task = {
   contextId: optional(text),
   status: object(TaskStatus),
   artifacts: optional(list(object(Artifact))),
-  history: optional(list(message)),
+  history: optional(list(attachedMessage)),
   metadata: optional(struct),
 }
 const TaskStatusUpdateEvent = {
@@ -108,7 +142,7 @@ const tenant = optional(text)
 const historyLength = optional(integer(0))
 const SendMessageRequest = {
   tenant,
-  message,
+  message: attachedMessage,
   configuration: optional(
     object({
       acceptedOutputModes: strings,
@@ -198,7 +232,7 @@ export const shapes: Record<string, Shape> = {
   AgentCardSignature,
 }
 
-export const parseMessage = message
+export const parseMessage = attachedMessage
 export const parseTask = object(Task)
 export const parseSendRequest = object(SendMessageRequest)
 export const parseListRequest = object(ListTasksRequest)
@@ -206,10 +240,13 @@ export const parseGetRequest = object(GetTaskRequest)
 export const parseCancelRequest = object(CancelTaskRequest)
 export const parseSubscribeRequest = object(SubscribeToTaskRequest)
 export const parseAgentCard = object(AgentCard)
-export const parseSendResponse = union({ task: optional(parseTask), message: optional(message) })
+export const parseSendResponse = union({
+  task: optional(parseTask),
+  message: optional(attachedMessage),
+})
 export const parseStreamResponse = union({
   task: optional(parseTask),
-  message: optional(message),
+  message: optional(attachedMessage),
   statusUpdate: optional(object(TaskStatusUpdateEvent)),
   artifactUpdate: optional(object(TaskArtifactUpdateEvent)),
 })
