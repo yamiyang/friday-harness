@@ -145,6 +145,6 @@ Set `NO_COLOR=1` or `TERM=dumb` to keep labels without ANSI styling. Redirecting
 
 ## Session API
 
-The CLI calls `createFridaySession(options)` from `@friday/agent`. Each `await session.send(prompt, review)` starts a new budget and journal. The optional async `review(action)` callback receives a copy of the proposed action. Only a literal `true` approves it. The CLI sets `reviewReads: true` so that its policy checks reads as well as writes. SDK hosts keep their own review callback and grants. Concurrent turns fail with `BUSY`.
+The CLI calls `createFridaySession(options)` from `@friday/agent`. Each `await session.send(prompt, review)` starts a new budget and journal. The optional async `review(action)` callback receives a copy of the proposed action. Only a literal `true` approves it. The CLI sets `reviewReads: true` so that its policy checks reads as well as writes. SDK hosts keep their own review callback and grants. An optional fourth `AbortSignal` argument cancels the active turn, and SDK hosts can schedule turns with the [priority queue](sdk.md#turn-queue-and-priorities) and proactive [budgets](sdk.md#budgets-and-reminders). Concurrent turns fail with `BUSY`.
 
 The session sends completed user and assistant pairs as separate roles, trimming the oldest whole pairs when necessary. Failed turns and raw prior tool traces stay out of subsequent messages. Conversation history is discarded when the CLI exits. Docker files last until their worker container exits. Persistent replay remains future work.

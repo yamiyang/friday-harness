@@ -119,11 +119,67 @@ The host controls scope, grants and instruction privileges. Bind private storage
 4. Tools have required string fields. Names must remain unique when dots become underscores on the wire. A write requires `approval: true`. In a session, pass a reviewer as the second argument to `send`. Missing approval denies the action. In a single run, inspect `state.approval` and call `approve` or `deny` with the exact action and tool step ID.
 5. Use `operationId` for idempotency and `executionId` for a particular attempt. Return a string receipt. Implement `inspect(executionId)` so a lost receipt can be found again. A failing tool never ends the run. The failure becomes the tool result and the model decides what to do next. If a write fails without a receipt, that result is `OUTCOME_UNKNOWN`, which tells the model to check the current state before repeating it. Throw `ToolFailure` when you know that nothing was applied. A run cancelled during a write enters `needs_reconciliation`. Call `reconcileBody()` on the original session or run to settle it.
 
-`onEvent` streams a turn as typed messages. `reasoning.delta` and `text.delta` come from the model. `completed` can carry a tool call. `system` comes from the agent itself, in Chinese or English to match the request. Display it apart from the answer. It is not part of `output`, the archive or a later request.
+`onEvent` streams a turn as typed messages. `reasoning.delta` and `text.delta` come from the model. `completed` can carry a tool call. `system` comes from the agent itself, in Chinese or English to match the request. Display it apart from the answer. It is not part of `output` or the archive. Compaction notices are transient; a budget reminder is also added to `ChatInput.system` of the request it announces and is never stored in later turns.
 
 When a run fails, `explainFailure(code, request, acted)` returns the sentence to show. Pass the state's `output` or a model error code. Set `acted` if a tool with side effects may have run. A client can display that text without knowing the codes. `localize(request, chinese, english)` picks the wording for a host's own messages the same way.
 
-Use `onToolResult` for committed tool observations and `subscribe` on a single run for journal events. Replay reconstructs committed state without invoking providers. Run journals and cached receipts live in memory. The application owns durable knowledge, scheduling and cross-run accounting.
+Use `onToolResult` for committed tool observations and `subscribe` on a single run for journal events. Replay reconstructs committed state without invoking providers. Run journals and cached receipts live in memory. The application owns durable knowledge, persistence and cross-run accounting. The in-process turn queue below orders and serializes submitted work.
+
+## Turn queue and priorities
+
+`createTurnQueue(options)` schedules generic turn or job functions for one or more agents. A host such as Being submits each pending message instead of running overlapping session turns or keeping its own dirty flags.
+
+```ts
+import { createFridaySession, createTurnQueue } from '@kinyo/harness'
+
+const queue = createTurnQueue({ concurrency: 4 })
+const session = createFridaySession({ provider, providerId: 'being-model@1' })
+
+function submit(message: { id: string; agent: string; source: string; text: string }) {
+  const priority =
+    message.source === 'a2a' || message.source === 'group-mention' || message.source === 'owner'
+      ? 'urgent'
+      : message.source === 'group-poll' || message.source === 'subconscious'
+        ? 'low'
+        : 'normal'
+  return queue.enqueue({
+    id: message.id,
+    agent: message.agent,
+    priority,
+    run: (signal) => session.send(message.text, undefined, undefined, signal),
+  })
+}
+
+const handle = submit({ id: 'msg-1', agent: 'friday', source: 'a2a', text: 'Fix the build.' })
+const outcome = await handle.result // { status: 'completed', value: state }
+```
+
+A job carries an `id`, an `agent`, a `priority` and a `run(signal)` function. `priority` is `low`, `normal` (default) or `urgent`. `enqueue` returns a handle with `id`, `agent`, `priority`, `state`, `result` and `cancel()`. `result` resolves to `{ status: 'completed', value }`, `{ status: 'failed', error }` or `{ status: 'cancelled' }`; it does not reject when the job throws.
+
+- **Order and single-flight** — Pending jobs start in descending priority order and FIFO within one priority. At most one job runs per `agent` at a time. `concurrency` optionally caps running jobs across agents; it defaults to unlimited.
+- **Duplicates** — Enqueuing an `id` that is still pending or running returns the existing handle and never starts a second run. A settled id can be submitted again.
+- **Preemption** — A higher-priority pending job aborts a lower-priority running job for the same agent, or a lower-priority running job occupying a full global slot. The aborted job is requeued with its original handle and queue position. Set `preemptible: false` on a job or `preempt: false` on the queue to opt out. A preempted job that finishes normally before noticing the signal completes instead of running again.
+- **Cancellation** — `handle.cancel()` or `queue.cancel(id)` removes a pending job or aborts a running one and settles its handle as cancelled immediately. The agent slot remains occupied until the underlying `run` promise settles, so a cancelled job never overlaps its successor. Jobs must honor the signal to release promptly.
+- **Failures and events** — A thrown error settles only that job and scheduling continues. `onEvent` observes enqueued, started, preempted, requeued, cancelled and settled transitions; observer failures are ignored. `stats()` reports pending and running counts.
+
+Pass the queue's signal as the optional fourth argument to `session.send(user, review, images, signal)`. Aborting it cancels the active turn and aborts a pending review signal. `createTurnQueue` is in-process, matching the in-memory run journals; a host that needs scheduling across process restarts persists its pending ids and re-enqueues them.
+
+## Budgets and reminders
+
+Set `budget` on `createFriday` or `createFridaySession` to give a turn explicit step, wall-clock and token budgets. Before a budget runs out, the agent reminds the model once at each configured threshold so it can wrap up; only exhaustion stops the turn.
+
+```ts
+const session = createFridaySession({
+  provider,
+  providerId: 'being-model@1',
+  budget: { steps: 40, timeMs: 10 * 60_000, tokens: 32_000, thresholds: [0.8, 0.9] },
+})
+```
+
+- `steps` and `tokens` set the kernel step and output-token limits. `timeMs` sets the turn timeout. They map onto `limits.steps`, `limits.tokens` and `turnTimeoutMs`; setting the same field to a different value throws `AMBIGUOUS_BUDGET`. Without `budget`, existing limits and defaults are unchanged.
+- `thresholds` defaults to `[0.8, 0.9]`: fractions of a budget consumed, in ascending order within `(0, 1)`. Each threshold fires at most once per budget per turn. If one request crosses several thresholds or budgets, they are combined into one system message. Token consumption counts charged output plus the reservation held for the current request.
+- Before each model request the agent checks the step count, token usage and elapsed time. A crossed threshold appends the reminder to `ChatInput.system` for that request and emits one `system` agent event. The reminder is not part of `state.output`, tool history, the archive or later turns. A throwing `onEvent` observer cannot stop the turn.
+- Reminders do not relax any limit. Exhaustion still ends the turn: `step_limit_reached` or `budget_exhausted` from the kernel, and `turn_timeout` from the wall-clock limit. Invalid budget values throw `INVALID_BUDGET`.
 
 ## Long conversations
 
