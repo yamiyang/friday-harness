@@ -23,7 +23,18 @@ test('fragmented and coalesced input is bounded, ordered and torn down on EOF', 
   expect(send).toHaveBeenCalledTimes(2)
   expect(JSON.parse(send.mock.calls[0]![0])).toMatchObject({
     seq: 1,
-    value: { tools: ['fs.read', 'fs.write', 'sandbox.exec'] },
+    value: {
+      tools: [
+        'fs.read',
+        'fs.write',
+        'fs.edit',
+        'fs.apply_patch',
+        'fs.grep',
+        'fs.glob',
+        'fs.list',
+        'sandbox.exec',
+      ],
+    },
   })
   expect(JSON.parse(send.mock.calls[1]![0])).toEqual({ seq: 2, error: 'DENIED' })
   expect(engine.mock.calls.at(-1)![1]).toEqual(['rm', '-f', '1'.repeat(64)])

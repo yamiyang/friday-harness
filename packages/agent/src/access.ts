@@ -1,7 +1,15 @@
 import { needsReview, type Binding } from '@friday/body'
-import { digest, scopeKey, type Action, type Body, type Scope } from '@friday/protocol'
+import {
+  BODY_TOOLS,
+  digest,
+  scopeKey,
+  type Action,
+  type Body,
+  type BodyToolName,
+  type Scope,
+} from '@friday/protocol'
 
-export type BodyCapability = 'fs.read' | 'fs.write' | 'sandbox.exec'
+export type BodyCapability = BodyToolName
 export type BodyApproval = 'automatic' | 'sensitive' | 'always'
 export type BodyPermission = {
   principal: string
@@ -111,7 +119,7 @@ export function ownerReview(
   }
 }
 
-const capabilities = ['fs.read', 'fs.write', 'sandbox.exec']
+const capabilities = BODY_TOOLS
 const defaults = { private: 'automatic', shared: 'sensitive', borrowed: 'always' } as const
 const fields = [
   'principal',
@@ -189,7 +197,7 @@ export function createBodyAuthority(
       !Array.isArray(names) ||
       !names.length ||
       new Set(names).size !== names.length ||
-      ![...names].every((n) => capabilities.includes(n)) ||
+      ![...names].every((n) => (capabilities as readonly string[]).includes(n)) ||
       (directory !== undefined &&
         (typeof directory !== 'string' ||
           !relative(directory) ||
@@ -257,8 +265,11 @@ export function createBodyAuthority(
     if (!active()) throw Error('INVALID_BODY_GRANT')
     // A file path this grant can never reach, such as an absolute one.
     function stray({ name, args }: Action) {
-      if (name === 'sandbox.exec') return false
-      const path = args.path!
+      if (name === 'sandbox.exec')
+        return args.cwd !== undefined && args.cwd !== '.' && !relative(args.cwd)
+      if (name === 'fs.apply_patch') return directory !== undefined
+      const path = args.path ?? '.'
+      if (path === '.') return directory !== undefined
       return !relative(path) || (directory !== undefined && !path.startsWith(directory + '/'))
     }
     function decision(action: Action) {

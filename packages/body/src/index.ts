@@ -9,10 +9,17 @@ export {
 } from './policy.js'
 export { inspection, privateName } from './inspection.js'
 export { startDocker } from './docker.js'
-export { createWorker, type Binding } from './worker.js'
+export {
+  BODY_FILE_TOOLS,
+  BODY_TOOLS,
+  bodyTools,
+  createWorker,
+  type Binding,
+  type BodyToolName,
+} from './worker.js'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Body, BodyStatus } from '@friday/protocol'
-import { bearer, bindingKey, type Binding } from './worker.js'
+import { BODY_TOOLS, bearer, bindingKey, type Binding } from './worker.js'
 import { unusable, valid } from './docker.js'
 import { COMMAND_MS } from './shell.js'
 export type RemoteOptions = { scope: Binding; url: string; token: string; transport?: typeof fetch }
@@ -71,7 +78,7 @@ async function protocol(owner: string, rpc: RPC): Promise<Body> {
     if (
       !/^docker@1:[a-f0-9-]{36}$/.test(id) ||
       !Array.isArray(tools) ||
-      tools.some((t) => !['fs.read', 'fs.write', 'sandbox.exec'].includes(t))
+      tools.some((t) => !(BODY_TOOLS as readonly string[]).includes(t))
     )
       throw Error('REMOTE_UNAVAILABLE')
     return { id, tools }

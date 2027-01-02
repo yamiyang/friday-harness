@@ -343,25 +343,29 @@ test('a combined grant forwards cancellation and receipts, and revokes as one', 
   expect(lost).toHaveBeenCalledOnce()
   expect(inspect).toHaveBeenCalledOnce()
 
-  let started!: () => void
-  const running = new Promise<void>((resolve) => (started = resolve))
   lost.mockImplementationOnce(async function* (_, signal) {
-    started()
     await new Promise((resolve) => signal.addEventListener('abort', resolve))
     signal.throwIfAborted()
   })
+  replies.push(on('build', look))
   const stopped = createFriday({
     scope: { ...river, session: 'one', run: 'stopped' },
     bodyAccess: grant,
     provider: {
       async *generate() {
-        const action = on('build', look)
-        yield { type: 'completed' as const, usage: 1, reply: { kind: 'tool' as const, action } }
+        const action = replies.shift()
+        yield {
+          type: 'completed' as const,
+          usage: 1,
+          reply: action
+            ? { kind: 'tool' as const, action }
+            : { kind: 'text' as const, text: 'ok' },
+        }
       },
     },
   })
   const result = stopped.run('go')
-  await running
+  await vi.waitFor(() => expect(lost).toHaveBeenCalledTimes(2), { timeout: 1000 })
   stopped.cancel()
   expect((await result).status).toBe('cancelled')
   expect(cancel).toHaveBeenCalledOnce()
