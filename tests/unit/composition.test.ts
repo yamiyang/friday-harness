@@ -328,6 +328,10 @@ test('rejects duplicate, colliding or unsafe routes before calling the model', a
     [{ ...read, write: true }],
     [{ ...read, fields: ['a', 'a'] }],
     [{ ...read, fields: [1 as never] }],
+    [{ ...read, optional: 'path' as never }],
+    [{ ...read, optional: [1 as never] }],
+    [{ ...read, optional: ['missing'] }],
+    [{ ...read, optional: ['path', 'path'] }],
   ]) {
     await expect(async () =>
       createFriday({ provider, toolProviders: [memory(...tools)] }).run('x'),
@@ -1022,4 +1026,72 @@ test('a write stopped midway waits for its receipt without a limit', async () =>
   await vi.advanceTimersByTimeAsync(5000)
   expect(errors).toEqual([])
   expect((await run.reconcileBody()).status).toBe('cancelled')
+})
+
+
+test('optional host tool fields may be omitted and are rejected only when present with a wrong type', async () => {
+  const seen: Record<string, unknown>[] = []
+  const calls: { name: string; args: Record<string, unknown> }[] = [
+    { name: 'note.update', args: { id: '1' } },
+    { name: 'note.update', args: { id: '1', notes: 'n' } },
+    { name: 'note.update', args: { id: '1', notes: ['a', 'b'] } },
+    { name: 'note.update', args: { id: '1', notes: 5 } },
+    { name: 'note.update', args: { id: '1', notes: ['a', 2] } },
+    { name: 'note.update', args: { id: '1', extra: 'x' } },
+  ]
+  const provider: ModelProvider = {
+    async *generate(input) {
+      if (!seen.length) expect(input.definitions[0]).toMatchObject({ fields: ['id', 'notes'], optional: ['notes'] })
+      const next = calls.shift()
+      yield {
+        type: 'completed',
+        usage: 1,
+        reply: next
+          ? { kind: 'tool', action: { name: next.name, args: next.args as Record<string, string> } }
+          : { kind: 'text', text: 'done' },
+      }
+    },
+  }
+  const tool: HostTool = {
+    name: 'note.update',
+    description: 'update note',
+    fields: ['id', 'notes'],
+    optional: ['notes'],
+    write: false,
+    approval: false,
+    execute(args) {
+      seen.push(args)
+      return JSON.stringify({ ok: true, args })
+    },
+  }
+  const emptyOptional: HostTool = {
+    name: 'note.ping',
+    fields: ['id'],
+    optional: [],
+    write: false,
+    approval: false,
+    execute: () => 'pong',
+  }
+  const run = createFriday({
+    provider,
+    scope,
+    grants: ['note.update', 'note.ping'],
+    toolProviders: [{ name: 'notes', version: '1', tools: [tool, emptyOptional] }],
+  })
+  const result = await run.run('x')
+  expect(seen).toEqual([{ id: '1' }, { id: '1', notes: 'n' }, { id: '1', notes: ['a', 'b'] }])
+  expect(result.output).toBe('done')
+  expect(result.manifest.tools.find((t) => t.name === 'note.update')?.optional).toEqual(['notes'])
+  expect(result.manifest.tools.find((t) => t.name === 'note.ping')).not.toHaveProperty('optional')
+  expect(result.history).toHaveLength(6)
+  expect(result.history.map((entry) => entry.failed ?? false)).toEqual([
+    false,
+    false,
+    false,
+    true,
+    true,
+    true,
+  ])
+  for (const entry of result.history.slice(3))
+    expect(JSON.parse(entry.result).error.code).toBe('INVALID_ARGUMENTS')
 })
