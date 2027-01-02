@@ -178,7 +178,7 @@ test('the session retains approved virtual writes and isolates new sessions', as
     (await createFridaySession({ ...opts, body: new MockBody() }).send('read')).history[0]!.result,
   ).toBe('NOT_FOUND')
 })
-test('unapproved actions and failed runs never become chat history', async () => {
+test('unapproved actions stay out of history but their stopped turns stay in the chat', async () => {
   const write = ask('fs_write', { path: 'x', content: 'secret' })
   const http = mock(write, write, text)
   const session = createFridaySession({
@@ -190,9 +190,22 @@ test('unapproved actions and failed runs never become chat history', async () =>
   expect((await session.send('first')).output).toBe('denied')
   expect((await session.send('second', async () => false)).output).toBe('denied')
   await session.send('third')
-  expect(JSON.parse(String(http.mock.calls[2]![1]!.body)).messages).toEqual([
+  const messages = JSON.parse(String(http.mock.calls[2]![1]!.body)).messages
+  expect(messages).toEqual([
+    { role: 'user', content: 'first' },
+    {
+      role: 'assistant',
+      content: expect.stringMatching(/^\[Note from the host[\s\S]*The action was declined\./),
+    },
+    { role: 'user', content: 'second' },
+    {
+      role: 'assistant',
+      content: expect.stringMatching(/^\[Note from the host[\s\S]*The action was declined\./),
+    },
     { role: 'user', content: 'third' },
   ])
+  expect(JSON.stringify(messages)).not.toContain('secret')
+  expect(messages.some((message: { role: string }) => message.role === 'tool')).toBe(false)
 })
 test('a context limit discards whole pairs and a failed input releases the session', async () => {
   const http = mock(text, text, text)

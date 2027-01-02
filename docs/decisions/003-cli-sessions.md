@@ -10,7 +10,7 @@ A conversation needs memory between requests. A user also needs a reliable way t
 
 Keep the CLI as a client. Only its Node entry point reads a trusted home profile, resolves environment variables and opens terminal prompts. The command layer accepts injected I/O and delegates to the SDK. Only the compatible provider sends network requests.
 
-A session owns Mock Body and a bounded list of completed exchanges. Each turn derives a run name from a validated scope and uses a separate journal and budget. The SDK checks the exact pending action and operation key each time a reviewer returns a decision. Approval is denied by default. The terminal requires three interactive streams and human confirmation for each write.
+A session owns Mock Body and a bounded list of exchanges. Completed turns keep the question and answer; stopped turns also keep the reason, streamed text and committed tool results as a host note. Each turn derives a run name from a validated scope and uses a separate journal and budget. The SDK checks the exact pending action and operation key each time a reviewer returns a decision. Approval is denied by default. The terminal requires three interactive streams and human confirmation for each write.
 
 ## Alternatives and consequences
 

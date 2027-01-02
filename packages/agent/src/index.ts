@@ -6,6 +6,7 @@ export type { ContextProvider, ContextFragment } from './context.js'
 import {
   compactor,
   RECALL,
+  STOPPED,
   type Ask,
   type CompactionEvent,
   type ContextArchive,
@@ -100,6 +101,7 @@ import {
   type ModelProvider,
   type Turn,
   type Action,
+  type History,
   type ImageAttachment,
 } from '@friday/protocol'
 import { openAICompatible, type CompatibleOptions } from '@friday/provider-compatible'
@@ -231,6 +233,19 @@ function recent(limit: number, history: readonly Turn[] = []): Turn[] {
     selected.push(turn)
   }
   return selected.reverse()
+}
+
+// A stopped turn keeps its partial output, reason and committed tool calls for the next turn.
+function stoppedAssistant(reason: string, partial: string, history: readonly History[]) {
+  const lines = [STOPPED + 'Reason: ' + reason]
+  if (partial) lines.push('Text produced before the stop:\n' + partial)
+  if (history.length) {
+    lines.push(`It made ${history.length} tool calls before the stop:`)
+    for (const entry of history)
+      lines.push(entry.action.name + ' ' + JSON.stringify(entry.action.args) + '\n' + entry.result)
+  }
+  lines.push(']')
+  return lines.join('\n')
 }
 
 function bindModel(options: AgentOptions) {
@@ -443,6 +458,7 @@ function configure(options: AgentOptions) {
       })
     }
     const clock = new AbortController()
+    let partial = ''
     let conversation: ReturnType<NonNullable<typeof memory>['begin']> | undefined
     if (memory)
       log.subscribe(({ fact: { changes } }) => {
@@ -457,6 +473,7 @@ function configure(options: AgentOptions) {
               history,
               cause ? explainFailure(cause, '') : 'The turn was cancelled.',
               pending?.kind === 'tool' ? pending.action : undefined,
+              partial,
             )
           }
         } catch {
@@ -627,7 +644,10 @@ function configure(options: AgentOptions) {
 
       onModelStart: options.onModelStart,
       onBodyEvent,
-      onEvent,
+      onEvent(event) {
+        if (event.type === 'text.delta') partial += event.text
+        onEvent?.(event)
+      },
     }
     const runtime = asyncCoordinator(log, ports)
     const { approve, deny, events, replay, subscribe, pause, resume, reconcileBody } = runtime
@@ -699,6 +719,9 @@ function configure(options: AgentOptions) {
       /** @deprecated Use body. */
       get hands() {
         return trace()
+      },
+      get partial() {
+        return partial
       },
       async run(user: string) {
         if (started) throw Error('ALREADY_STARTED')
@@ -798,7 +821,16 @@ export function createFridaySession(options: AgentOptions) {
       }
     }
     if (state.status === 'needs_reconciliation') pending = { run, images }
-    if (state.status === 'completed') remember(state.user, state.output, images)
+    else if (state.user && state.status === 'completed') remember(state.user, state.output, images)
+    else if (state.user) {
+      const reason =
+        state.status === 'failed'
+          ? explainFailure(state.output, '')
+          : run.expired.aborted
+            ? explainFailure('turn_timeout', '')
+            : 'The turn was cancelled.'
+      remember(state.user, stoppedAssistant(reason, run.partial, state.history), images)
+    }
     return state
   }
   async function exclusive(turn: () => Promise<State>) {
