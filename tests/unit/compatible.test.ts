@@ -1104,3 +1104,16 @@ test('sends current and prior images as OpenAI multimodal content and degrades w
 test('rejects a non-boolean vision option', () => {
   expect(() => openAICompatible({ ...config, vision: 'yes' as never })).toThrow('INVALID_CONFIG')
 })
+
+
+test('optional tool fields are omitted from required provider schema', async () => {
+  const http = transport(json)
+  const definition = { ...read, fields: ['path', 'content'], optional: ['content'] }
+  await collect({ ...config, transport: http }, { ...withTools, definitions: [definition] })
+  const req = JSON.parse(String(http.mock.calls[0]?.[1]?.body))
+  expect(req.tools[0].function.parameters).toMatchObject({
+    properties: { path: { type: 'string' }, content: { type: 'string' } },
+    required: ['path'],
+    additionalProperties: false,
+  })
+})

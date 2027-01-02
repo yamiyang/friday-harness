@@ -26,6 +26,8 @@ export type Tool = {
   name: string
   description?: string
   fields: string[]
+  /** Subset of fields that callers may omit. */
+  optional?: string[]
   write: boolean
   approval: boolean
 }

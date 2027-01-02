@@ -34,7 +34,7 @@ export function routeTools(
   for (const provider of providers) {
     register(versions, 'tool', provider)
     for (const tool of provider.tools) {
-      const { name, fields, description, write, approval } = tool
+      const { name, fields, optional, description, write, approval } = tool
       if (
         typeof name !== 'string' ||
         (description !== undefined && typeof description !== 'string') ||
@@ -51,7 +51,11 @@ export function routeTools(
         (write && !approval) ||
         !Array.isArray(fields) ||
         fields.some((f) => typeof f !== 'string') ||
-        new Set(fields).size !== fields.length
+        new Set(fields).size !== fields.length ||
+        (optional !== undefined &&
+          (!Array.isArray(optional) ||
+            optional.some((f) => typeof f !== 'string' || !fields.includes(f)) ||
+            new Set(optional).size !== optional.length))
       )
         throw Error('INVALID_HOST_TOOL')
       used.add(key)
@@ -60,7 +64,9 @@ export function routeTools(
         execute: tool.execute.bind(tool),
         inspect: tool.inspect?.bind(tool),
       })
-      catalog.push({ name, fields: [...fields], description, write, approval })
+      const entry: Tool = { name, fields: [...fields], description, write, approval }
+      if (optional?.length) entry.optional = [...optional]
+      catalog.push(entry)
     }
   }
   const owner = new Map<string, HostTool>()

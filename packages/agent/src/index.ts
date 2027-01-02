@@ -356,7 +356,11 @@ function configure(options: AgentOptions) {
       (tool.name === 'sandbox.exec' && !tool.write) ||
       files.some((t) => t.name === tool.name) ||
       !Array.isArray(tool.fields) ||
-      !tool.fields.every((k) => typeof k === 'string')
+      !tool.fields.every((k) => typeof k === 'string') ||
+      (tool.optional !== undefined &&
+        (!Array.isArray(tool.optional) ||
+          tool.optional.some((k) => typeof k !== 'string' || !tool.fields.includes(k)) ||
+          new Set(tool.optional).size !== tool.optional.length))
     )
       throw Error('INVALID_BODY_TOOL')
   }

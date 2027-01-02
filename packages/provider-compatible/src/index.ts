@@ -71,6 +71,7 @@ function catalog(input: ChatInput) {
     const name = alias(t.name)
     names.set(name, t.name)
     const properties = Object.fromEntries(t.fields.map((k) => [k, { type: 'string' }]))
+    const optional = t.optional ?? []
     return {
       type: 'function',
       function: {
@@ -80,7 +81,12 @@ function catalog(input: ChatInput) {
           (t.name === 'sandbox.exec'
             ? 'Run a terminal command in a fresh /bin/sh in the workspace. Returns combined output and exit status. No interactive input. A command stops after 10 minutes. Long output is shortened in the middle.'
             : 'Friday tool: ' + t.name),
-        parameters: { type: 'object', properties, required: t.fields, additionalProperties: false },
+        parameters: {
+          type: 'object',
+          properties,
+          required: t.fields.filter((k) => !optional.includes(k)),
+          additionalProperties: false,
+        },
       },
     }
   })

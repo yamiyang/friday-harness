@@ -88,13 +88,23 @@ function tool(s: State, action: Action, approved: boolean, used: number): Fact {
     return event
   }
   if (!spec) return reject('UNKNOWN_TOOL')
+  const optional = spec.optional ?? []
   if (
     candidate.invalid === true ||
     !args ||
     typeof args !== 'object' ||
     Array.isArray(args) ||
-    Object.keys(args).length !== spec.fields.length ||
-    !spec.fields.every((k) => Object.hasOwn(args, k) && typeof args[k] === 'string')
+    Object.keys(args).some((k) => !spec.fields.includes(k)) ||
+    spec.fields.some((k) =>
+      optional.includes(k)
+        ? Object.hasOwn(args, k) &&
+          typeof args[k] !== 'string' &&
+          !(
+            Array.isArray(args[k]) &&
+            (args[k] as unknown[]).every((value) => typeof value === 'string')
+          )
+        : !Object.hasOwn(args, k) || typeof args[k] !== 'string',
+    )
   )
     return reject('INVALID_ARGUMENTS')
   const accepted: Action = { ...call, name: spec.name, args }

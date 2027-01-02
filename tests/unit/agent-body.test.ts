@@ -83,6 +83,21 @@ test('untrusted capabilities cannot weaken policy or supply schemas', async () =
   const { body } = fixture()
   const tools = [{ name: 'custom', fields: [], approval: false, write: true }]
   expect(() => createFriday({ ...opts, body, tools })).toThrow('INVALID_BODY_TOOL')
+  for (const optional of ['a' as never, [1] as never, ['missing'], ['a', 'a']])
+    expect(() =>
+      createFriday({
+        ...opts,
+        body,
+        tools: [{ name: 'custom', fields: ['a'], optional, approval: false, write: false }],
+      }),
+    ).toThrow('INVALID_BODY_TOOL')
+  expect(() =>
+    createFriday({
+      ...opts,
+      body,
+      tools: [{ name: 'custom', fields: ['a'], optional: ['a'], approval: false, write: false }],
+    }),
+  ).not.toThrow()
   expect(() => createFriday({ ...opts, body: { ...body, id: ' ' } })).toThrow('INVALID_BODY')
   const bad = vi.fn(async () => {
     throw Error('private')
