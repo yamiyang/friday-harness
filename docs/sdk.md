@@ -231,7 +231,7 @@ const prepared = prepareCompaction({
 - **Provider calls** — Summary requests carry `purpose: 'compaction'`. Their text is never sent to `onEvent`. Wrappers that display output must check the field.
 - **Notice** — While a blocking summary is written inside a turn, `onEvent` receives a `system` message that says so. It grows every ten seconds until the work ends. A background preparation sends no system events.
 - **Cost** — Summary tokens of a blocking condensation count toward `limits.tokens`. `onModelStart` runs before each request and `onCompaction` reports `{ type: 'usage', usage }` after it. An unreported cost is charged in full. A background `ask` reports its own cost to the host.
-- **Stopped turns** — A turn that fails, is denied or is cancelled is archived too, with its tool calls and a note that gives the reason and the latest results. The next turn can continue from there and read the originals with `context.recall`. A crash of the host process still loses the current turn, except for what was already condensed.
+- **Stopped turns** — A turn that fails, is denied or is cancelled is archived too, with its tool calls, any text already streamed and a note that gives the reason and the latest results. The next turn can continue from there and read the originals with `context.recall`. Without an archive, the session keeps the stopped turn in its bounded history as a user message and an assistant note with the reason, the streamed text and the committed tool results; a half-received tool call is never recorded as committed. A crash of the host process still loses the current turn, except for what was already condensed.
 
 `CONTEXT_LIMIT` now means the request, instructions and required fragments cannot fit by themselves.
 

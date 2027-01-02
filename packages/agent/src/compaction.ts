@@ -102,7 +102,7 @@ const MERGE =
   RULES
 const SHORTER = 'Shorten this note. Remove detail before decisions or unfinished items. ' + RULES
 
-const STOPPED =
+export const STOPPED =
   '[Note from the host, not written by the assistant. This turn stopped before an answer. '
 
 export type Ask = (system: string, user: string, budget: number) => Promise<string | undefined>
@@ -330,8 +330,7 @@ export function compactor(
       const size = summary.length + turnsSize(previous) + JSON.stringify(recent).length
       // The note of a stopped turn can point to original messages, so it needs recall as well.
       condensed ||=
-        !!summary ||
-        previous.some(({ assistant: a }) => a.startsWith(STOPPED) && a.includes(RECALL))
+        !!summary || previous.some(({ assistant: a }) => a.includes(STOPPED) && a.includes(RECALL))
       return { steps, summary, previous, history: recent, size, condensed }
     }
     async function compact(history: readonly History[], room: number, ask: Ask) {
@@ -402,7 +401,7 @@ export function compactor(
         archive.append({ turn, role: 'assistant', content: output })
       },
       /** Keep what an unfinished turn did, so the next one can continue from it. */
-      stop(history: readonly History[], reason: string, running?: Action) {
+      stop(history: readonly History[], reason: string, running?: Action, partial?: string) {
         // Settling an interrupted write ends the same turn a second time.
         if (stopped) return
         stopped = true
@@ -426,6 +425,7 @@ export function compactor(
             render(recent, page),
           )
         else notes.push('No tool call finished.]')
+        if (partial) notes.push('Text produced before the stop:\n' + partial)
         archive.append({ turn, role: 'assistant', content: notes.join('\n') })
       },
     }
