@@ -65,7 +65,15 @@ test('bind loopback only and scrub the Docker environment at launch and cleanup'
   expect(Object.keys(engine.mock.calls[0]![2].env)).toEqual(['PATH'])
   const { code, out } = await request()
   expect(code).toBe(200)
-  expect(JSON.parse(out).tools).toEqual(['fs.read', 'fs.write'])
+  expect(JSON.parse(out).tools).toEqual([
+    'fs.read',
+    'fs.write',
+    'fs.edit',
+    'fs.apply_patch',
+    'fs.grep',
+    'fs.glob',
+    'fs.list',
+  ])
   expect(out).not.toContain(token)
   expect(out).not.toContain('not-for-docker')
   await host.close()
@@ -122,6 +130,11 @@ test('local Docker uses a pinned image and owns one worker without HTTP', async 
     expect(await managed.body.capabilities({ ...scope, run: 'task' })).toEqual([
       'fs.read',
       'fs.write',
+      'fs.edit',
+      'fs.apply_patch',
+      'fs.grep',
+      'fs.glob',
+      'fs.list',
       'sandbox.exec',
     ])
     expect(http.create).not.toHaveBeenCalled()

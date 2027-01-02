@@ -1,8 +1,22 @@
 import { timingSafeEqual } from 'node:crypto'
-import { scopeKey, digest, type BodyRequest, type BodyStatus, type Scope } from '@friday/protocol'
+import {
+  bodyTools,
+  scopeKey,
+  digest,
+  type BodyRequest,
+  type BodyStatus,
+  type Scope,
+} from '@friday/protocol'
 import { command, type Sandbox } from './docker.js'
 
 export type Binding = Omit<Scope, 'run'>
+export {
+  BODY_FILE_TOOLS,
+  BODY_TOOLS,
+  bodyTools,
+  type BodyToolName,
+} from '@friday/protocol'
+const retryable: ReadonlySet<string> = new Set(['fs.read', 'fs.grep', 'fs.glob', 'fs.list'])
 export type Config = { scope: Binding; token: string; box: Sandbox; exec?: boolean }
 export function bindingKey(scope: Binding) {
   return scopeKey({ ...scope, run: '_' })
@@ -45,8 +59,7 @@ export function createWorker({ scope, token, box, exec = false }: Config) {
 // Both local sessions and authenticated workers fence retries before dispatch.
 export function operations(id: string, scope: Binding, box: Pick<Sandbox, 'run'>, exec: boolean) {
   const owner = bindingKey(scope)
-  const tools = ['fs.read', 'fs.write']
-  if (exec) tools.push('sandbox.exec')
+  const tools = bodyTools(exec)
   const ledger = new Map<string, Entry>()
   let busy = false
   function save(key: string, entry: Entry) {
@@ -65,14 +78,14 @@ export function operations(id: string, scope: Binding, box: Pick<Sandbox, 'run'>
       req.version !== 1 ||
       req.bodyId !== id ||
       bindingKey(req.scope) !== owner ||
-      !tools.includes(req.action.name)
+      !(tools as readonly string[]).includes(req.action.name)
     )
       throw Error('DENIED')
     const { operationId, attempt, executionId } = req
     if (
       !Number.isSafeInteger(attempt) ||
       attempt < 1 ||
-      (attempt > 1 && req.action.name !== 'fs.read') ||
+      (attempt > 1 && !retryable.has(req.action.name)) ||
       typeof req.manifestDigest !== 'string' ||
       typeof operationId !== 'string' ||
       Object.keys(req.action).some((key) => !['providerCallId', 'name', 'args'].includes(key)) ||

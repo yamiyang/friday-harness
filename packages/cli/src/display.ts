@@ -39,11 +39,18 @@ function observation(action: Action, result: string) {
     if (match)
       return { title: match[1]!, body: result.slice(0, match.index), failed: match[2] !== '0' }
   } else {
-    if (/^(NOT_FOUND|ACCESS_DENIED|INVALID_PATH|WRITE_FAILED)$/.test(result))
+    if (
+      /^(NOT_FOUND|ACCESS_DENIED|INVALID_PATH|WRITE_FAILED|NO_MATCH|AMBIGUOUS_MATCH|INVALID_PATCH|PATCH_FAILED|NOT_A_DIRECTORY)$/.test(
+        result,
+      )
+    )
       return { title: result, body: '', failed: true }
     if (action.name === 'fs.read' && needsReview(action))
       return { title: 'fs.read (sensitive content hidden)', body: '', failed: false }
-    if (action.name === 'fs.write' && /^written(:\d+)?$/.test(result))
+    if (
+      ['fs.write', 'fs.edit', 'fs.apply_patch'].includes(action.name) &&
+      /^(written|edited|patched)(:\d+)?$/.test(result)
+    )
       return { title: result, body: '', failed: false }
   }
   return { title: action.name, body: result || '(empty)', failed: false }

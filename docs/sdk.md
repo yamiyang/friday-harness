@@ -307,7 +307,7 @@ export async function readProject(provider, root, message) {
 
 A handle works only in the issuing SDK instance, for its tenant, workspace, principal and session. It cannot be restored from JSON. The runtime records the grant ID, relationship and approval policy in the manifest. The adapter and the grant must both allow an operation. Revocation and expiry block new dispatches. They do not undo prior effects, stop in-flight work or erase context already delivered to the model.
 
-The owner may set `approval` to `automatic`, `sensitive` or `always`. The session denies review requests without a callback. Restrict files to a relative subtree with `directory`. Paths stay relative to the workspace root. A subtree grant cannot include `sandbox.exec`. A local command runs on the host and can leave the workspace. Use Docker for isolation.
+The owner may set `approval` to `automatic`, `sensitive` or `always`. The session denies review requests without a callback. Restrict files to a relative subtree with `directory`. Paths stay relative to the workspace root. A subtree grant cannot include `sandbox.exec`. A local command runs on the host and can leave the workspace. Use Docker for isolation. Body tools are `fs.read` (optional `offset`/`limit`), `fs.write`, `fs.edit` (optional `replace_all`), `fs.apply_patch`, `fs.grep`, `fs.glob`, `fs.list` and optional `sandbox.exec` (optional `cwd`). Read/search tools are read-only; write, edit, patch and exec keep write approval.
 
 ### Consent by the Body owner
 

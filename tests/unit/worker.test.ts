@@ -55,7 +55,10 @@ test('validate credentials and the full binding before serving', () => {
 test('authenticate and pin the workspace and instance before lookup', () => {
   const { rpc, id, call, run } = setup()
   expect(id).toMatch(/^docker@1:[a-f0-9-]{36}$/)
-  expect(rpc('connect')).toEqual({ id, tools: ['fs.read', 'fs.write'] })
+  expect(rpc('connect')).toEqual({
+    id,
+    tools: ['fs.read', 'fs.write', 'fs.edit', 'fs.apply_patch', 'fs.grep', 'fs.glob', 'fs.list'],
+  })
   for (const key of ['', 'Bearer ' + 'b'.repeat(40)])
     expect(() => rpc('connect', {}, key)).toThrow('DENIED')
   for (const k of Object.keys(scope))
@@ -108,7 +111,19 @@ test('remote execution is explicitly enabled and never implicit', () => {
   const shell = { name: 'sandbox.exec', args: { command: 'pwd' } }
   expect(() => setup().send({ action: shell })).toThrow('DENIED')
   const { send, id, rpc } = setup(true)
-  expect(rpc('connect')).toEqual({ id, tools: ['fs.read', 'fs.write', 'sandbox.exec'] })
+  expect(rpc('connect')).toEqual({
+    id,
+    tools: [
+      'fs.read',
+      'fs.write',
+      'fs.edit',
+      'fs.apply_patch',
+      'fs.grep',
+      'fs.glob',
+      'fs.list',
+      'sandbox.exec',
+    ],
+  })
   expect(send({ action: shell })).toMatchObject({ status: 'running' })
 })
 test.each([

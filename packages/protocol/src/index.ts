@@ -45,6 +45,19 @@ export type Action = {
   /** Set by a provider when the model sent arguments that were not a JSON object. */
   invalid?: true
 }
+export const BODY_FILE_TOOLS = [
+  'fs.read',
+  'fs.write',
+  'fs.edit',
+  'fs.apply_patch',
+  'fs.grep',
+  'fs.glob',
+  'fs.list',
+] as const
+export const BODY_TOOLS = [...BODY_FILE_TOOLS, 'sandbox.exec'] as const
+export type BodyToolName = (typeof BODY_TOOLS)[number]
+export const bodyTools = (exec: boolean): BodyToolName[] =>
+  exec ? [...BODY_TOOLS] : [...BODY_FILE_TOOLS]
 export type Reply = { kind: 'tool'; action: Action } | { kind: 'text'; text: string }
 export type Effect = { id: string; attempt: number; started: boolean } & (
   | { kind: 'model' }

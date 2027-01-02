@@ -22,7 +22,7 @@ import {
   createFridaySession,
   type FridayOptions,
 } from '@friday/agent'
-import type { Action } from '@friday/protocol'
+import { BODY_TOOLS, type Action } from '@friday/protocol'
 
 export interface ConsoleIO {
   env: Record<string, string | undefined>
@@ -276,15 +276,23 @@ export async function runCLI(argv: string[], io: ConsoleIO): Promise<number> {
             : {
                 body,
                 reviewReads: true,
-                tools: [{ name: 'sandbox.exec', fields: ['command'], write: true, approval: true }],
-                grants: ['fs.read', 'fs.write', 'sandbox.exec'],
+                tools: [
+                  {
+                    name: 'sandbox.exec',
+                    fields: ['command', 'cwd'],
+                    optional: ['cwd'],
+                    write: true,
+                    approval: true,
+                  },
+                ],
+                grants: [...BODY_TOOLS],
               }),
           scope: { ...scope, run: crypto.randomUUID() },
           prompt: {
             projectRules: local
-              ? 'LocalBody operates on real files in the current project. Use relative paths. Writes persist. Host commands are not sandboxed. Use file tools for edits. For terminal inspections, request one command at a time, such as ls, pwd or git status. Friday handles confirmation.'
+              ? 'LocalBody operates on real files in the current project. Use relative paths. Search with fs.grep, fs.glob or fs.list before reading, read large files with fs.read offset and limit, and make focused changes with fs.edit or fs.apply_patch instead of rewriting whole files. Writes persist. Host commands are not sandboxed. For terminal inspections, request one command at a time, such as ls, pwd or git status. Friday handles confirmation.'
               : (remote ? 'Remote Docker' : 'Docker') +
-                ' workspace at /workspace. Use relative file paths. Commands run in the container with no external network. Use file tools for edits. For terminal inspections, request one command at a time, such as ls, pwd or git status. Friday handles confirmation.',
+                ' workspace at /workspace. Use relative file paths. Search with fs.grep, fs.glob or fs.list before reading, read large files with fs.read offset and limit, and make focused changes with fs.edit or fs.apply_patch instead of rewriting whole files. Commands run in the container with no external network. For terminal inspections, request one command at a time, such as ls, pwd or git status. Friday handles confirmation.',
           },
         }
       }

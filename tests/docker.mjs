@@ -37,7 +37,16 @@ async function start(tenant, port) {
   assert.match(String(ready), /listening/)
   const options = { token, scope, url }
   const body = await connectRemote(options)
-  assert.deepEqual(await body.capabilities(scope), ['fs.read', 'fs.write', 'sandbox.exec'])
+  assert.deepEqual(await body.capabilities(scope), [
+    'fs.read',
+    'fs.write',
+    'fs.edit',
+    'fs.apply_patch',
+    'fs.grep',
+    'fs.glob',
+    'fs.list',
+    'sandbox.exec',
+  ])
   const request = (name, args) => {
     const operationId = createHash('sha256').update(randomUUID()).digest('hex')
     return {

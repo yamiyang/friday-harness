@@ -97,7 +97,15 @@ function setup(root: string, allow = false) {
 test('local calls are bound, idempotent, inspectable and closed with the session', async () => {
   const { root } = workspace()
   const { body, run, request, result } = setup(root)
-  expect(await body.capabilities(scope)).toEqual(['fs.read', 'fs.write'])
+  expect(await body.capabilities(scope)).toEqual([
+    'fs.read',
+    'fs.write',
+    'fs.edit',
+    'fs.apply_patch',
+    'fs.grep',
+    'fs.glob',
+    'fs.list',
+  ])
   await expect(body.capabilities({ ...scope, session: 'other' })).rejects.toThrow('DENIED')
   const req = request(write('src/note'))
   const key = req.executionId
@@ -157,13 +165,14 @@ test('reject traversal, links, special and secret paths and oversized or binary 
     'link',
     'hard',
     'folder',
-    'large',
     'binary',
     'large/a',
   ]) {
     for (const action of [read(path), write(path)])
       expect(await result(action)).toBe('ACCESS_DENIED')
   }
+  expect(await result(read('large'))).toContain('[truncated; use offset and limit to read more]')
+  expect(await result(write('large'))).toBe('ACCESS_DENIED')
   expect(readFileSync(dir + '/outside', 'utf8')).toBe('private')
   expect(readFileSync(root + '/.env', 'utf8')).toBe('private')
   expect(() => setup('/')).toThrow('INVALID_ROOT')
@@ -202,6 +211,15 @@ test('a replaced descriptor or changed destination aborts without leftover stagi
   expect(await result(write('a'))).toBe('ACCESS_DENIED')
   expect(readFileSync(root + '/a', 'utf8')).toBe('external edit')
   expect(readdirSync(root)).toEqual(['a'])
+})
+test('strict text checks the descriptor and short reads fail closed', async () => {
+  const { root, dir } = workspace()
+  writeFileSync(root + '/a', 'original')
+  const { result } = setup(root)
+  vi.mocked(fs.fstatSync).mockReturnValueOnce(statSync(dir + '/outside'))
+  expect(await result(write('a'))).toBe('ACCESS_DENIED')
+  vi.mocked(fs.readSync).mockReturnValueOnce(0)
+  expect(await result(read('a'))).toBe('ACCESS_DENIED')
 })
 test('local execution is opt-in and never inherits the model environment', async () => {
   const { root } = workspace()

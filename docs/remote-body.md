@@ -74,12 +74,12 @@ const session = createFridaySession({
   baseURL: process.env.FRIDAY_BASE_URL!,
   model: process.env.FRIDAY_MODEL!,
   apiKey: process.env.FRIDAY_API_KEY!,
-  grants: ['fs.read', 'fs.write'],
+  grants: ['fs.read', 'fs.write', 'fs.edit', 'fs.apply_patch', 'fs.grep', 'fs.glob', 'fs.list'],
   prompt: { projectRules: 'Use paths relative to /workspace.' },
 })
 ```
 
-The optional command tool requires a host definition with name `sandbox.exec`, fields `['command']`, `write: true` and `approval: true`, plus a host grant and worker opt-in. A missing review callback denies approval.
+Workers advertise `fs.read`, `fs.write`, `fs.edit`, `fs.apply_patch`, `fs.grep`, `fs.glob` and `fs.list`; the optional command tool adds `sandbox.exec` and requires a host definition with name `sandbox.exec`, fields `['command', 'cwd']`, optional `['cwd']`, `write: true` and `approval: true`, plus a host grant and worker opt-in. A missing review callback denies approval. The file and search tools run against the container workspace with the same bounded semantics as LocalBody; edit and patch are validated before the single atomic replacement.
 
 ## Limits and recovery
 

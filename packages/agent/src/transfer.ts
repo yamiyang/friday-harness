@@ -16,7 +16,7 @@ import {
   type LocalPolicy,
   type Managed,
 } from '@friday/body'
-import type { Body } from '@friday/protocol'
+import { bodyTools, type Body } from '@friday/protocol'
 import {
   combineBodyGrants,
   createBodyAuthority,
@@ -63,8 +63,7 @@ export interface BodyTransferOptions {
   open?: (connection: BodyConnection) => Promise<OpenedBody>
 }
 
-const tools = (exec: boolean): BodyCapability[] =>
-  exec ? ['fs.write', 'fs.read', 'sandbox.exec'] : ['fs.write', 'fs.read']
+const tools = (exec: boolean): BodyCapability[] => bodyTools(exec)
 // The model sees where work happens, never the address.
 const places = {
   local: "The project directory on the owner's computer. Files persist.",

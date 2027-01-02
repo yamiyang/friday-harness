@@ -9,6 +9,11 @@ globalThis.fetch = async (url, init) => {
   assert.equal(String(url), 'https://fixture.invalid/v1/chat/completions')
   const { messages, tools } = JSON.parse(init.body)
   assert.deepEqual(tools.map((t) => t.function.name).sort(), [
+    'fs_apply_patch',
+    'fs_edit',
+    'fs_glob',
+    'fs_grep',
+    'fs_list',
     'fs_read',
     'fs_write',
     'sandbox_exec',

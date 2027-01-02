@@ -88,6 +88,7 @@ export {
 } from './transfer.js'
 import { LocalBody } from '@friday/body'
 import {
+  BODY_FILE_TOOLS,
   digest,
   IMAGE_UNITS,
   turnUnits,
@@ -335,29 +336,86 @@ function configure(options: AgentOptions) {
   const baseBody: Body | undefined = managed
     ? access?.body
     : (options.body ??
-      (options.grants?.some((name) => name === 'fs.read' || name === 'fs.write')
+      (options.grants?.some((name) => (BODY_FILE_TOOLS as readonly string[]).includes(name))
         ? new LocalBody({ scope: base, root: options.root })
         : undefined))
+  const reviewSearch = managed || options.reviewReads === true
   const files: Tool[] = [
-    { name: 'fs.write', fields: ['path', 'content'], write: true, approval: true },
+    {
+      name: 'fs.write',
+      fields: ['path', 'content'],
+      write: true,
+      approval: true,
+      description: 'Create or replace a text file at a relative path.',
+    },
     {
       name: 'fs.read',
-      fields: ['path'],
+      fields: ['path', 'offset', 'limit'],
+      optional: ['offset', 'limit'],
       write: false,
-      approval: managed || options.reviewReads === true,
+      approval: reviewSearch,
+      description:
+        'Read a text file at a relative path. Optional offset (1-based start line) and limit return a numbered line range with a truncation hint.',
+    },
+    {
+      name: 'fs.edit',
+      fields: ['path', 'old', 'new', 'replace_all'],
+      optional: ['replace_all'],
+      write: true,
+      approval: true,
+      description:
+        'Replace an exact old text with new text in a relative file. Fails without writing when old is missing or ambiguous. Set replace_all to "true" to replace every occurrence.',
+    },
+    {
+      name: 'fs.apply_patch',
+      fields: ['patch'],
+      write: true,
+      approval: true,
+      description:
+        'Apply a unified diff with one or more hunks to one relative file. Fails atomically without writing on any mismatch.',
+    },
+    {
+      name: 'fs.grep',
+      fields: ['pattern', 'path', 'glob', 'regex', 'context', 'maxResults'],
+      optional: ['path', 'glob', 'regex', 'context', 'maxResults'],
+      write: false,
+      approval: reviewSearch,
+      description:
+        'Search files under a relative path for a literal or regex pattern. Ignores .git and node_modules. Returns path:line: text with optional context lines and truncates at maxResults.',
+    },
+    {
+      name: 'fs.glob',
+      fields: ['pattern', 'path', 'maxResults'],
+      optional: ['path', 'maxResults'],
+      write: false,
+      approval: reviewSearch,
+      description:
+        'List relative files matching a glob pattern under a relative path, ignoring .git and node_modules.',
+    },
+    {
+      name: 'fs.list',
+      fields: ['path'],
+      optional: ['path'],
+      write: false,
+      approval: reviewSearch,
+      description:
+        'List directory entries at a relative path, ignoring .git, node_modules and sensitive names.',
     },
   ]
-  if (access) files.push({ name: 'sandbox.exec', fields: ['command'], write: true, approval: true })
+  if (access)
+    files.push({
+      name: 'sandbox.exec',
+      fields: ['command', 'cwd'],
+      optional: ['cwd'],
+      write: true,
+      approval: true,
+      description:
+        'Run a terminal command in a fresh /bin/sh in the workspace. Optional cwd sets the relative working directory. Returns combined output and exit status. No interactive input. A command stops after 10 minutes. Long output is shortened in the middle.',
+    })
   if (access?.choices) {
-    const purpose: Record<string, string> = {
-      'fs.write': 'Create or replace a text file at a relative path.',
-      'fs.read': 'Read a text file at a relative path.',
-      'sandbox.exec':
-        'Run a terminal command in a fresh /bin/sh in the workspace. Returns combined output and exit status. No interactive input. A command stops after 10 minutes. Long output is shortened in the middle.',
-    }
     for (const tool of files) {
       tool.fields = ['body', ...tool.fields]
-      tool.description = purpose[tool.name] + ' ' + access.choices
+      tool.description = tool.description + ' ' + access.choices
     }
   }
   const bodyId = baseBody ? baseBody.id : 'none'

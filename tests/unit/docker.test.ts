@@ -135,3 +135,152 @@ test('container inspections use the same fixed scripts and positional operands a
   expect(argv[4]).toContain('"$@"')
   await box.close()
 })
+
+test('new file, search and cwd commands validate before Docker exec', async () => {
+  const invalid = [
+    { name: 'fs.read', args: { path: 'a', offset: '0' } },
+    { name: 'fs.read', args: { path: 'a', limit: 'x' } },
+    { name: 'fs.edit', args: { path: 'a', old: '', new: 'b' } },
+    { name: 'fs.edit', args: { path: 'a', old: 'x', new: 'b', replace_all: 'yes' } },
+    { name: 'fs.edit', args: { path: '.', old: 'x', new: 'b' } },
+    { name: 'fs.apply_patch', args: { patch: '' } },
+    { name: 'fs.grep', args: { pattern: '' } },
+    { name: 'fs.grep', args: { pattern: 'x', regex: 'maybe' } },
+    { name: 'fs.grep', args: { pattern: 'x', glob: '../x' } },
+    { name: 'fs.grep', args: { pattern: 'x', context: '-1' } },
+    { name: 'fs.grep', args: { pattern: 'x', maxResults: '0' } },
+    { name: 'fs.grep', args: { pattern: '[', regex: 'true' } },
+    { name: 'fs.grep', args: { pattern: 'x', path: '../x' } },
+    { name: 'fs.glob', args: { pattern: '' } },
+    { name: 'fs.glob', args: { pattern: '../x' } },
+    { name: 'fs.glob', args: { pattern: '*.ts', maxResults: '0' } },
+    { name: 'fs.glob', args: { pattern: '*.ts', path: '../x' } },
+    { name: 'fs.list', args: { path: '../x' } },
+    { name: 'sandbox.exec', args: { command: 'pwd', cwd: '../x' } },
+  ]
+  for (const action of invalid) {
+    const { runner, open } = fixture()
+    const box = await open()
+    await expect(box.run(action as typeof read, signal)).rejects.toThrow('INVALID_ACTION')
+    expect(runner).not.toHaveBeenCalled()
+  }
+})
+
+test('new file, search and cwd commands pass positional operands to fixed scripts', async () => {
+  const { runner, open } = fixture()
+  const box = await open()
+  await box.run({ name: 'fs.read', args: { path: 'a', offset: '2' } }, signal)
+  await box.run({ name: 'fs.read', args: { path: 'a', limit: '3' } }, signal)
+  await box.run(
+    { name: 'fs.grep', args: { pattern: 'x' } },
+    signal,
+  )
+  await box.run(
+    {
+      name: 'fs.grep',
+      args: {
+        pattern: 'x',
+        path: '.',
+        glob: '*.ts',
+        regex: 'true',
+        context: '2',
+        maxResults: '5',
+      },
+    },
+    signal,
+  )
+  await box.run({ name: 'fs.glob', args: { pattern: '*.ts' } }, signal)
+  await box.run(
+    { name: 'fs.glob', args: { pattern: '*.ts', path: '.', maxResults: '5' } },
+    signal,
+  )
+  await box.run({ name: 'fs.list', args: {} }, signal)
+  await box.run({ name: 'fs.list', args: { path: '.' } }, signal)
+  await box.run({ name: 'sandbox.exec', args: { command: 'pwd', cwd: 'src' } }, signal)
+  const commands = runner.mock.calls.map(([argv]) => argv)
+  expect(commands[0]!.slice(-3)).toEqual(['a', '2', ''])
+  expect(commands[1]!.slice(-3)).toEqual(['a', '', '3'])
+  expect(commands[2]!.slice(-7)).toEqual(['.', 'x', '', 'false', '0', '100', 'false'])
+  expect(commands[3]!.slice(-7)).toEqual([
+    '.',
+    'x',
+    '^[^/]*\\.ts$',
+    'true',
+    '2',
+    '5',
+    'false',
+  ])
+  expect(commands[4]!.slice(-4)).toEqual(['.', '*.ts', '200', '^[^/]*\\.ts$'])
+  expect(commands[5]!.slice(-4)).toEqual(['.', '*.ts', '5', '^[^/]*\\.ts$'])
+  expect(commands[6]!.at(-1)).toBe('.')
+  expect(commands[7]!.at(-1)).toBe('.')
+  expect(commands[8]).toEqual(expect.arrayContaining(['src', 'friday', 'pwd "$@"']))
+  expect(commands[8]![4]).toContain('cd "$p"')
+  await box.close()
+})
+
+test('docker edit and patch run in Node and fail closed before writing', async () => {
+  const edit = { name: 'fs.edit', args: { path: 'a.txt', old: 'one', new: '1' } }
+  const patch = {
+    name: 'fs.apply_patch',
+    args: {
+      patch: '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+ONE\n',
+    },
+  }
+  {
+    const { runner, open } = fixture()
+    const box = await open()
+    runner.mockResolvedValueOnce({ output: 'OK:one two\n', code: 0 })
+    runner.mockResolvedValueOnce({ output: 'written', code: 0 })
+    expect(await box.run(edit, signal)).toBe('edited')
+    expect(runner).toHaveBeenCalledTimes(2)
+    expect(runner.mock.calls[1]![0].at(-1)).toBe('1 two\n')
+    runner.mockResolvedValueOnce({ output: 'OK:one\n', code: 0 })
+    runner.mockResolvedValueOnce({ output: 'written', code: 0 })
+    expect(await box.run(patch, signal)).toBe('patched')
+  }
+  for (const [output, expected] of [
+    ['INVALID_PATH', 'INVALID_PATH'],
+    ['ERR:NOT_FOUND', 'NOT_FOUND'],
+    ['ERR:ACCESS_DENIED', 'ACCESS_DENIED'],
+    ['weird', 'ACCESS_DENIED'],
+    ['OK:a\0b', 'ACCESS_DENIED'],
+  ] as const) {
+    const { runner, open } = fixture()
+    const box = await open()
+    runner.mockResolvedValueOnce({ output, code: 0 })
+    expect(await box.run(edit, signal)).toBe(expected)
+    expect(runner).toHaveBeenCalledTimes(1)
+  }
+  {
+    const { runner, open } = fixture()
+    const box = await open()
+    runner.mockResolvedValueOnce({ output: 'OK:no match\n', code: 0 })
+    expect(await box.run(edit, signal)).toBe('NO_MATCH')
+    runner.mockResolvedValueOnce({ output: 'OK:x' + 'a'.repeat(24575), code: 0 })
+    expect(
+      await box.run({ name: 'fs.edit', args: { path: 'a.txt', old: 'x', new: 'yy' } }, signal),
+    ).toBe('WRITE_FAILED')
+    runner.mockResolvedValueOnce({ output: 'OK:one two\n', code: 0 })
+    runner.mockResolvedValueOnce({ output: 'WRITE_FAILED', code: 0 })
+    expect(await box.run(edit, signal)).toBe('WRITE_FAILED')
+    runner.mockResolvedValueOnce({ output: 'OK:one\n', code: 0 })
+    expect(
+      await box.run(
+        {
+          name: 'fs.apply_patch',
+          args: { patch: '--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-two\n+TWO\n' },
+        },
+        signal,
+      ),
+    ).toBe('PATCH_FAILED')
+  }
+  {
+    const { runner, open } = fixture()
+    const box = await open()
+    expect(
+      await box.run({ name: 'fs.apply_patch', args: { patch: 'not a patch' } }, signal),
+    ).toBe('INVALID_PATCH')
+    expect(runner).not.toHaveBeenCalled()
+  }
+})
