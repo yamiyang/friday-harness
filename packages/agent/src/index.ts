@@ -23,6 +23,33 @@ export {
 } from './compaction.js'
 import { explainFailure, localize, type AgentEvent } from './notice.js'
 export { explainFailure, localize, type AgentEvent } from './notice.js'
+import {
+  createBudget,
+  DEFAULT_BUDGET_THRESHOLDS,
+  validateBudget,
+  type BudgetOptions,
+  type BudgetTracker,
+} from './budget.js'
+export {
+  createBudget,
+  validateBudget,
+  DEFAULT_BUDGET_THRESHOLDS,
+  type BudgetOptions,
+  type BudgetLimits,
+  type BudgetState,
+  type BudgetTracker,
+} from './budget.js'
+export {
+  createTurnQueue,
+  type TurnPriority,
+  type TurnJobStatus,
+  type TurnJobResult,
+  type TurnJob,
+  type TurnHandle,
+  type TurnQueueEvent,
+  type TurnQueueOptions,
+  type TurnQueue,
+} from './queue.js'
 import { routeTools } from './tools.js'
 export type { ToolProvider, HostTool, ToolContext } from './tools.js'
 import { plan, registry, type Plugin, type Contributions } from './extensions.js'
@@ -155,6 +182,11 @@ export interface RunOptions extends Contributions {
   reviewReads?: boolean
   root?: string
   limits?: Partial<Limits>
+  /**
+   * Step, wall-clock and token budgets with one-time reminders before exhaustion.
+   * Maps onto limits.steps/tokens and turnTimeoutMs; conflicting values are rejected.
+   */
+  budget?: BudgetOptions
   reasoningEffort?: () => ChatInput['reasoningEffort']
   onModelStart?: () => void
   /** Model output in order, plus `system` messages from the agent itself. */
@@ -247,6 +279,23 @@ function configure(options: AgentOptions) {
   const turnTimeout = options.turnTimeoutMs ?? 999 * 60000
   if (!Number.isSafeInteger(turnTimeout) || turnTimeout < 1 || turnTimeout > 2147483647)
     throw Error('INVALID_TURN_TIMEOUT')
+  const budget = options.budget
+  if (budget) {
+    validateBudget(budget)
+    if (
+      (budget.steps !== undefined &&
+        options.limits?.steps !== undefined &&
+        options.limits.steps !== budget.steps) ||
+      (budget.tokens !== undefined &&
+        options.limits?.tokens !== undefined &&
+        options.limits.tokens !== budget.tokens) ||
+      (budget.timeMs !== undefined &&
+        options.turnTimeoutMs !== undefined &&
+        options.turnTimeoutMs !== budget.timeMs)
+    )
+      throw Error('AMBIGUOUS_BUDGET')
+  }
+  const effectiveTimeout = budget?.timeMs ?? turnTimeout
   const { provider: model, versions: modelVersions } = bindModel(options)
   const provider = limited(model)
   const { tenant, workspace, principal, session, run } = options.scope ?? {
@@ -348,6 +397,8 @@ function configure(options: AgentOptions) {
     responseRetries: Number.MAX_SAFE_INTEGER,
     timeoutRetries: 2,
     ...options.limits,
+    ...(budget?.steps !== undefined ? { steps: budget.steps } : {}),
+    ...(budget?.tokens !== undefined ? { tokens: budget.tokens } : {}),
   }
   if (options.archive && options.previous) throw Error('AMBIGUOUS_HISTORY')
   const configuredImages = attachments(options.images, 'INVALID_IMAGE')
@@ -478,6 +529,7 @@ function configure(options: AgentOptions) {
       }
     }
     let started = false
+    let tracker: BudgetTracker | undefined
     const discovery = new AbortController()
     const ports: Omit<AsyncPorts, 'execute' | 'body'> & { body?: Body } = {
       model: options.reasoningEffort
@@ -487,8 +539,20 @@ function configure(options: AgentOptions) {
           }
         : provider,
       prepareInput:
-        memory || contexts.length || extensions.length
+        budget || memory || contexts.length || extensions.length
           ? async (input, signal) => {
+              if (tracker) {
+                const reminder = tracker.check(log.state(), input.user)
+                if (reminder) {
+                  input.system = input.system ? input.system + '\n\n' + reminder : reminder
+                  try {
+                    onEvent?.({ type: 'system', text: reminder })
+                  } catch {
+                    // A display observer cannot stop the turn.
+                  }
+                }
+              }
+              if (!(memory || contexts.length || extensions.length)) return
               const parts = await collect(input, scope, signal, contexts, trusted, timeout)
               const size = () => JSON.stringify(input.history).length
               const base = input.prompt.length - size()
@@ -581,7 +645,7 @@ function configure(options: AgentOptions) {
         } catch {
           // The turn has already stopped.
         }
-      }, turnTimeout)
+      }, effectiveTimeout)
       // An abandoned review must not keep the host from exiting.
       limit.unref()
     }
@@ -635,6 +699,13 @@ function configure(options: AgentOptions) {
       async run(user: string) {
         if (started) throw Error('ALREADY_STARTED')
         started = true
+        if (budget)
+          tracker = createBudget({
+            steps: limits.steps,
+            tokens: limits.tokens,
+            timeMs: effectiveTimeout,
+            thresholds: budget.thresholds ?? DEFAULT_BUDGET_THRESHOLDS,
+          })
         arm()
         try {
           if (extensions.length)
@@ -700,12 +771,19 @@ export function createFridaySession(options: AgentOptions) {
   type Review = (action: Action, signal: AbortSignal) => Promise<boolean>
   type Run = ReturnType<typeof start>
   let pending: { run: Run; images?: ImageAttachment[] } | undefined
-  async function finish(run: Run, state: State, review?: Review, images?: ImageAttachment[]) {
+  async function finish(
+    run: Run,
+    state: State,
+    review?: Review,
+    images?: ImageAttachment[],
+    signal?: AbortSignal,
+  ) {
     while (state.approval) {
       const action = state.approval
+      const reviewSignal = signal ? AbortSignal.any([run.expired, signal]) : run.expired
       try {
-        const allow = await unless(run.expired, review?.(structuredClone(action), run.expired))
-        if (run.expired.aborted) {
+        const allow = await unless(reviewSignal, review?.(structuredClone(action), reviewSignal))
+        if (reviewSignal.aborted) {
           state = run.replay()
           continue
         }
@@ -729,12 +807,24 @@ export function createFridaySession(options: AgentOptions) {
     }
   }
   return {
-    send(user: string, review?: Review, images?: readonly ImageAttachment[]) {
+    send(user: string, review?: Review, images?: readonly ImageAttachment[], signal?: AbortSignal) {
       return exclusive(async () => {
         if (pending) throw Error('NEEDS_RECONCILIATION')
         const pictures = attachments(images, 'INVALID_IMAGE')
         const run = start(base.run + '/' + ++seq, pictures)
-        return finish(run, await run.run(user), review, pictures)
+        const abort = () => {
+          run.cancel()
+        }
+        if (signal?.aborted) {
+          abort()
+          return finish(run, run.replay(), review, pictures, signal)
+        }
+        signal?.addEventListener('abort', abort, { once: true })
+        try {
+          return await finish(run, await run.run(user), review, pictures, signal)
+        } finally {
+          signal?.removeEventListener('abort', abort)
+        }
       })
     },
     reconcileBody(review?: Review) {
